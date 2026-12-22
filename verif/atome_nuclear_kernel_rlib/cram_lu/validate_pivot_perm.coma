@@ -1,0 +1,57 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 39 0 39 78 *)
+
+let%span sslice = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/std/slice.rs" 331 18 331 22
+let%span scram_lu = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 40 4 40 15
+let%span scram_lu'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 40 24 40 56
+let%span scram_lu'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 40 4 40 56
+let%span scram_lu'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 37 10 37 72
+let%span sperm = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/perm.rs" 83 10 83 45
+let%span sperm'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/perm.rs" 23 8 27 60
+
+use creusot.slice.Slice64
+use creusot.int.UInt64
+use seq.Seq
+use creusot.prelude.Any
+use int.Int
+
+let len_usize (self_: Slice64.slice UInt64.t) (return (x: UInt64.t)) = any
+  [ return (result: UInt64.t) -> {[@stop_split] [@expl:len ensures] [%#sslice] Seq.length (Slice64.view self_)
+    = UInt64.t'int result}
+    (! return {result}) ]
+
+predicate is_perm_pair (perm: Seq.seq UInt64.t) (inv: Seq.seq UInt64.t) =
+  [%#sperm'0] Seq.length perm = Seq.length inv
+  /\ (forall i: int. 0 <= i /\ i < Seq.length perm
+      -> UInt64.t'int (Seq.get perm i) < Seq.length inv
+      /\ UInt64.t'int (Seq.get inv (UInt64.t'int (Seq.get perm i))) = i)
+  /\ (forall j: int. 0 <= j /\ j < Seq.length inv
+    -> UInt64.t'int (Seq.get inv j) < Seq.length perm /\ UInt64.t'int (Seq.get perm (UInt64.t'int (Seq.get inv j))) = j)
+
+let validate_perm_pair (perm: Slice64.slice UInt64.t) (inv: Slice64.slice UInt64.t) (return (x: bool)) = any
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_perm_pair ensures] [%#sperm] result
+    = is_perm_pair (Slice64.view perm) (Slice64.view inv)}
+    (! return {result}) ]
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let validate_pivot_perm [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 39 0 39 78]
+  (n: UInt64.t) (p_row: Slice64.slice UInt64.t) (p_inv: Slice64.slice UInt64.t) (return (x: bool)) = (! bb0
+  [ bb0 = s0
+    [ s0 = len_usize [%#scram_lu] {p_row} (fun (_x: UInt64.t) -> [ &_9 <- _x ] s1)
+    | s1 = [ &_8 <- _9 = n ] s2
+    | s2 = any [ br0 -> {_8 = false} (! bb3) | br1 -> {_8} (! bb2) ] ]
+  | bb2 = s0
+    [ s0 = validate_perm_pair [%#scram_lu'0] {p_row} {p_inv} (fun (_x: bool) -> [ &_ret <- _x ] s1)
+    | s1 = return {_ret} ]
+  | bb3 = s0 [ s0 = [ &_ret <- [%#scram_lu'1] false ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l ()
+  | & n: UInt64.t = n
+  | & p_row: Slice64.slice UInt64.t = p_row
+  | & p_inv: Slice64.slice UInt64.t = p_inv
+  | & _8: bool = Any.any_l ()
+  | & _9: UInt64.t = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_pivot_perm ensures] [%#scram_lu'2] result
+    = (Seq.length (Slice64.view p_row) = UInt64.t'int n /\ is_perm_pair (Slice64.view p_row) (Slice64.view p_inv))}
+    (! return {result}) ]

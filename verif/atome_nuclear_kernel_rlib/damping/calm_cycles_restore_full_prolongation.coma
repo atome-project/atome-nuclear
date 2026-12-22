@@ -1,0 +1,27 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 58 0 58 56 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sdamping = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 56 11 56 35
+let%span sdamping'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 57 10 57 53
+let%span sdamping'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 51 4 51 41
+
+use int.Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+function calm_step [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 50 0 50 35] (level: int) : int
+ = [%#sdamping'1] if gt_log_Int level 0 then level - 1 else 0
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant level : int
+
+function calm_cycles_restore_full_prolongation [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 58 0 58 56] (level: int) : ()
+
+goal vc_calm_cycles_restore_full_prolongation: ([%#sdamping] 0 <= level /\ level <= 3)
+  -> ([@stop_split] [@expl:calm_cycles_restore_full_prolongation ensures] [%#sdamping'0] calm_step (calm_step (calm_step level))
+  = 0)

@@ -1,0 +1,37 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 103 0 103 58 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 98 11 98 58
+let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 99 10 102 1
+let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 85 8 91 9
+
+use int.Int
+
+type t_Option_Int = None | Some int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+function tri_in_hex_neighbor_spec [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 83 0 83 67] (tri: int) (side: int) : t_Option_Int
+ = [%#snodal'1] if tri < 0 \/ ge_log_Int tri 6 \/ side < 0 \/ ge_log_Int side 2 then
+    None
+  else
+    if side = 0 then Some (if tri = 0 then 5 else tri - 1) else Some (if tri = 5 then 0 else tri + 1)
+
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant tri : int
+
+constant side : int
+
+function tri_in_hex_neighbor_involution [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 103 0 103 58] (tri: int) (side: int) : ()
+
+goal vc_tri_in_hex_neighbor_involution: ([%#snodal] 0 <= tri /\ tri < 6 /\ (side = 0 \/ side = 1))
+  -> ([@stop_split] [@expl:tri_in_hex_neighbor_involution ensures] [%#snodal'0] match tri_in_hex_neighbor_spec tri side with
+    | Some n -> 0 <= n /\ n < 6 /\ tri_in_hex_neighbor_spec n (1 - side) = Some tri
+    | None -> false
+    end)

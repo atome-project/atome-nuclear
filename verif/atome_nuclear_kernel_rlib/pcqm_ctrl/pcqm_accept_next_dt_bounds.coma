@@ -1,0 +1,73 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 139 0 144 1 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span spcqm_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 133 11 133 89
+let%span spcqm_ctrl'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 134 11 134 43
+let%span spcqm_ctrl'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 136 4 136 78
+let%span spcqm_ctrl'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 124 8 124 41
+let%span spcqm_ctrl'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 101 8 101 69
+
+use real.Real
+use real.FromInt
+use creusot.int.Int64
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+constant const_PCQM_MAX_GROWTH_NUM: Int64.t = [%#srat'1] (3: Int64.t)
+
+constant const_PCQM_MAX_GROWTH_DEN: Int64.t = [%#srat'2] (2: Int64.t)
+
+constant pcqm_max_growth_real: Real.real = [%#srat] Real.(/) (FromInt.from_int (Int64.to_int const_PCQM_MAX_GROWTH_NUM)) (FromInt.from_int (Int64.to_int const_PCQM_MAX_GROWTH_DEN))
+
+constant const_PCQM_SAFETY_NUM: Int64.t = [%#srat'3] (9: Int64.t)
+
+constant const_PCQM_SAFETY_DEN: Int64.t = [%#srat'4] (10: Int64.t)
+
+constant pcqm_safety_real: Real.real = [%#srat'0] Real.(/) (FromInt.from_int (Int64.to_int const_PCQM_SAFETY_NUM)) (FromInt.from_int (Int64.to_int const_PCQM_SAFETY_DEN))
+
+function pcqm_clamp_dt_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 99 0 99 76] (dt_cand: Real.real) (dt_min: Real.real) (dt_max: Real.real) : Real.real
+ = [%#spcqm_ctrl'3] let upper = if Real.(<=) dt_cand dt_max then dt_cand else dt_max in if ge_log_Real upper dt_min then
+    upper
+  else
+    dt_min
+
+
+function pcqm_accept_next_dt_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 117 0 122 9] (dt_shape: Real.real) (dt_min: Real.real) (dt_max: Real.real) (growth_root: Real.real) : Real.real
+ = [%#spcqm_ctrl'2] let cap = pcqm_max_growth_real in let bounded_growth = if Real.(<=) growth_root cap then
+    growth_root
+  else
+    cap
+   in let cand = Real.(*) (Real.(*) pcqm_safety_real dt_shape) bounded_growth in pcqm_clamp_dt_real cand dt_min dt_max
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant dt_shape : Real.real
+
+constant dt_min : Real.real
+
+constant dt_max : Real.real
+
+constant growth_root : Real.real
+
+function pcqm_accept_next_dt_bounds [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 139 0 144 1] (dt_shape: Real.real) (dt_min: Real.real) (dt_max: Real.real) (growth_root: Real.real) : ()
+
+goal vc_pcqm_accept_next_dt_bounds: ([%#spcqm_ctrl] gt_log_Real dt_shape (FromInt.from_int 0)
+    /\ gt_log_Real dt_min (FromInt.from_int 0) /\ Real.(<=) dt_min dt_max)
+  -> ([%#spcqm_ctrl'0] ge_log_Real growth_root (FromInt.from_int 0))
+  -> ([@stop_split] [@expl:pcqm_accept_next_dt_bounds ensures] [%#spcqm_ctrl'1] let res = pcqm_accept_next_dt_real dt_shape dt_min dt_max growth_root in ge_log_Real res dt_min
+  /\ Real.(<=) res dt_max /\ gt_log_Real res (FromInt.from_int 0))

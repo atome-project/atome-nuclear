@@ -1,0 +1,89 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 116 0 116 68 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 117 14 117 15
+let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 117 27 117 28
+let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 120 15 120 16
+let%span snodal'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 121 23 121 24
+let%span snodal'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 121 27 121 28
+let%span snodal'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 121 44 121 45
+let%span snodal'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 121 38 121 45
+let%span snodal'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 123 23 123 24
+let%span snodal'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 123 27 123 28
+let%span snodal'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 123 44 123 45
+let%span snodal'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 123 38 123 45
+let%span snodal'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 107 10 114 1
+let%span snodal'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 85 8 91 9
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+type t_Option_usize = None | Some UInt64.t
+
+type t_Option_Int = None'0 | Some'0 int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+function tri_in_hex_neighbor_spec [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 83 0 83 67] (tri: int) (side: int) : t_Option_Int
+ = [%#snodal'11] if tri < 0 \/ ge_log_Int tri 6 \/ side < 0 \/ ge_log_Int side 2 then
+    None'0
+  else
+    if side = 0 then Some'0 (if tri = 0 then 5 else tri - 1) else Some'0 (if tri = 5 then 0 else tri + 1)
+
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let tri_in_hex_neighbor [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 116 0 116 68]
+  (tri: UInt64.t) (side: UInt64.t) (return (x: t_Option_usize)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_7 <- UInt64.ge tri ([%#snodal] (6: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_7 = false} (! bb2) | br1 -> {_7} (! bb4) ] ]
+  | bb2 = s0
+    [ s0 = [ &_9 <- UInt64.ge side ([%#snodal'0] (2: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_9 = false} (! bb5) | br1 -> {_9} (! bb4) ] ]
+  | bb4 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ]
+  | bb5 = s0
+    [ s0 = [ &_12 <- side = ([%#snodal'1] (0: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_12 = false} (! bb7) | br1 -> {_12} (! bb6) ] ]
+  | bb6 = s0
+    [ s0 = [ &_15 <- tri = ([%#snodal'2] (0: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_15 = false} (! bb9) | br1 -> {_15} (! bb8) ] ]
+  | bb8 = s0 [ s0 = [ &_14 <- [%#snodal'3] (5: UInt64.t) ] s1 | s1 = bb10 ]
+  | bb9 = s0
+    [ s0 = UInt64.sub [%#snodal'5] {tri} {[%#snodal'4] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &_14 <- _x ] s1)
+    | s1 = bb10 ]
+  | bb10 = s0 [ s0 = [ &_ret <- Some _14 ] s1 | s1 = return {_ret} ]
+  | bb7 = s0
+    [ s0 = [ &_19 <- tri = ([%#snodal'6] (5: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_19 = false} (! bb12) | br1 -> {_19} (! bb11) ] ]
+  | bb11 = s0 [ s0 = [ &_18 <- [%#snodal'7] (0: UInt64.t) ] s1 | s1 = bb13 ]
+  | bb12 = s0
+    [ s0 = UInt64.add [%#snodal'9] {tri} {[%#snodal'8] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &_18 <- _x ] s1)
+    | s1 = bb13 ]
+  | bb13 = s0 [ s0 = [ &_ret <- Some _18 ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: t_Option_usize = Any.any_l ()
+  | & tri: UInt64.t = tri
+  | & side: UInt64.t = side
+  | & _7: bool = Any.any_l ()
+  | & _9: bool = Any.any_l ()
+  | & _12: bool = Any.any_l ()
+  | & _14: UInt64.t = Any.any_l ()
+  | & _15: bool = Any.any_l ()
+  | & _18: UInt64.t = Any.any_l ()
+  | & _19: bool = Any.any_l () ])
+  [ return (result: t_Option_usize) ->
+  {[@stop_split] [@expl:tri_in_hex_neighbor ensures] [%#snodal'10] match result with
+      | Some n -> UInt64.t'int tri < 6
+      /\ UInt64.t'int side < 2
+      /\ UInt64.t'int n < 6
+      /\ tri_in_hex_neighbor_spec (UInt64.t'int tri) (UInt64.t'int side) = Some'0 (UInt64.t'int n)
+      /\ tri_in_hex_neighbor_spec (UInt64.t'int n) (1 - UInt64.t'int side) = Some'0 (UInt64.t'int tri)
+      | None -> (ge_log_Int (UInt64.t'int tri) 6 \/ ge_log_Int (UInt64.t'int side) 2)
+      /\ tri_in_hex_neighbor_spec (UInt64.t'int tri) (UInt64.t'int side) = None'0
+      end}
+    (! return {result}) ]

@@ -1,0 +1,47 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 70 0 70 55 *)
+
+let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 71 12 71 13
+let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 71 5 71 13
+let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 71 22 71 23
+let%span snodal'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 71 15 71 23
+let%span snodal'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 66 10 66 58
+let%span snodal'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 67 10 67 23
+let%span snodal'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 68 10 68 44
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.ComputerDivision
+use int.Int
+
+type tup2_usize_usize = { f0: UInt64.t; f1: UInt64.t }
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let prism_face_decode [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 70 0 70 55]
+  (slot: UInt64.t) (return (x: tup2_usize_usize)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_9 <- ([%#snodal] (5: UInt64.t)) = ([%#snodal'0] (0: UInt64.t)) ] s1
+    | s1 = {[@expl:division by zero] [%#snodal'0] not _9} s2
+    | s2 = UInt64.div [%#snodal'0] {slot} {[%#snodal] (5: UInt64.t)} (fun (_x: UInt64.t) -> [ &_7 <- _x ] s3)
+    | s3 = [ &_12 <- ([%#snodal'1] (5: UInt64.t)) = ([%#snodal'2] (0: UInt64.t)) ] s4
+    | s4 = {[@expl:remainder by zero] [%#snodal'2] not _12} s5
+    | s5 = UInt64.rem [%#snodal'2] {slot} {[%#snodal'1] (5: UInt64.t)} (fun (_x: UInt64.t) -> [ &_10 <- _x ] s6)
+    | s6 = [ &_ret <- { f0 = _7; f1 = _10 } ] s7
+    | s7 = return {_ret} ] ]
+  [ & _ret: tup2_usize_usize = Any.any_l ()
+  | & slot: UInt64.t = slot
+  | & _7: UInt64.t = Any.any_l ()
+  | & _9: bool = Any.any_l ()
+  | & _10: UInt64.t = Any.any_l ()
+  | & _12: bool = Any.any_l () ])
+  [ return (result: tup2_usize_usize) ->
+  {[@stop_split] [@expl:prism_face_decode ensures] ([@stop_split] [@expl:prism_face_decode ensures #0] [%#snodal'3] UInt64.t'int result.f0
+        = ComputerDivision.div (UInt64.t'int slot) 5
+      /\ UInt64.t'int result.f1 = ComputerDivision.mod (UInt64.t'int slot) 5)
+    /\ ([@stop_split] [@expl:prism_face_decode ensures #1] [%#snodal'4] UInt64.t'int result.f1 < 5)
+    /\ ([@stop_split] [@expl:prism_face_decode ensures #2] [%#snodal'5] UInt64.t'int result.f0 * 5
+      + UInt64.t'int result.f1
+    = UInt64.t'int slot)}
+    (! return {result}) ]

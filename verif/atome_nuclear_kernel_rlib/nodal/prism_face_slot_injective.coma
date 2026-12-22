@@ -1,0 +1,25 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 79 0 79 68 *)
+
+let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 76 11 76 71
+let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 77 11 77 37
+let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 78 10 78 30
+
+use int.Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant c1 : int
+
+constant f1 : int
+
+constant c2 : int
+
+constant f2 : int
+
+function prism_face_slot_injective [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 79 0 79 68] (c1: int) (f1: int) (c2: int) (f2: int) : ()
+
+goal vc_prism_face_slot_injective: ([%#snodal] 0 <= c1 /\ 0 <= c2 /\ 0 <= f1 /\ f1 < 5 /\ 0 <= f2 /\ f2 < 5)
+  -> ([%#snodal'0] c1 * 5 + f1 = c2 * 5 + f2)
+  -> ([@stop_split] [@expl:prism_face_slot_injective ensures] [%#snodal'1] c1 = c2 /\ f1 = f2)

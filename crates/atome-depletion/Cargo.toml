@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+
+
+# - package section                                                                    - #
+
+[package]
+name = "atome-depletion"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Substepped CRAM-14/16 depletion engine and burnup coupling for Atome"
+
+
+# - dependencies section                                                               - #
+
+# runtime
+[dependencies]
+atome-kernel = { path = "../../../atome-core/crates/atome-kernel" }
+atome-nuclear-kernel = { path = "../atome-nuclear-kernel" }
+atome-data = { path = "../atome-data" }
+atome-neutronics = { path = "../atome-neutronics" }
+rayon = "1.12"
+thiserror.workspace = true
+tracing.workspace = true
+
+# dev
+[dev-dependencies]
+atome-mesh = { path = "../../../atome-core/crates/atome-mesh" }
+
+
+# - lints section                                                                      - #
+
+[lints]
+workspace = true

@@ -1,0 +1,18 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 30 9 30 26 *)
+
+(* <channel::UpwindSource as std::clone::Clone> *)
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+
+type t_UpwindSource = Inlet | Outlet | Cell UInt64.t
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let clone_UpwindSource [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 30 9 30 26]
+  (self: t_UpwindSource) (return (x: t_UpwindSource)) = (! bb0
+  [ bb0 = s0 [ s0 = [ &_ret <- self ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: t_UpwindSource = Any.any_l () | & self: t_UpwindSource = self ])
+  [ return (result: t_UpwindSource) -> (! return {result}) ]

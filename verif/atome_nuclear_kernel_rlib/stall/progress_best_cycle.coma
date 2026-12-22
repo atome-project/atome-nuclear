@@ -1,0 +1,34 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 32 0 32 83 *)
+
+let%span sstall = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 27 11 27 32
+let%span sstall'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 28 10 28 27
+let%span sstall'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 29 10 29 39
+let%span sstall'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 30 10 30 45
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let progress_best_cycle [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 32 0 32 83]
+  (best_cycle: UInt64.t) (cycle: UInt64.t) (renewed: bool) (return (x: UInt64.t)) =
+{[@stop_split] [@expl:progress_best_cycle requires] [%#sstall] UInt64.t'int best_cycle <= UInt64.t'int cycle}
+  (! bb0
+  [ bb0 = any [ br0 -> {renewed = false} (! bb2) | br1 -> {renewed} (! bb1) ]
+  | bb1 = s0 [ s0 = [ &_ret <- cycle ] s1 | s1 = return {_ret} ]
+  | bb2 = s0 [ s0 = [ &_ret <- best_cycle ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: UInt64.t = Any.any_l ()
+  | & best_cycle: UInt64.t = best_cycle
+  | & cycle: UInt64.t = cycle
+  | & renewed: bool = renewed ])
+  [ return (result: UInt64.t) ->
+  {[@stop_split] [@expl:progress_best_cycle ensures] ([@stop_split] [@expl:progress_best_cycle ensures #0] [%#sstall'0] UInt64.t'int result
+      <= UInt64.t'int cycle)
+    /\ ([@stop_split] [@expl:progress_best_cycle ensures #1] [%#sstall'1] renewed
+      -> UInt64.t'int result = UInt64.t'int cycle)
+    /\ ([@stop_split] [@expl:progress_best_cycle ensures #2] [%#sstall'2] not renewed
+    -> UInt64.t'int result = UInt64.t'int best_cycle)}
+    (! return {result}) ]

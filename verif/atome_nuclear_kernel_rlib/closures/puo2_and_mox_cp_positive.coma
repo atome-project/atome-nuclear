@@ -1,0 +1,116 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1300 0 1308 1 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1291 11 1291 99
+let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1292 11 1292 59
+let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1293 11 1293 59
+let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1294 11 1294 78
+let%span sclosures'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1295 10 1295 60
+let%span sclosures'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1296 10 1296 60
+let%span sclosures'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1297 10 1297 97
+let%span sclosures'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1298 10 1298 57
+let%span sclosures'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1299 10 1299 83
+let%span sclosures'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 998 8 999 55
+let%span sclosures'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1005 16 1005 92
+let%span sclosures'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1011 8 1012 36
+let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+
+use real.Real
+use real.FromInt
+use creusot.int.Int64
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+constant const_PUO2_CP_C1_NUM: Int64.t = [%#srat'8] (32249: Int64.t)
+
+constant const_PUO2_CP_C1_DEN: Int64.t = [%#srat'9] (100: Int64.t)
+
+constant puo2_cp_c1_real: Real.real = [%#srat'1] Real.(/) (FromInt.from_int (Int64.to_int const_PUO2_CP_C1_NUM)) (FromInt.from_int (Int64.to_int const_PUO2_CP_C1_DEN))
+
+constant const_PUO2_CP_THETA_NUM: Int64.t = [%#srat'10] (58741: Int64.t)
+
+constant const_PUO2_CP_THETA_DEN: Int64.t = [%#srat'11] (100: Int64.t)
+
+constant puo2_cp_theta_real: Real.real = [%#srat'2] Real.(/) (FromInt.from_int (Int64.to_int const_PUO2_CP_THETA_NUM)) (FromInt.from_int (Int64.to_int const_PUO2_CP_THETA_DEN))
+
+constant const_PUO2_CP_C2_NUM: Int64.t = [%#srat'3] (14679: Int64.t)
+
+constant const_PUO2_CP_C2_DEN: Int64.t = [%#srat'4] (1000000: Int64.t)
+
+constant puo2_cp_c2_real: Real.real = [%#srat] Real.(/) (FromInt.from_int (Int64.to_int const_PUO2_CP_C2_NUM)) (FromInt.from_int (Int64.to_int const_PUO2_CP_C2_DEN))
+
+function puo2_cp_algebraic_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 996 0 996 66] (t: Real.real) (einstein_fac: Real.real) : Real.real
+ =
+  [%#sclosures'8] Real.(+) (Real.(*) (Real.(*) puo2_cp_c1_real (Real.(/) (Real.(*) puo2_cp_theta_real puo2_cp_theta_real) (Real.(*) t t))) einstein_fac) (Real.(*) (Real.(*) (FromInt.from_int 2) puo2_cp_c2_real) t)
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+constant const_UO2_MOLAR_MASS_NUM: Int64.t = [%#srat'6] (27003: Int64.t)
+
+constant const_UO2_MOLAR_MASS_DEN: Int64.t = [%#srat'7] (100000: Int64.t)
+
+constant uo2_molar_mass_real: Real.real = [%#srat'0] Real.(/) (FromInt.from_int (Int64.to_int const_UO2_MOLAR_MASS_NUM)) (FromInt.from_int (Int64.to_int const_UO2_MOLAR_MASS_DEN))
+
+constant const_PUO2_MOLAR_MASS_NUM: Int64.t = [%#srat'12] (5421: Int64.t)
+
+constant const_PUO2_MOLAR_MASS_DEN: Int64.t = [%#srat'13] (20000: Int64.t)
+
+constant puo2_molar_mass_real: Real.real = [%#srat'5] Real.(/) (FromInt.from_int (Int64.to_int const_PUO2_MOLAR_MASS_NUM)) (FromInt.from_int (Int64.to_int const_PUO2_MOLAR_MASS_DEN))
+
+function mox_molar_mass_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1004 0 1004 43] (y: Real.real) : Real.real
+ =
+  [%#sclosures'9] Real.(+) (Real.(*) (Real.(-) (FromInt.from_int 1) y) uo2_molar_mass_real) (Real.(*) y puo2_molar_mass_real)
+
+function mox_cp_neumann_kopp_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1009 0 1009 84] (y: Real.real) (cp_uo2_mol: Real.real) (cp_puo2_kg: Real.real) : Real.real
+ =
+  [%#sclosures'10] Real.(/) (Real.(+) (Real.(*) (Real.(-) (FromInt.from_int 1) y) cp_uo2_mol) (Real.(*) y (Real.(*) puo2_molar_mass_real cp_puo2_kg))) (mox_molar_mass_real y)
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant t1 : Real.real
+
+constant t2 : Real.real
+
+constant e1 : Real.real
+
+constant e2 : Real.real
+
+constant y : Real.real
+
+constant cp_uo2_mol : Real.real
+
+constant cp_puo2_kg : Real.real
+
+function puo2_and_mox_cp_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1300 0 1308 1] (t1: Real.real) (t2: Real.real) (e1: Real.real) (e2: Real.real) (y: Real.real) (cp_uo2_mol: Real.real) (cp_puo2_kg: Real.real) : ()
+
+goal vc_puo2_and_mox_cp_positive: ([%#sclosures] Real.(<=) (Real.(/) (FromInt.from_int 5963) (FromInt.from_int 20)) t1
+    /\ Real.(<) t1 t2 /\ Real.(<=) t2 (FromInt.from_int 2701))
+  -> ([%#sclosures'0] gt_log_Real e1 (FromInt.from_int 0) /\ gt_log_Real e2 (FromInt.from_int 0))
+  -> ([%#sclosures'1] Real.(<=) (FromInt.from_int 0) y /\ Real.(<=) y (FromInt.from_int 1))
+  -> ([%#sclosures'2] gt_log_Real cp_uo2_mol (FromInt.from_int 50) /\ gt_log_Real cp_puo2_kg (FromInt.from_int 150))
+  -> ([@stop_split] [@expl:puo2_and_mox_cp_positive ensures] ([@stop_split] [@expl:puo2_and_mox_cp_positive ensures #0] [%#sclosures'3] gt_log_Real (puo2_cp_algebraic_real t1 e1) (FromInt.from_int 0))
+  /\ ([@stop_split] [@expl:puo2_and_mox_cp_positive ensures #1] [%#sclosures'4] gt_log_Real (puo2_cp_algebraic_real t2 e2) (FromInt.from_int 0))
+  /\ ([@stop_split] [@expl:puo2_and_mox_cp_positive ensures #2] [%#sclosures'5] Real.(<) (Real.(*) (Real.(*) (FromInt.from_int 2) puo2_cp_c2_real) t1) (Real.(*) (Real.(*) (FromInt.from_int 2) puo2_cp_c2_real) t2))
+  /\ ([@stop_split] [@expl:puo2_and_mox_cp_positive ensures #3] [%#sclosures'6] ge_log_Real (mox_molar_mass_real y) uo2_molar_mass_real)
+  /\ ([@stop_split] [@expl:puo2_and_mox_cp_positive ensures #4] [%#sclosures'7] gt_log_Real (mox_cp_neumann_kopp_real y cp_uo2_mol cp_puo2_kg) (FromInt.from_int 150)))

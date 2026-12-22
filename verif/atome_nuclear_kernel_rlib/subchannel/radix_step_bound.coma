@@ -1,0 +1,28 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 31 0 31 59 *)
+
+let%span ssubchannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 28 11 28 49
+let%span ssubchannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 29 10 29 33
+let%span ssubchannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 30 10 30 26
+
+use int.Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant x : int
+
+constant x_n : int
+
+constant y : int
+
+constant y_n : int
+
+function radix_step_bound [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 31 0 31 59] (x: int) (x_n: int) (y: int) (y_n: int) : ()
+
+goal vc_radix_step_bound: ([%#ssubchannel] 0 <= x /\ x < x_n /\ 0 <= y /\ y < y_n)
+  -> ([@stop_split] [@expl:radix_step_bound ensures] ([@stop_split] [@expl:radix_step_bound ensures #0] [%#ssubchannel'0] x
+        * y_n
+      + y
+    < x_n * y_n)
+  /\ ([@stop_split] [@expl:radix_step_bound ensures #1] [%#ssubchannel'1] 0 <= x * y_n + y))

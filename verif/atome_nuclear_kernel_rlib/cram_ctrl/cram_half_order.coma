@@ -1,0 +1,32 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 30 0 30 51 *)
+
+let%span scram_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 33 19 33 20
+let%span scram_ctrl'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 32 19 32 20
+let%span scram_ctrl'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 25 10 28 1
+
+use creusot.int.UInt32
+use creusot.int.UInt64
+use creusot.prelude.Any
+
+type t_Option_usize = None | Some UInt64.t
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let cram_half_order [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 30 0 30 51]
+  (order: UInt32.t) (return (x: t_Option_usize)) = (! bb0
+  [ bb0 = any
+    [ br0 -> {order = (14: UInt32.t)} (! bb5)
+    | br1 -> {order = (16: UInt32.t)} (! bb4)
+    | default -> -{order <> (14: UInt32.t) /\ order <> (16: UInt32.t)}- (! bb1) ]
+  | bb1 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ]
+  | bb4 = s0 [ s0 = [ &_ret <- Some ([%#scram_ctrl] (8: UInt64.t)) ] s1 | s1 = return {_ret} ]
+  | bb5 = s0 [ s0 = [ &_ret <- Some ([%#scram_ctrl'0] (7: UInt64.t)) ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: t_Option_usize = Any.any_l () | & order: UInt32.t = order ])
+  [ return (result: t_Option_usize) -> {[@stop_split] [@expl:cram_half_order ensures] [%#scram_ctrl'1] match result with
+      | Some half -> UInt32.t'int order = 14 /\ UInt64.t'int half = 7
+      \/ UInt32.t'int order = 16 /\ UInt64.t'int half = 8
+      | None -> UInt32.t'int order <> 14 /\ UInt32.t'int order <> 16
+      end}
+    (! return {result}) ]

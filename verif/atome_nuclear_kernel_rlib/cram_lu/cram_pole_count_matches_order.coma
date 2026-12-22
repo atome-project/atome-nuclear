@@ -1,0 +1,51 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 199 0 199 72 *)
+
+let%span scram_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 25 10 28 1
+let%span scram_lu = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 200 10 200 32
+let%span scram_lu'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 202 16 202 21
+let%span scram_lu'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 197 10 197 88
+
+use creusot.int.UInt32
+use creusot.int.UInt64
+use creusot.prelude.Any
+
+type t_Option_usize = None | Some UInt64.t
+
+let cram_half_order (order: UInt32.t) (return (x: t_Option_usize)) = any
+  [ return (result: t_Option_usize) -> {[@stop_split] [@expl:cram_half_order ensures] [%#scram_ctrl] match result with
+      | Some half -> UInt32.t'int order = 14 /\ UInt64.t'int half = 7
+      \/ UInt32.t'int order = 16 /\ UInt64.t'int half = 8
+      | None -> UInt32.t'int order <> 14 /\ UInt32.t'int order <> 16
+      end}
+    (! return {result}) ]
+
+let elim_Some (_x: t_Option_usize) (return (f0: UInt64.t)) = any
+  [ _k (f0: UInt64.t) -> {Some f0 = _x} (! return {f0})
+  | _chk -> (! {[@expl:elim Some] match _x with
+      | Some _ -> true
+      | _ -> false
+      end}
+    any) ]
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let cram_pole_count_matches_order [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 199 0 199 72]
+  (order: UInt32.t) (n_poles: UInt64.t) (return (x: bool)) = (! bb0
+  [ bb0 = s0
+    [ s0 = cram_half_order [%#scram_lu] {order} (fun (_x: t_Option_usize) -> [ &_6 <- _x ] s1)
+    | s1 = any [ br0 -> {_6 = None} (! bb4) | br1 (x0: UInt64.t) -> {_6 = Some x0} (! bb5) ] ]
+  | bb5 = s0
+    [ s0 = elim_Some {_6} (fun (r0: UInt64.t) -> [ &half <- r0 ] s1)
+    | s1 = [ &_ret <- half = n_poles ] s2
+    | s2 = return {_ret} ]
+  | bb4 = s0 [ s0 = [ &_ret <- [%#scram_lu'0] false ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l ()
+  | & order: UInt32.t = order
+  | & n_poles: UInt64.t = n_poles
+  | & _6: t_Option_usize = Any.any_l ()
+  | & half: UInt64.t = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:cram_pole_count_matches_order ensures] [%#scram_lu'1] result
+    = (UInt32.t'int order = 14 /\ UInt64.t'int n_poles = 7 \/ UInt32.t'int order = 16 /\ UInt64.t'int n_poles = 8)}
+    (! return {result}) ]

@@ -1,0 +1,81 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1203 0 1209 1 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1192 11 1192 63
+let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1193 11 1193 68
+let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1194 11 1194 72
+let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1196 4 1196 94
+let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+
+use real.Real
+use real.FromInt
+use creusot.int.Int64
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+constant const_CT_MIX_CM_LAM_NUM: Int64.t = [%#srat'3] (77: Int64.t)
+
+constant const_CT_MIX_CM_LAM_DEN: Int64.t = [%#srat'4] (1000: Int64.t)
+
+constant ct_mix_cm_lam_real: Real.real = [%#srat] Real.(/) (FromInt.from_int (Int64.to_int const_CT_MIX_CM_LAM_NUM)) (FromInt.from_int (Int64.to_int const_CT_MIX_CM_LAM_DEN))
+
+constant const_CT_MIX_CM_TURB_NUM: Int64.t = [%#srat'5] (7: Int64.t)
+
+constant const_CT_MIX_CM_TURB_DEN: Int64.t = [%#srat'6] (50: Int64.t)
+
+constant ct_mix_cm_turb_real: Real.real = [%#srat'0] Real.(/) (FromInt.from_int (Int64.to_int const_CT_MIX_CM_TURB_NUM)) (FromInt.from_int (Int64.to_int const_CT_MIX_CM_TURB_DEN))
+
+constant const_CT_MIX_CS_LAM_NUM: Int64.t = [%#srat'7] (11: Int64.t)
+
+constant const_CT_MIX_CS_LAM_DEN: Int64.t = [%#srat'8] (200: Int64.t)
+
+constant ct_mix_cs_lam_real: Real.real = [%#srat'1] Real.(/) (FromInt.from_int (Int64.to_int const_CT_MIX_CS_LAM_NUM)) (FromInt.from_int (Int64.to_int const_CT_MIX_CS_LAM_DEN))
+
+constant const_CT_MIX_CS_TURB_NUM: Int64.t = [%#srat'9] (3: Int64.t)
+
+constant const_CT_MIX_CS_TURB_DEN: Int64.t = [%#srat'10] (4: Int64.t)
+
+constant ct_mix_cs_turb_real: Real.real = [%#srat'2] Real.(/) (FromInt.from_int (Int64.to_int const_CT_MIX_CS_TURB_NUM)) (FromInt.from_int (Int64.to_int const_CT_MIX_CS_TURB_DEN))
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant psi : Real.real
+
+constant gap_pow : Real.real
+
+constant hw_pow : Real.real
+
+constant tan_theta : Real.real
+
+constant area_fac : Real.real
+
+function ct_wire_mixing_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1203 0 1209 1] (psi: Real.real) (gap_pow: Real.real) (hw_pow: Real.real) (tan_theta: Real.real) (area_fac: Real.real) : ()
+
+goal vc_ct_wire_mixing_positive: ([%#sclosures] Real.(<=) (FromInt.from_int 0) psi
+    /\ Real.(<=) psi (FromInt.from_int 1))
+  -> ([%#sclosures'0] gt_log_Real gap_pow (FromInt.from_int 0) /\ gt_log_Real hw_pow (FromInt.from_int 0))
+  -> ([%#sclosures'1] gt_log_Real tan_theta (FromInt.from_int 0) /\ gt_log_Real area_fac (FromInt.from_int 0))
+  -> ([@stop_split] [@expl:ct_wire_mixing_positive ensures] [%#sclosures'2] let cm_base = Real.(+) ct_mix_cm_lam_real (Real.(*) (Real.(-) ct_mix_cm_turb_real ct_mix_cm_lam_real) psi) in let cs_base = Real.(+) ct_mix_cs_lam_real (Real.(*) (Real.(-) ct_mix_cs_turb_real ct_mix_cs_lam_real) psi) in ge_log_Real cm_base ct_mix_cm_lam_real
+  /\ ge_log_Real cs_base ct_mix_cs_lam_real
+  /\ gt_log_Real (Real.(*) (Real.(*) (Real.(*) cm_base gap_pow) area_fac) tan_theta) (FromInt.from_int 0)
+  /\ gt_log_Real (Real.(*) (Real.(*) (Real.(*) cs_base hw_pow) area_fac) tan_theta) (FromInt.from_int 0))

@@ -1,0 +1,73 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 54 0 54 85 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span schannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 56 16 56 17
+let%span schannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 59 35 59 36
+let%span schannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 59 31 59 36
+let%span schannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 61 18 61 19
+let%span schannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 61 14 61 19
+let%span schannel'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 62 31 62 32
+let%span schannel'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 62 27 62 32
+let%span schannel'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 45 11 45 33
+let%span schannel'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 46 10 52 1
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+type t_UpwindSource = Inlet | Outlet | Cell UInt64.t
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let select_upwind_source [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 54 0 54 85]
+  (j: UInt64.t) (n_z: UInt64.t) (forward_flow: bool) (return (x: t_UpwindSource)) =
+{[@stop_split] [@expl:select_upwind_source requires] [%#schannel'6] ge_log_Int (UInt64.t'int n_z) 1
+  /\ UInt64.t'int j < UInt64.t'int n_z}
+  (! bb0
+  [ bb0 = any [ br0 -> {forward_flow = false} (! bb5) | br1 -> {forward_flow} (! bb1) ]
+  | bb1 = s0
+    [ s0 = [ &_12 <- j = ([%#schannel] (0: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_12 = false} (! bb3) | br1 -> {_12} (! bb2) ] ]
+  | bb2 = s0 [ s0 = [ &_ret <- Inlet ] s1 | s1 = return {_ret} ]
+  | bb3 = s0
+    [ s0 = UInt64.sub [%#schannel'1] {j} {[%#schannel'0] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &_14 <- _x ] s1)
+    | s1 = [ &_ret <- Cell _14 ] s2
+    | s2 = return {_ret} ]
+  | bb5 = s0
+    [ s0 = UInt64.add [%#schannel'3] {j} {[%#schannel'2] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &_17 <- _x ] s1)
+    | s1 = [ &_16 <- UInt64.lt _17 n_z ] s2
+    | s2 = any [ br0 -> {_16 = false} (! bb7) | br1 -> {_16} (! bb6) ] ]
+  | bb6 = s0
+    [ s0 = UInt64.add [%#schannel'5] {j} {[%#schannel'4] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &_20 <- _x ] s1)
+    | s1 = [ &_ret <- Cell _20 ] s2
+    | s2 = return {_ret} ]
+  | bb7 = s0 [ s0 = [ &_ret <- Outlet ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: t_UpwindSource = Any.any_l ()
+  | & j: UInt64.t = j
+  | & n_z: UInt64.t = n_z
+  | & forward_flow: bool = forward_flow
+  | & _12: bool = Any.any_l ()
+  | & _14: UInt64.t = Any.any_l ()
+  | & _16: bool = Any.any_l ()
+  | & _17: UInt64.t = Any.any_l ()
+  | & _20: UInt64.t = Any.any_l () ])
+  [ return (result: t_UpwindSource) ->
+  {[@stop_split] [@expl:select_upwind_source ensures] [%#schannel'7] match result with
+      | Inlet -> forward_flow /\ UInt64.t'int j = 0
+      | Outlet -> not forward_flow /\ UInt64.t'int j + 1 = UInt64.t'int n_z
+      | Cell idx -> UInt64.t'int idx < UInt64.t'int n_z
+      /\ (forward_flow /\ gt_log_Int (UInt64.t'int j) 0 /\ UInt64.t'int idx = UInt64.t'int j - 1
+      \/ not forward_flow /\ UInt64.t'int j + 1 < UInt64.t'int n_z /\ UInt64.t'int idx = UInt64.t'int j + 1)
+      end}
+    (! return {result}) ]

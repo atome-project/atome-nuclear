@@ -1,0 +1,31 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 147 0 147 45 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 143 4 145 59
+let%span sbateman'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 128 8 128 66
+let%span sbateman'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 136 8 136 67
+
+use real.Real
+use real.FromInt
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+function clamp_nonneg_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 126 0 126 41] (x: Real.real) : Real.real
+ = [%#sbateman'0] if ge_log_Real x (FromInt.from_int 0) then x else FromInt.from_int 0
+
+function clamped_loss_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 134 0 134 41] (x: Real.real) : Real.real
+ = [%#sbateman'1] if ge_log_Real x (FromInt.from_int 0) then FromInt.from_int 0 else Real.(-_) x
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant x : Real.real
+
+function clamp_nonneg_exact_accounting [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 147 0 147 45] (x: Real.real) : ()
+
+goal vc_clamp_nonneg_exact_accounting:
+  [@stop_split] [@expl:clamp_nonneg_exact_accounting ensures] [%#sbateman] ge_log_Real (clamp_nonneg_real x) (FromInt.from_int 0)
+  /\ ge_log_Real (clamped_loss_real x) (FromInt.from_int 0) /\ Real.(-) (clamp_nonneg_real x) (clamped_loss_real x) = x

@@ -1,0 +1,43 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 110 0 110 80 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span schannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 107 11 107 37
+let%span schannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 108 11 108 54
+let%span schannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 109 10 109 67
+let%span schannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 102 16 102 38
+let%span schannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 96 16 96 28
+
+use real.Real
+use real.FromInt
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+predicate is_boiling_alarm_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 101 0 101 75] (t_na: Real.real) (t_sat: Real.real) (margin: Real.real) =
+  [%#schannel'2] ge_log_Real t_na (Real.(-) t_sat margin)
+
+function boiling_margin_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 95 0 95 59] (t_na: Real.real) (t_sat: Real.real) : Real.real
+ = [%#schannel'3] Real.(-) t_sat t_na
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant t_na : Real.real
+
+constant t_sat : Real.real
+
+constant margin : Real.real
+
+function boiling_guard_guarantees_subcooled [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 110 0 110 80] (t_na: Real.real) (t_sat: Real.real) (margin: Real.real) : ()
+
+goal vc_boiling_guard_guarantees_subcooled: ([%#schannel] gt_log_Real margin (FromInt.from_int 0))
+  -> ([%#schannel'0] not is_boiling_alarm_real t_na t_sat margin)
+  -> ([@stop_split] [@expl:boiling_guard_guarantees_subcooled ensures] [%#schannel'1] Real.(<) t_na t_sat
+  /\ gt_log_Real (boiling_margin_real t_na t_sat) margin)

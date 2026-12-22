@@ -1,0 +1,28 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coupling.rs" 68 0 68 60 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span scoupling = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coupling.rs" 65 11 65 35
+let%span scoupling'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coupling.rs" 66 11 66 40
+let%span scoupling'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coupling.rs" 67 10 67 78
+
+use real.Real
+use real.FromInt
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant tau : Real.real
+
+constant d_hat : Real.real
+
+function standard_coupling_nonnegative [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coupling.rs" 68 0 68 60] (tau: Real.real) (d_hat: Real.real) : ()
+
+goal vc_standard_coupling_nonnegative: ([%#scoupling] ge_log_Real tau (FromInt.from_int 0))
+  -> ([%#scoupling'0] Real.(<=) (Real.(-_) tau) d_hat /\ Real.(<=) d_hat tau)
+  -> ([@stop_split] [@expl:standard_coupling_nonnegative ensures] [%#scoupling'1] ge_log_Real (Real.(-) tau d_hat) (FromInt.from_int 0)
+  /\ ge_log_Real (Real.(+) tau d_hat) (FromInt.from_int 0))

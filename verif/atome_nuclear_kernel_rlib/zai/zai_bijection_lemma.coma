@@ -1,0 +1,31 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 72 0 72 50 *)
+
+let%span szai = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 67 11 67 40
+let%span szai'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 69 4 69 40
+let%span szai'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 31 16 31 49
+
+use creusot.int.UInt32
+use int.ComputerDivision
+use int.Int
+
+predicate valid_nuclide_triple [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 30 0 30 59] (z: UInt32.t) (a: UInt32.t) (m: UInt32.t) =
+  [%#szai'1] UInt32.t'int z <= 118 /\ UInt32.t'int a <= 300 /\ UInt32.t'int m <= 9
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant z : UInt32.t
+
+constant a : UInt32.t
+
+constant m : UInt32.t
+
+function zai_bijection_lemma [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 72 0 72 50] (z: UInt32.t) (a: UInt32.t) (m: UInt32.t) : ()
+
+goal vc_zai_bijection_lemma: ([%#szai] valid_nuclide_triple z a m)
+  -> ([@stop_split] [@expl:zai_bijection_lemma ensures] [%#szai'0] let zai = UInt32.t'int z * 10000
+    + UInt32.t'int a * 10
+  + UInt32.t'int m in ComputerDivision.div zai 10000 = UInt32.t'int z
+  /\ ComputerDivision.div (ComputerDivision.mod zai 10000) 10 = UInt32.t'int a
+  /\ ComputerDivision.mod zai 10 = UInt32.t'int m)

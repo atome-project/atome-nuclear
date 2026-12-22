@@ -1,0 +1,1187 @@
+// SPDX-License-Identifier: MIT
+
+//! Formally verified pure nuclear physics, transport, depletion, and reactor-control kernels
+//! for `atome-nuclear`.
+//!
+//! Builds directly on the physics-agnostic verified foundation in `atome-kernel`, adding
+//! Creusot-verified contracts (`#[cfg(creusot)]`) and Kani bounded model checks (`#[cfg(kani)]`)
+//! for neutronics (`marshak`, `nodal`, `transport`, `wielandt`, `kinetics`, `damping`, `axial`),
+//! depletion/CRAM (`zai`, `bateman`, `cram_ctrl`, `cram_lu`), multiphysics coupling & control
+//! (`pcqm_ctrl`, `coupling`, `stall`), and thermal-hydraulic closures (`closures`, `channel`,
+//! `subchannel`).
+
+#![cfg_attr(
+    creusot,
+    allow(
+        trivial_numeric_casts,
+        reason = "Creusot pearlite proc-macros emit identity integer casts inside specification blocks"
+    )
+)]
+
+pub mod axial;
+pub mod bateman;
+pub mod channel;
+pub mod closures;
+pub mod coupling;
+pub mod cram_ctrl;
+pub mod cram_lu;
+pub mod damping;
+pub mod kinetics;
+pub mod marshak;
+pub mod nodal;
+pub mod pcqm_ctrl;
+pub mod stall;
+pub mod subchannel;
+pub mod transport;
+pub mod wielandt;
+pub mod zai;
+
+pub use atome_kernel::{KernelError, KernelResult, SolverErr};
+
+// ------------------------------------------------------------------------------------ //
+// - tests section                                                                    - //
+// ------------------------------------------------------------------------------------ //
+
+#[cfg(test)]
+mod tests {
+    use atome_kernel::units::SolverErr;
+
+    use super::bateman::{
+        CLAMP_WARN_REL_THRESHOLD, ClampSummary, clamp_nuclide_densities_f64,
+        find_bateman_entry, validate_bateman_csr, validate_bateman_triplets,
+    };
+    use super::channel::{
+        UpwindSource, check_boiling_alarm_f64, check_melt_alarm_f64, select_upwind_source,
+    };
+    use super::closures::{
+        CT_L0_RAT, CT_L1_RAT, CT_L2_RAT, MOX_A0_RAT, MOX_A1_RAT, MOX_C0_RAT, MOX_C1_RAT,
+        NA_CP_C0_RAT, NA_CP_C2_RAT, NA_CP_C3_RAT, NA_CP_C4_RAT, NA_K_C0_RAT, NA_K_C1_RAT,
+        NA_K_C2_RAT, NA_K_C3_RAT, SCHAD_C0_RAT, SCHAD_C1_RAT, SCHAD_C2_RAT, SOL_BU_RAT,
+        SOL_C0_RAT, SOL_C1_RAT, SOL_C2_RAT, SOL_C3_RAT, UO2_CP_C0_RAT, UO2_CP_C1_RAT,
+        UO2_CP_C2_RAT, UO2_CP_C3_RAT, UO2_CP_C4_RAT, UO2_CP_CM2_RAT, UO2_CP_T_SCALE_RAT,
+        ct_coeffs_f64, ct_friction_factor_f64, ct_laminar_poly_f64, ct_regime_bounds_f64,
+        f_por_f64, lucuta_fd_f64, lucuta_fr_f64, lucuta_pfp_f64,
+        lyon_martinelli_nusselt_f64, mikityuk_nusselt_f64, mox_cp_f64, mox_k_f64,
+        mox_k100_f64, mox_phonon_denom_f64, mox_solidus_f64, na_cp_f64, na_k_f64,
+        na_mu_f64, na_psat_mpa_f64, na_rho_f64, puo2_cp_f64, schad_nusselt_f64,
+        schad_pitch_poly_f64, uo2_molar_cp_f64, uo2_molar_mass_f64, ushakov_nusselt_f64,
+    };
+    use super::cram_ctrl::{cram_half_order, cram_substep_f64, cram_total_solves};
+    use super::marshak::{
+        B11_RAT, B12_RAT, B21_RAT, B22_RAT, W22_RAT, marshak_p1_robin_f64,
+        marshak_surface_matrix_f64,
+    };
+    use super::wielandt::{
+        WIELANDT_CS_RAT, WIELANDT_DELTA_MIN_RAT, wielandt_cs_f64, wielandt_delta_min_f64,
+        wielandt_shift_f64,
+    };
+    use super::zai::{
+        MAX_PHYSICAL_ZAI, is_lfp_zai, is_valid_bundle_zai, zai_decode,
+        zai_decode_checked, zai_encode, zai_encode_checked,
+    };
+
+    fn gcd_i128(mut a: i128, mut b: i128) -> i128 {
+        a = a.abs();
+        b = b.abs();
+        while b != 0 {
+            let t = a % b;
+            a = b;
+            b = t;
+        }
+        if a == 0 { 1 } else { a }
+    }
+
+    #[derive(Clone, Copy)]
+    struct Rat(i128, i128);
+
+    impl Rat {
+        fn new(n: i128, d: i128) -> Self {
+            assert!(d != 0);
+            let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
+            let g = gcd_i128(n, d);
+            Self(n / g, d / g)
+        }
+        fn from_pair(p: (i128, i128)) -> Self {
+            Self::new(p.0, p.1)
+        }
+        fn add(self, o: Self) -> Self {
+            Self::new(self.0 * o.1 + o.0 * self.1, self.1 * o.1)
+        }
+        fn sub(self, o: Self) -> Self {
+            Self::new(self.0 * o.1 - o.0 * self.1, self.1 * o.1)
+        }
+        fn mul(self, o: Self) -> Self {
+            Self::new(self.0 * o.0, self.1 * o.1)
+        }
+        fn div(self, o: Self) -> Self {
+            Self::new(self.0 * o.1, self.1 * o.0)
+        }
+        #[allow(
+            clippy::as_conversions,
+            clippy::cast_precision_loss,
+            reason = "test-only i128 rational helper converts to f64 for differential assertions"
+        )]
+        fn to_f64(self) -> f64 {
+            (self.0 as f64) / (self.1 as f64)
+        }
+    }
+
+    #[test]
+    fn zai_encode_decode_roundtrip() {
+        let u235 = zai_encode(92, 235, 0);
+        assert_eq!(u235, 922_350);
+        assert_eq!(zai_decode(u235), (92, 235, 0));
+
+        let am242m = zai_encode(95, 242, 1);
+        assert_eq!(am242m, 952_421);
+        assert_eq!(zai_decode(am242m), (95, 242, 1));
+
+        assert_eq!(zai_encode_checked(119, 294, 0), None);
+        assert_eq!(MAX_PHYSICAL_ZAI, 1_183_009);
+        assert_eq!(zai_decode_checked(MAX_PHYSICAL_ZAI), Some((118, 300, 9)));
+        assert_eq!(zai_decode_checked(MAX_PHYSICAL_ZAI + 1), None);
+        assert_eq!(zai_decode_checked(9_900_001), None);
+        assert!(is_lfp_zai(9_900_001));
+        assert!(is_valid_bundle_zai(9_900_001));
+        assert!(is_valid_bundle_zai(u235));
+    }
+
+    #[test]
+    fn marshak_matches_exact_rational_and_is_wh_symmetric() {
+        for (a_num, a_den) in [(0_i64, 1_i64), (7, 20), (1, 1)] {
+            let alpha = atome_kernel::cast::i64_to_f64(a_num)
+                / atome_kernel::cast::i64_to_f64(a_den);
+            let d0 = 1.5_f64;
+            let d2 = 0.8_f64;
+            let d_ib = 2.0_f64;
+            let h = marshak_surface_matrix_f64(alpha, d0, d2, d_ib).unwrap();
+
+            // W * H must be symmetric: h[0][1] == 5 * h[1][0]
+            let w22 = Rat::from_pair(W22_RAT).to_f64();
+            assert!(
+                (h[0][1] - w22 * h[1][0]).abs() < 1.0e-15,
+                "W*H asymmetry: {h:?}"
+            );
+
+            // Exact rational differential check
+            let ra = Rat::new(i128::from(a_num), i128::from(a_den));
+            let rg = Rat::new(1, 1).sub(ra).div(Rat::new(1, 1).add(ra));
+            let s0 = Rat::new(2, 1).div(Rat::new(3, 2));
+            let s2 = Rat::new(2, 1).div(Rat::new(4, 5));
+            let gb11 = rg.mul(Rat::from_pair(B11_RAT));
+            let gb12 = rg.mul(Rat::from_pair(B12_RAT));
+            let gb21 = rg.mul(Rat::from_pair(B21_RAT));
+            let gb22 = rg.mul(Rat::from_pair(B22_RAT));
+            let k11 = Rat::new(1, 1).add(gb11.mul(s0));
+            let k12 = gb12.mul(s2);
+            let k21 = gb21.mul(s0);
+            let k22 = Rat::new(1, 1).add(gb22.mul(s2));
+            let det = k11.mul(k22).sub(k12.mul(k21));
+            let h00_rat = k22.mul(gb11).sub(k12.mul(gb21)).div(det).to_f64();
+            let h01_rat = k22.mul(gb12).sub(k12.mul(gb22)).div(det).to_f64();
+            let h10_rat = k11.mul(gb21).sub(k21.mul(gb11)).div(det).to_f64();
+            let h11_rat = k11.mul(gb22).sub(k21.mul(gb12)).div(det).to_f64();
+            assert!((h[0][0] - h00_rat).abs() < 1.0e-15);
+            assert!((h[0][1] - h01_rat).abs() < 1.0e-15);
+            assert!((h[1][0] - h10_rat).abs() < 1.0e-15);
+            assert!((h[1][1] - h11_rat).abs() < 1.0e-15);
+
+            // P1 Robin limit check
+            let p1 = marshak_p1_robin_f64(alpha, d0, d_ib).unwrap();
+            let p1_rat = gb11.div(k11).to_f64();
+            assert!((p1 - p1_rat).abs() < 1.0e-15);
+        }
+
+        let refl = marshak_surface_matrix_f64(1.0, 1.5, 0.8, 2.0).unwrap();
+        assert_eq!(refl, [[0.0, 0.0], [0.0, 0.0]]);
+        assert_eq!(marshak_p1_robin_f64(1.0, 1e-300, 1e300), Ok(0.0));
+        assert_eq!(
+            marshak_surface_matrix_f64(1.0, 1e-300, 1e-300, 1e300),
+            Ok([[0.0, 0.0], [0.0, 0.0]])
+        );
+        let thick = marshak_surface_matrix_f64(0.0, 1.5, 0.8, 1.0e308).unwrap();
+        assert!(
+            thick[0][0].is_finite()
+                && thick[1][1].is_finite()
+                && thick[0][1] == 0.0
+                && thick[1][0] == 0.0
+        );
+        assert!((thick[0][0] - 1.5e-308).abs() <= 1.0e-320);
+        assert!((thick[1][1] - 0.8e-308).abs() <= 1.0e-320);
+        let thick2 = marshak_surface_matrix_f64(0.2, 2.0, 0.5, 1.0e200).unwrap();
+        assert!(
+            (thick2[0][0] - 2.0e-200).abs() <= 1.0e-214 && thick2[0][1].abs() <= 1.0e-300
+        );
+
+        assert!(matches!(
+            marshak_surface_matrix_f64(-0.1, 1.0, 1.0, 1.0),
+            Err(SolverErr::InvalidInput(_))
+        ));
+        assert!(matches!(
+            marshak_surface_matrix_f64(f64::NAN, 1.0, 1.0, 1.0),
+            Err(SolverErr::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn closures_match_exact_rational_and_primary_literature() {
+        let fpor05 = f_por_f64(0.05).unwrap();
+        assert!((fpor05 - 19.0 / 22.0).abs() < 1.0e-15);
+
+        let denom = mox_phonon_denom_f64(0.02, 1500.0).unwrap();
+        let rx = Rat::new(1, 50);
+        let rt = Rat::new(1500, 1);
+        let denom_rat = Rat::from_pair(MOX_A1_RAT)
+            .mul(rx)
+            .add(Rat::from_pair(MOX_A0_RAT))
+            .add(
+                Rat::from_pair(MOX_C1_RAT)
+                    .mul(rx)
+                    .add(Rat::from_pair(MOX_C0_RAT))
+                    .mul(rt),
+            )
+            .to_f64();
+        assert!((denom - denom_rat).abs() < 1.0e-14);
+
+        let sol = mox_solidus_f64(0.20, 40.0).unwrap();
+        let ry = Rat::new(1, 5);
+        let rbu = Rat::new(40, 1);
+        let sol_rat = Rat::from_pair(SOL_C0_RAT)
+            .add(Rat::from_pair(SOL_C1_RAT).mul(ry))
+            .add(Rat::from_pair(SOL_C2_RAT).mul(ry).mul(ry))
+            .add(Rat::from_pair(SOL_C3_RAT).mul(ry).mul(ry).mul(ry))
+            .add(Rat::from_pair(SOL_BU_RAT).mul(rbu))
+            .to_f64();
+        assert!((sol - sol_rat).abs() < 1.0e-12);
+
+        let cp673 = na_cp_f64(673.0).unwrap();
+        let cp823 = na_cp_f64(823.0).unwrap();
+        assert!((cp673 - 1282.70).abs() < 0.02, "cp673={cp673}");
+        assert!((cp823 - 1257.65).abs() < 0.02, "cp823={cp823}");
+
+        let k673 = na_k_f64(673.0).unwrap();
+        let k823 = na_k_f64(823.0).unwrap();
+        assert!((k673 - 69.48).abs() < 0.02, "k673={k673}");
+        assert!((k823 - 61.81).abs() < 0.02, "k823={k823}");
+
+        for t_i in [371_i64, 673, 823, 1200, 1500] {
+            let tf = atome_kernel::cast::i64_to_f64(t_i);
+            let tr = Rat::new(i128::from(t_i), 1);
+            let cp_rat = Rat::from_pair(NA_CP_C2_RAT)
+                .add(Rat::from_pair(NA_CP_C3_RAT).mul(tr))
+                .add(Rat::from_pair(NA_CP_C4_RAT).mul(tr).mul(tr))
+                .add(Rat::from_pair(NA_CP_C0_RAT).div(tr.mul(tr)))
+                .to_f64();
+            assert!((na_cp_f64(tf).unwrap() - cp_rat).abs() < 1.0e-12);
+
+            let k_rat = Rat::from_pair(NA_K_C0_RAT)
+                .add(Rat::from_pair(NA_K_C1_RAT).mul(tr))
+                .add(Rat::from_pair(NA_K_C2_RAT).mul(tr).mul(tr))
+                .add(Rat::from_pair(NA_K_C3_RAT).mul(tr).mul(tr).mul(tr))
+                .to_f64();
+            assert!((na_k_f64(tf).unwrap() - k_rat).abs() < 1.0e-12);
+        }
+
+        // Hydraulics polynomials for representative SFR p/D = 9.80 / 8.50
+        let r_num = 98_i64;
+        let r_den = 85_i64;
+        let r_f =
+            atome_kernel::cast::i64_to_f64(r_num) / atome_kernel::cast::i64_to_f64(r_den);
+        let rr = Rat::new(i128::from(r_num), i128::from(r_den));
+        let schad_rat = Rat::from_pair(SCHAD_C0_RAT)
+            .add(Rat::from_pair(SCHAD_C1_RAT).mul(rr))
+            .add(Rat::from_pair(SCHAD_C2_RAT).mul(rr).mul(rr))
+            .to_f64();
+        assert!((schad_pitch_poly_f64(r_f).unwrap() - schad_rat).abs() < 1.0e-14);
+
+        let ct_rat = Rat::from_pair(CT_L0_RAT)
+            .add(Rat::from_pair(CT_L1_RAT).mul(rr))
+            .add(Rat::from_pair(CT_L2_RAT).mul(rr).mul(rr))
+            .to_f64();
+        assert!((ct_laminar_poly_f64(r_f).unwrap() - ct_rat).abs() < 1.0e-12);
+
+        assert!(f_por_f64(0.20).is_err());
+        assert!(na_cp_f64(300.0).is_err());
+        assert!(na_k_f64(f64::NAN).is_err());
+        assert!(schad_pitch_poly_f64(1.05).is_err());
+        assert!(ct_laminar_poly_f64(1.40).is_err());
+    }
+
+    #[test]
+    fn fuel_cp_matches_iaea_literature() {
+        for (t_num, t_den) in [
+            (300_i64, 1_i64),
+            (500, 1),
+            (1000, 1),
+            (1500, 1),
+            (2000, 1),
+            (2500, 1),
+            (3000, 1),
+            (3120, 1),
+        ] {
+            let t_k = atome_kernel::cast::i64_to_f64(t_num)
+                / atome_kernel::cast::i64_to_f64(t_den);
+            let tr = Rat::new(i128::from(t_num), i128::from(t_den))
+                .div(Rat::from_pair(UO2_CP_T_SCALE_RAT));
+            let tr2 = tr.mul(tr);
+            let poly_rat = Rat::from_pair(UO2_CP_C4_RAT)
+                .mul(tr)
+                .add(Rat::from_pair(UO2_CP_C3_RAT))
+                .mul(tr)
+                .add(Rat::from_pair(UO2_CP_C2_RAT))
+                .mul(tr)
+                .add(Rat::from_pair(UO2_CP_C1_RAT))
+                .mul(tr)
+                .add(Rat::from_pair(UO2_CP_C0_RAT));
+            let cp_rat = poly_rat
+                .add(Rat::from_pair(UO2_CP_CM2_RAT).div(tr2))
+                .to_f64();
+            let cp_val = uo2_molar_cp_f64(t_k).unwrap();
+            assert!(
+                (cp_val - cp_rat).abs() < 1.0e-11,
+                "T={t_k}: {cp_val} vs {cp_rat}"
+            );
+        }
+        let cp_uo2_298 = uo2_molar_cp_f64(298.15).unwrap();
+        let cp_uo2_1000 = uo2_molar_cp_f64(1000.0).unwrap();
+        let cp_uo2_2000 = uo2_molar_cp_f64(2000.0).unwrap();
+        let cp_uo2_3000 = uo2_molar_cp_f64(3000.0).unwrap();
+        assert!(
+            (cp_uo2_298 - 63.6925).abs() < 0.01,
+            "cp_uo2_298={cp_uo2_298}"
+        );
+        assert!(
+            (cp_uo2_1000 - 84.0789).abs() < 0.01,
+            "cp_uo2_1000={cp_uo2_1000}"
+        );
+        assert!(
+            (cp_uo2_2000 - 101.1350).abs() < 0.01,
+            "cp_uo2_2000={cp_uo2_2000}"
+        );
+        assert!(
+            (cp_uo2_3000 - 196.1067).abs() < 0.01,
+            "cp_uo2_3000={cp_uo2_3000}"
+        );
+
+        let pu_298 = puo2_cp_f64(298.15).unwrap();
+        let pu_1000 = puo2_cp_f64(1000.0).unwrap();
+        let pu_2000 = puo2_cp_f64(2000.0).unwrap();
+        let pu_2701 = puo2_cp_f64(2701.0).unwrap();
+        assert!(240.0 < pu_298 && pu_298 < 260.0, "pu_298={pu_298}");
+        assert!(340.0 < pu_1000 && pu_1000 < 350.0, "pu_1000={pu_1000}");
+        assert!(375.0 < pu_2000 && pu_2000 < 385.0, "pu_2000={pu_2000}");
+        assert!(395.0 < pu_2701 && pu_2701 < 405.0, "pu_2701={pu_2701}");
+        assert!(pu_298 < pu_1000 && pu_1000 < pu_2000 && pu_2000 < pu_2701);
+        let c1_plus_2c2t =
+            322.49 * (587.41 / 2701.0_f64).powi(2) * (587.41 / 2701.0_f64).exp()
+                / (587.41 / 2701.0_f64).exp_m1().powi(2)
+                + 2.0 * 1.4679e-2 * 2701.0;
+        assert!((pu_2701 - c1_plus_2c2t).abs() < 1.0e-12);
+
+        assert!(
+            (mox_cp_f64(1000.0, 0.0).unwrap()
+                - uo2_molar_cp_f64(1000.0).unwrap() / uo2_molar_mass_f64())
+            .abs()
+                < 1.0e-12
+        );
+        assert!((mox_cp_f64(1000.0, 1.0).unwrap() - pu_1000).abs() < 1.0e-12);
+        let mox_cp_sfr = mox_cp_f64(1500.0, 0.20).unwrap();
+        assert!(
+            320.0 < mox_cp_sfr && mox_cp_sfr < 360.0,
+            "mox_cp_sfr={mox_cp_sfr}"
+        );
+        assert!(mox_cp_f64(3100.0, 0.0).is_ok());
+        assert!(matches!(
+            mox_cp_f64(2800.0, 0.20),
+            Err(SolverErr::InvalidInput(_))
+        ));
+        assert!((lucuta_fd_f64(1000.0, 0.0).unwrap() - 1.0).abs() < 1e-15);
+    }
+
+    #[test]
+    fn mox_k_matches_ornl_and_lucuta_literature() {
+        assert!((lucuta_fd_f64(1000.0, 0.0).unwrap() - 1.0).abs() < 1e-15);
+        assert!((lucuta_pfp_f64(1000.0, 0.0).unwrap() - 1.0).abs() < 1e-15);
+        assert!((lucuta_fr_f64(1000.0, 0.0).unwrap() - 1.0).abs() < 1e-15);
+        let fd_tiny = lucuta_fd_f64(1000.0, 1.0e-80).unwrap();
+        assert!(fd_tiny.is_finite() && (fd_tiny - 1.0).abs() < 1.0e-15);
+
+        let k95_700 = mox_k_f64(700.0, 0.0, 0.05, 0.0).unwrap();
+        let k95_1000 = mox_k_f64(1000.0, 0.0, 0.05, 0.0).unwrap();
+        let k95_1500 = mox_k_f64(1500.0, 0.0, 0.05, 0.0).unwrap();
+        let k95_2000 = mox_k_f64(2000.0, 0.0, 0.05, 0.0).unwrap();
+        let k95_2500 = mox_k_f64(2500.0, 0.0, 0.05, 0.0).unwrap();
+        assert!((k95_700 - 4.252).abs() < 0.01, "k95_700={k95_700}");
+        assert!((k95_1000 - 3.116).abs() < 0.01, "k95_1000={k95_1000}");
+        assert!((k95_1500 - 2.198).abs() < 0.01, "k95_1500={k95_1500}");
+        assert!((k95_2000 - 1.966).abs() < 0.01, "k95_2000={k95_2000}");
+        assert!(
+            k95_2500 > k95_2000,
+            "electronic upturn k95_2500={k95_2500} > k95_2000={k95_2000}"
+        );
+        let k100_1000 = mox_k100_f64(1000.0, 0.0).unwrap();
+        assert!((k100_1000 / k95_1000 - 22.0 / 19.0).abs() < 1.0e-12);
+
+        let k_hypo = mox_k_f64(1000.0, 0.02, 0.05, 0.0).unwrap();
+        let k_irrad = mox_k_f64(1000.0, 0.02, 0.05, 40.0).unwrap();
+        assert!(k_hypo < k95_1000);
+        assert!(k_irrad < k_hypo && k_irrad > 0.5);
+
+        let fd_40 = lucuta_fd_f64(1000.0, 40.0).unwrap();
+        let b_40 = 40.0_f64 / 9.4;
+        let omega_40 = 1.09_f64 / b_40.powf(3.265) + 0.0643 * (1000.0 / b_40).sqrt();
+        assert!(
+            omega_40 < 1.0e8
+                && (fd_40 - omega_40 * (1.0 / omega_40).atan()).abs() < 1.0e-14
+        );
+        assert!(fd_40 > 0.5 && fd_40 < 1.0);
+
+        let f_pfp_1000 = lucuta_pfp_f64(1000.0, 40.0).unwrap();
+        let f_pfp_2000 = lucuta_pfp_f64(2000.0, 40.0).unwrap();
+        assert!(f_pfp_1000 >= 1.0 && f_pfp_2000 > f_pfp_1000 && f_pfp_2000 < 1.05);
+
+        let f_r_600 = lucuta_fr_f64(600.0, 40.0).unwrap();
+        let f_r_1800 = lucuta_fr_f64(1800.0, 40.0).unwrap();
+        assert!(f_r_600 > 0.80 && f_r_600 < 0.85, "f_r_600={f_r_600}");
+        assert!(f_r_1800 > 0.9999 && f_r_1800 <= 1.0, "f_r_1800={f_r_1800}");
+    }
+
+    #[test]
+    fn sodium_eos_matches_anl_literature() {
+        let rho600 = na_rho_f64(600.0).unwrap();
+        let rho800 = na_rho_f64(800.0).unwrap();
+        let rho1000 = na_rho_f64(1000.0).unwrap();
+        let rho1154 = na_rho_f64(1154.7).unwrap();
+        assert!((rho600 - 874.43).abs() < 0.02, "rho600={rho600}");
+        assert!((rho800 - 828.35).abs() < 0.02, "rho800={rho800}");
+        assert!((rho1000 - 780.82).abs() < 0.02, "rho1000={rho1000}");
+        assert!((rho1154 - 742.86).abs() < 0.02, "rho1154={rho1154}");
+        assert!((na_rho_f64(2503.7).unwrap() - 219.0).abs() < 1.0e-12);
+
+        let mu600 = na_mu_f64(600.0).unwrap();
+        let mu800 = na_mu_f64(800.0).unwrap();
+        let mu1000 = na_mu_f64(1000.0).unwrap();
+        let mu1154 = na_mu_f64(1154.7).unwrap();
+        assert!((mu600 - 3.21e-4).abs() < 0.02e-4, "mu600={mu600}");
+        assert!((mu800 - 2.27e-4).abs() < 0.02e-4, "mu800={mu800}");
+        assert!((mu1000 - 1.81e-4).abs() < 0.02e-4, "mu1000={mu1000}");
+        assert!((mu1154 - 1.60e-4).abs() < 0.02e-4, "mu1154={mu1154}");
+
+        let psat_tb = na_psat_mpa_f64(1154.7).unwrap();
+        assert!(
+            (psat_tb - 0.101_325).abs() < 5.0e-4,
+            "P_sat(1154.7 K)={psat_tb}"
+        );
+        assert!(na_psat_mpa_f64(600.0).unwrap() < na_psat_mpa_f64(800.0).unwrap());
+        assert!(na_psat_mpa_f64(800.0).unwrap() < na_psat_mpa_f64(1000.0).unwrap());
+        assert!(na_psat_mpa_f64(1000.0).unwrap() < psat_tb);
+    }
+
+    #[test]
+    fn hydraulics_match_dassh_literature() {
+        let pd_sfr = 1.153_f64;
+        let hw_d = 20.0_f64;
+        let (re_bl, re_bt) = ct_regime_bounds_f64(pd_sfr).unwrap();
+        assert!((re_bl - 546.0).abs() < 0.5, "Re_bL={re_bl}");
+        assert!((re_bt - 12_796.0).abs() < 1.5, "Re_bT={re_bt}");
+        let (c_fl, c_ft) = ct_coeffs_f64(pd_sfr, hw_d).unwrap();
+        assert!(c_fl > 30.0 && c_ft > 0.1);
+
+        let eps = 1.0e-9;
+        let f_bl_left = ct_friction_factor_f64(re_bl, pd_sfr, hw_d).unwrap();
+        let f_bl_right =
+            ct_friction_factor_f64(re_bl * (1.0 + eps), pd_sfr, hw_d).unwrap();
+        assert!(
+            (f_bl_left - f_bl_right).abs() < 1.0e-4,
+            "{f_bl_left} vs {f_bl_right}"
+        );
+
+        let f_bt_left =
+            ct_friction_factor_f64(re_bt * (1.0 - eps), pd_sfr, hw_d).unwrap();
+        let f_bt_right = ct_friction_factor_f64(re_bt, pd_sfr, hw_d).unwrap();
+        assert!(
+            (f_bt_left - f_bt_right).abs() < 1.0e-4,
+            "{f_bt_left} vs {f_bt_right}"
+        );
+
+        let f_lam = ct_friction_factor_f64(400.0, pd_sfr, hw_d).unwrap();
+        let f_trans = ct_friction_factor_f64(5_000.0, pd_sfr, hw_d).unwrap();
+        let f_turb = ct_friction_factor_f64(50_000.0, pd_sfr, hw_d).unwrap();
+        assert!(f_lam > f_trans && f_trans > f_turb && f_turb > 0.0);
+    }
+
+    #[test]
+    fn hydraulics_nusselt_matches_literature() {
+        let pd_sfr = 1.153_f64;
+        let hw_d = 20.0_f64;
+        let nu_schad_low = schad_nusselt_f64(pd_sfr, 100.0).unwrap();
+        let nu_schad_150 = schad_nusselt_f64(pd_sfr, 150.0).unwrap();
+        let nu_schad_500 = schad_nusselt_f64(pd_sfr, 500.0).unwrap();
+        assert!(
+            (nu_schad_150 / nu_schad_low - 150.0_f64.powf(0.3) / 4.496).abs() < 1.0e-12
+        );
+        assert!(nu_schad_500 > nu_schad_150);
+
+        let nu_mik = mikityuk_nusselt_f64(pd_sfr, 300.0).unwrap();
+        let nu_ush = ushakov_nusselt_f64(1.25, 300.0).unwrap();
+        let nu_lyon = lyon_martinelli_nusselt_f64(300.0).unwrap();
+        assert!(nu_mik > 5.0 && nu_mik < 20.0, "nu_mik={nu_mik}");
+        assert!(nu_ush > 7.0 && nu_ush < 20.0, "nu_ush={nu_ush}");
+        assert!((nu_lyon - (7.0 + 0.025 * 300.0_f64.powf(0.8))).abs() < 1.0e-12);
+
+        assert!(uo2_molar_cp_f64(290.0).is_err());
+        assert!(puo2_cp_f64(2750.0).is_err());
+        assert!(mox_k_f64(1000.0, 0.0, 0.05, 85.0).is_err());
+        assert!(na_rho_f64(370.0).is_err());
+        assert!(na_mu_f64(2501.0).is_err());
+        assert!(na_psat_mpa_f64(2600.0).is_err());
+        assert!(ct_friction_factor_f64(0.0, pd_sfr, hw_d).is_err());
+        assert!(ct_friction_factor_f64(1000.0, pd_sfr, 3.5).is_err());
+        assert!(schad_nusselt_f64(pd_sfr, 1001.0).is_err());
+        assert!(mikityuk_nusselt_f64(pd_sfr, 29.0).is_err());
+        assert!(ushakov_nusselt_f64(1.15, 300.0).is_err());
+        assert!(lyon_martinelli_nusselt_f64(99.0).is_err());
+    }
+
+    #[test]
+    fn wielandt_c8_shift_clamp_and_exact_rational() {
+        let dmin = wielandt_delta_min_f64();
+        let cs = wielandt_cs_f64();
+        assert!((dmin - Rat::from_pair(WIELANDT_DELTA_MIN_RAT).to_f64()).abs() < 1e-15);
+        assert!((cs - Rat::from_pair(WIELANDT_CS_RAT).to_f64()).abs() < 1e-15);
+
+        let ks_clamp = wielandt_shift_f64(1.0, 1.001, dmin, cs).unwrap();
+        assert!((ks_clamp - 1.02).abs() < 1e-15);
+        assert!(ks_clamp >= 1.0 + dmin && (1.0 / 1.0 - 1.0 / ks_clamp) > 0.0);
+
+        let ks_adapt = wielandt_shift_f64(1.10, 1.07, dmin, cs).unwrap();
+        let expected_rat = Rat::new(11, 10)
+            .add(Rat::from_pair(WIELANDT_CS_RAT).mul(Rat::new(3, 100)))
+            .to_f64();
+        assert!((ks_adapt - expected_rat).abs() < 1e-14);
+
+        assert!(matches!(
+            wielandt_shift_f64(1.0, 1.0, 0.0, 5.0),
+            Err(SolverErr::InvalidInput(_))
+        ));
+        assert!(matches!(
+            wielandt_shift_f64(0.0, 1.0, 0.02, 5.0),
+            Err(SolverErr::InvalidInput(_))
+        ));
+        let ks_up = crate::wielandt::wielandt_shift_raise_f64(1.02, 1.0, 0.02).unwrap();
+        assert!((ks_up - 1.03).abs() < 1e-15 && (1.0 / 1.0 - 1.0 / ks_up) > 0.0);
+    }
+
+    #[test]
+    fn bateman_c9_and_cram_ctrl_c10() {
+        assert!(validate_bateman_triplets(3, &[0, 1, 2, 2], &[0, 0, 1, 2]));
+        assert!(!validate_bateman_triplets(3, &[0, 3], &[0, 1]));
+
+        let indptr = [0_u32, 1, 3, 5];
+        let indices = [0_u32, 0, 1, 1, 2];
+        assert!(validate_bateman_csr(3, &indptr, &indices));
+        assert_eq!(find_bateman_entry(3, &indptr, &indices, 2, 1), Some(3));
+        assert_eq!(find_bateman_entry(3, &indptr, &indices, 0, 2), None);
+        assert!(!validate_bateman_csr(3, &[0, 1, 2, 4], &[0, 0, 1, 2]));
+
+        let mut vec_n = [1.0e22, -1.0e5, -0.0, 5.0e20];
+        let summary: ClampSummary = clamp_nuclide_densities_f64(&mut vec_n).unwrap();
+        assert!(vec_n.iter().all(|&x| x >= 0.0 && !x.is_sign_negative()));
+        assert!((summary.total_clamped_density - 1.0e5).abs() < 1e-12);
+        assert!(!summary.exceeds_warn_threshold);
+        assert!(summary.relative_clamped_density < CLAMP_WARN_REL_THRESHOLD);
+
+        let mut vec_bad = [1.0, -2.0e-5, 1.0];
+        let warn_sum = clamp_nuclide_densities_f64(&mut vec_bad).unwrap();
+        assert!(warn_sum.exceeds_warn_threshold);
+        assert!(clamp_nuclide_densities_f64(&mut [1.0, f64::NAN]).is_err());
+
+        assert_eq!(cram_half_order(14), Some(7));
+        assert_eq!(cram_half_order(16), Some(8));
+        assert_eq!(cram_half_order(12), None);
+        assert_eq!(cram_total_solves(8, 5), Some(40));
+        assert_eq!(cram_total_solves(8, 0), None);
+        assert_eq!(cram_total_solves(8, usize::MAX), None);
+    }
+
+    #[test]
+    fn cram_ctrl_c10_substep_works() {
+        assert_eq!(cram_half_order(14), Some(7));
+        assert_eq!(cram_half_order(16), Some(8));
+        assert_eq!(cram_half_order(15), None);
+        assert_eq!(cram_total_solves(8, 4), Some(32));
+        assert_eq!(cram_total_solves(0, 4), None);
+
+        let h = cram_substep_f64(86_400.0, 4).unwrap();
+        assert!((h - 21_600.0).abs() < 1e-12);
+        assert!(cram_substep_f64(86_400.0, 0).is_err());
+        assert!(cram_substep_f64(-1.0, 1).is_err());
+    }
+
+    #[test]
+    fn channel_c12_works() {
+        assert_eq!(select_upwind_source(0, 4, true), UpwindSource::Inlet);
+        assert_eq!(select_upwind_source(2, 4, true), UpwindSource::Cell(1));
+        assert_eq!(select_upwind_source(2, 4, false), UpwindSource::Cell(3));
+        assert_eq!(select_upwind_source(3, 4, false), UpwindSource::Outlet);
+
+        assert!(
+            (check_boiling_alarm_f64(900.0, 1154.7, 10.0).unwrap().get() - 254.7).abs()
+                < 1e-12
+        );
+        assert!(matches!(
+            check_boiling_alarm_f64(1145.0, 1154.7, 10.0),
+            Err(SolverErr::BoilingAlarm(_))
+        ));
+        assert!(
+            (check_melt_alarm_f64(1500.0, 1683.0).unwrap().get() - 183.0).abs() < 1e-12
+        );
+        assert!(matches!(
+            check_melt_alarm_f64(1683.0, 1683.0),
+            Err(SolverErr::MeltAlarm(_))
+        ));
+    }
+
+    #[test]
+    fn pcqm_ctrl_c14_guards_and_bdf2_coeffs() {
+        use super::pcqm_ctrl::{
+            bdf2_coeffs_f64, pcqm_accept_next_dt_f64, pcqm_eta_denom_f64,
+            pcqm_eta_floor_f64, pcqm_halve_budget_next, pcqm_reject_halve_f64,
+        };
+
+        assert!((pcqm_eta_denom_f64(0.0).unwrap() - pcqm_eta_floor_f64()).abs() < 1e-18);
+        assert!((pcqm_eta_denom_f64(5.0e-3).unwrap() - 5.0e-3).abs() < 1e-18);
+        assert!(matches!(
+            pcqm_eta_denom_f64(-1.0e-9),
+            Err(SolverErr::InvalidInput(_))
+        ));
+
+        let dt_hi = pcqm_accept_next_dt_f64(1.0, 1.0e-5, 1.2, 0.0, 1.0e-2).unwrap();
+        assert!((dt_hi - 1.2).abs() < 1e-15);
+        let dt_lo = pcqm_accept_next_dt_f64(1.0e-5, 1.0e-5, 1.0, 1.0, 1.0e-2).unwrap();
+        assert!((dt_lo - 1.0e-5).abs() < 1e-18);
+
+        let half = pcqm_reject_halve_f64(2.0e-4, 5.0e-5).unwrap();
+        assert!((half - 1.0e-4).abs() < 1e-18);
+        assert!(matches!(
+            pcqm_reject_halve_f64(6.0e-5, 5.0e-5),
+            Err(SolverErr::MinStepExceeded(_))
+        ));
+
+        assert_eq!(pcqm_halve_budget_next(0, 2), Some(1));
+        assert_eq!(pcqm_halve_budget_next(2, 2), None);
+
+        let (a0, a1, a2) = bdf2_coeffs_f64(0.05, 0.05).unwrap();
+        assert!((a0 - 1.5).abs() < 1e-14);
+        assert!((a1 + 2.0).abs() < 1e-14);
+        assert!((a2 - 0.5).abs() < 1e-14);
+        assert!((a0 + a1 + a2).abs() < 1e-14);
+
+        let (b0, b1, b2) = bdf2_coeffs_f64(0.10, 0.05).unwrap();
+        assert!((b0 + b1 + b2).abs() < 1e-14);
+        assert!(matches!(
+            bdf2_coeffs_f64(0.11, 0.05),
+            Err(SolverErr::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn marshak_sp3_concrete_symmetry() {
+        for &alpha in &[0.0_f64, 0.2, 0.5, 0.8, 1.0] {
+            let h = marshak_surface_matrix_f64(alpha, 1.5, 0.8, 2.0)
+                .expect("marshak_surface_matrix_f64 succeeds on valid domain");
+            assert!(
+                h[0][0].is_finite()
+                    && h[0][1].is_finite()
+                    && h[1][0].is_finite()
+                    && h[1][1].is_finite()
+            );
+            assert!(h[0][0] >= 0.0 && h[1][1] >= 0.0);
+            assert!((h[0][1] - 5.0 * h[1][0]).abs() <= 1.0e-14);
+        }
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::closures::*;
+    use super::marshak::*;
+    use super::wielandt::*;
+
+    #[kani::proof]
+    fn check_f_por_f64() {
+        let p: f64 = kani::any();
+        match f_por_f64(p) {
+            Ok(v) => {
+                kani::cover!(true, "in-domain f_por_f64 reachable");
+                assert!(p.is_finite() && (0.0..=0.15).contains(&p));
+                assert!(v.is_finite() && v > 0.0 && v <= 1.0);
+            }
+            Err(_) => {
+                assert!(!p.is_finite() || p < 0.0 || p > 0.15);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn check_mox_phonon_denom_f64() {
+        let x: f64 = kani::any();
+        let t: f64 = kani::any();
+        match mox_phonon_denom_f64(x, t) {
+            Ok(v) => {
+                kani::cover!(true, "in-domain mox_phonon_denom_f64 reachable");
+                assert!(v.is_finite() && v > 0.0);
+            }
+            Err(_) => {
+                assert!(
+                    !x.is_finite()
+                        || x < 0.0
+                        || x > 0.05
+                        || !t.is_finite()
+                        || t < 298.15
+                        || t > 3100.0
+                );
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn check_mox_solidus_f64() {
+        let y: f64 = kani::any();
+        let bu: f64 = kani::any();
+        match mox_solidus_f64(y, bu) {
+            Ok(v) => {
+                kani::cover!(true, "in-domain mox_solidus_f64 reachable");
+                assert!(v.is_finite() && v > 2500.0);
+            }
+            Err(_) => {
+                assert!(
+                    !y.is_finite()
+                        || y < 0.0
+                        || y > 0.30
+                        || !bu.is_finite()
+                        || bu < 0.0
+                        || bu > 80.0
+                );
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn check_na_rho_f64() {
+        let t: f64 = kani::any();
+        match na_rho_f64(t) {
+            Ok(v) => {
+                kani::cover!(true, "in-domain na_rho_f64 reachable");
+                assert!(v.is_finite() && v > 0.0);
+            }
+            Err(_) => {
+                assert!(!t.is_finite() || t < 371.0 || t > na_tc_f64());
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn check_na_cp_f64() {
+        let t: f64 = kani::any();
+        match na_cp_f64(t) {
+            Ok(v) => {
+                kani::cover!(true, "in-domain na_cp_f64 reachable");
+                assert!(v.is_finite() && v > 0.0);
+            }
+            Err(_) => {
+                assert!(!t.is_finite() || t < 371.0 || t > 1644.0);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn check_na_k_f64() {
+        let t: f64 = kani::any();
+        match na_k_f64(t) {
+            Ok(v) => {
+                kani::cover!(true, "in-domain na_k_f64 reachable");
+                assert!(v.is_finite() && v > 0.0);
+            }
+            Err(_) => {
+                assert!(!t.is_finite() || t < 371.0 || t > 1500.0);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn check_schad_pitch_poly_f64() {
+        let p: f64 = kani::any();
+        match schad_pitch_poly_f64(p) {
+            Ok(v) => {
+                kani::cover!(true, "in-domain schad_pitch_poly_f64 reachable");
+                assert!(v.is_finite() && v > 0.0);
+            }
+            Err(_) => {
+                assert!(!p.is_finite() || p < 1.1 || p > 1.5);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn check_ct_laminar_poly_f64() {
+        let p: f64 = kani::any();
+        match ct_laminar_poly_f64(p) {
+            Ok(v) => {
+                kani::cover!(true, "in-domain ct_laminar_poly_f64 reachable");
+                assert!(v.is_finite() && v > 0.0);
+            }
+            Err(_) => {
+                assert!(!p.is_finite() || p < 1.067 || p > 1.35);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn check_wielandt_shift_f64() {
+        let k_bad: f64 = kani::any();
+        let k_prev: f64 = kani::any();
+        let dmin: f64 = kani::any();
+        let cs: f64 = kani::any();
+        kani::assume(!k_bad.is_finite() || k_bad <= 0.0);
+        assert!(wielandt_shift_f64(k_bad, k_prev, dmin, cs).is_err());
+
+        let kp: f64 = kani::any();
+        let dm: f64 = kani::any();
+        let use_adaptive: bool = kani::any();
+        kani::assume(kp.is_finite() && (0.1..=10.0).contains(&kp));
+        kani::assume(dm.is_finite() && (1.0e-4..=1.0).contains(&dm));
+        let c = if use_adaptive { wielandt_cs_f64() } else { 0.0 };
+        let Ok(k_s) = wielandt_shift_f64(1.0, kp, dm, c) else {
+            kani::assert(
+                false,
+                "wielandt_shift_f64 must return Ok on bounded valid domain",
+            );
+            return;
+        };
+        assert!(k_s.is_finite() && k_s > 1.0);
+        kani::cover!(
+            k_s > 1.0 + dm,
+            "adaptive Wielandt offset above delta_min reachable"
+        );
+    }
+
+    #[kani::proof]
+    fn check_wielandt_shift_raise_f64() {
+        let k_idx: u8 = kani::any();
+        let k_s: f64 = kani::any();
+        let dmin: f64 = kani::any();
+        kani::assume(k_idx < 4);
+        kani::assume(dmin.is_finite() && (1.0e-4..=1.0).contains(&dmin));
+        let k_cur = match k_idx {
+            0 => 0.25,
+            1 => 1.0,
+            2 => 2.0,
+            _ => 4.0,
+        };
+        kani::assume(k_s.is_finite() && k_s >= k_cur + dmin && k_s <= 20.0);
+        let res = match k_idx {
+            0 => wielandt_shift_raise_f64(k_s, 0.25, dmin),
+            1 => wielandt_shift_raise_f64(k_s, 1.0, dmin),
+            2 => wielandt_shift_raise_f64(k_s, 2.0, dmin),
+            _ => wielandt_shift_raise_f64(k_s, 4.0, dmin),
+        };
+        let Ok(k_next) = res else {
+            kani::assert(
+                false,
+                "wielandt_shift_raise_f64 must return Ok when k_s >= k_cur + dmin on bounded domain",
+            );
+            return;
+        };
+        assert!(k_next.is_finite() && k_next > k_s && k_next >= k_cur + dmin);
+    }
+
+    #[kani::proof]
+    fn check_marshak_p1_robin_f64() {
+        let alpha: f64 = kani::any();
+        let d0: f64 = kani::any();
+        let d_ib: f64 = kani::any();
+        kani::assume(alpha.is_finite() && (0.0..=1.0).contains(&alpha));
+        kani::assume(d0.is_finite() && (1.0e-4..=1.0e3).contains(&d0));
+        kani::assume(d_ib.is_finite() && (1.0e-4..=1.0e3).contains(&d_ib));
+        let Ok(p1) = marshak_p1_robin_f64(alpha, d0, d_ib) else {
+            kani::assert(
+                false,
+                "marshak_p1_robin_f64 must return Ok on physical domain",
+            );
+            return;
+        };
+        assert!(p1.is_finite() && p1 >= 0.0);
+        kani::cover!(p1 > 0.0, "non-zero P1 Robin coefficient reachable");
+    }
+
+    #[kani::proof]
+    fn check_marshak_sp3_symbolic_domain() {
+        let d0: f64 = kani::any();
+        kani::assume(d0.is_finite() && (1.0e-4..=1.0e4).contains(&d0));
+        let Ok(h) = marshak_surface_matrix_f64(0.0, d0, 1.0, 1.0) else {
+            kani::assert(
+                false,
+                "marshak_surface_matrix_f64 must succeed on physical domain",
+            );
+            return;
+        };
+        assert!(
+            h[0][0].is_finite()
+                && h[0][1].is_finite()
+                && h[1][0].is_finite()
+                && h[1][1].is_finite()
+        );
+        assert!(h[0][0] >= 0.0 && h[1][1] >= 0.0);
+        kani::cover!(
+            h[0][0] > 0.0 && h[1][1] > 0.0,
+            "interior SP3 Marshak matrix reachable"
+        );
+
+        let d2_ref: f64 = kani::any();
+        let dib_ref: f64 = kani::any();
+        kani::assume(d2_ref.is_finite() && d2_ref > 0.0);
+        kani::assume(dib_ref.is_finite() && dib_ref > 0.0);
+        let Ok(href) = marshak_surface_matrix_f64(1.0, d0, d2_ref, dib_ref) else {
+            kani::assert(false, "reflective alpha=1.0 must succeed");
+            return;
+        };
+        assert!(href == [[0.0, 0.0], [0.0, 0.0]]);
+    }
+
+    #[kani::proof]
+    fn check_marshak_sp3_thick_cell_limit() {
+        let alpha: f64 = kani::any();
+        kani::assume(alpha.is_finite() && (0.0..1.0).contains(&alpha));
+        let Ok(thick) = marshak_surface_matrix_f64(alpha, 1.0e-300, 1.0e-300, 1.0e300)
+        else {
+            kani::assert(false, "thick-cell Marshak limit must return Ok");
+            return;
+        };
+        assert!(thick[0][0].is_finite() && thick[1][1].is_finite());
+        assert!(thick[0][0] >= 0.0 && thick[1][1] >= 0.0);
+        assert!(thick[0][1] == 0.0 && thick[1][0] == 0.0);
+        kani::cover!(thick[0][0] >= 0.0, "thick-cell asymptotic limit reached");
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn check_bateman_clamp_f64() {
+        fn check_slice(slice: &mut [f64]) {
+            if let Ok(summary) = super::bateman::clamp_nuclide_densities_f64(slice) {
+                kani::cover!(true, "bateman clamp Ok reachable");
+                for &v in slice.iter() {
+                    assert!(v >= 0.0 && !v.is_sign_negative());
+                }
+                assert!(summary.total_clamped_density >= 0.0);
+                assert!(summary.total_positive_density >= 0.0);
+                assert!(
+                    summary.total_clamped_density.is_finite()
+                        && summary.total_positive_density.is_finite()
+                );
+            }
+        }
+
+        let x0: f64 = kani::any();
+        let x1: f64 = kani::any();
+        let x2: f64 = kani::any();
+        let x3: f64 = kani::any();
+        let len: usize = kani::any();
+        kani::assume(
+            x0.is_finite() && x1.is_finite() && x2.is_finite() && x3.is_finite(),
+        );
+        kani::assume(len <= 4);
+        match len {
+            0 => check_slice(&mut []),
+            1 => check_slice(&mut [x0]),
+            2 => check_slice(&mut [x0, x1]),
+            3 => check_slice(&mut [x0, x1, x2]),
+            _ => check_slice(&mut [x0, x1, x2, x3]),
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn check_bateman_clamp_nan_preserves_slice() {
+        let x0: f64 = kani::any();
+        let x1: f64 = kani::any();
+        let x2: f64 = kani::any();
+        kani::assume(x0.is_finite() && x1.is_finite() && x2.is_finite());
+        let mut bad = [x0, x1, x2, f64::NAN];
+        assert!(super::bateman::clamp_nuclide_densities_f64(&mut bad).is_err());
+        assert!(bad[0].to_bits() == x0.to_bits());
+        assert!(bad[1].to_bits() == x1.to_bits());
+        assert!(bad[2].to_bits() == x2.to_bits());
+    }
+
+    #[kani::proof]
+    fn check_cram_substep_f64() {
+        let dt_bad: f64 = kani::any();
+        kani::assume(!dt_bad.is_finite() || dt_bad <= 0.0);
+        assert!(super::cram_ctrl::cram_substep_f64(dt_bad, 1).is_err());
+
+        let dt: f64 = kani::any();
+        let m_sub: usize = kani::any();
+        kani::assume(dt.is_finite() && (1.0e-6..=1.0e9).contains(&dt));
+        kani::assume((1..=64).contains(&m_sub));
+        let Ok(h) = super::cram_ctrl::cram_substep_f64(dt, m_sub) else {
+            kani::assert(
+                false,
+                "cram_substep_f64 must return Ok on bounded valid domain",
+            );
+            return;
+        };
+        assert!(h.is_finite() && h > 0.0 && h <= dt);
+    }
+
+    #[kani::proof]
+    fn check_boiling_alarm_f64() {
+        let t_na: f64 = kani::any();
+        let t_sat: f64 = kani::any();
+        let margin: f64 = kani::any();
+        kani::assume(t_sat.is_finite() && (900.0..=1500.0).contains(&t_sat));
+        kani::assume(margin.is_finite() && (0.0..=100.0).contains(&margin));
+        kani::assume(t_na.is_finite() && (371.0..=1500.0).contains(&t_na));
+        if t_na <= t_sat - margin - 1.0e-3 {
+            let Ok(m) = super::channel::check_boiling_alarm_f64(t_na, t_sat, margin)
+            else {
+                kani::assert(false, "subcooled sodium must not trigger boiling alarm");
+                return;
+            };
+            assert!(m.get().is_finite() && m.get() > margin);
+            kani::cover!(true, "subcooled boiling-margin Ok reachable");
+        } else if t_na >= t_sat - margin {
+            assert!(
+                super::channel::check_boiling_alarm_f64(t_na, t_sat, margin).is_err()
+            );
+        }
+    }
+
+    #[kani::proof]
+    fn check_melt_alarm_f64() {
+        let t_na: f64 = kani::any();
+        let t_solidus: f64 = kani::any();
+        kani::assume(t_solidus.is_finite() && (2500.0..=3200.0).contains(&t_solidus));
+        kani::assume(t_na.is_finite() && (300.0..=3500.0).contains(&t_na));
+        if t_na <= t_solidus - 1.0e-3 {
+            let Ok(m) = super::channel::check_melt_alarm_f64(t_na, t_solidus) else {
+                kani::assert(
+                    false,
+                    "solid fuel below solidus must not trigger melt alarm",
+                );
+                return;
+            };
+            assert!(m.get().is_finite() && m.get() > 0.0);
+            kani::cover!(true, "solid fuel melt-margin Ok reachable");
+        } else if t_na >= t_solidus {
+            assert!(super::channel::check_melt_alarm_f64(t_na, t_solidus).is_err());
+        }
+    }
+
+    #[kani::proof]
+    fn check_pcqm_accept_next_dt_f64() {
+        let dt_shape: f64 = kani::any();
+        let dt_min: f64 = kani::any();
+        let dt_max: f64 = kani::any();
+        let eta_psi: f64 = kani::any();
+        let eta_tol: f64 = kani::any();
+        kani::assume(dt_min.is_finite() && (1.0e-7..=1.0).contains(&dt_min));
+        kani::assume(dt_max.is_finite() && (dt_min..=10.0).contains(&dt_max));
+        kani::assume(dt_shape.is_finite() && (dt_min..=dt_max).contains(&dt_shape));
+        kani::assume(eta_psi.is_finite() && (0.0..=1.0).contains(&eta_psi));
+        kani::assume(eta_tol.is_finite() && (1.0e-5..=1.0e-1).contains(&eta_tol));
+        let next = super::pcqm_ctrl::pcqm_accept_next_dt_f64(
+            dt_shape, dt_min, dt_max, eta_psi, eta_tol,
+        )
+        .expect("valid PCQM step inputs succeed");
+        assert!(next.is_finite() && next >= dt_min && next <= dt_max);
+    }
+
+    #[kani::proof]
+    fn check_pcqm_reject_halve_f64() {
+        let dt_shape: f64 = kani::any();
+        let dt_min: f64 = kani::any();
+        kani::assume(dt_min.is_finite() && (1.0e-7..=1.0).contains(&dt_min));
+        kani::assume(dt_shape.is_finite() && (1.0e-7..=10.0).contains(&dt_shape));
+        match super::pcqm_ctrl::pcqm_reject_halve_f64(dt_shape, dt_min) {
+            Ok(half) => {
+                kani::cover!(true, "pcqm_reject_halve_f64 Ok reachable");
+                assert!(half.is_finite() && half >= dt_min && half < dt_shape);
+            }
+            Err(atome_kernel::units::SolverErr::MinStepExceeded(_)) => {
+                kani::cover!(true, "pcqm_reject_halve_f64 MinStepExceeded reachable");
+            }
+            Err(_) => {
+                panic!("unexpected error variant for valid positive bounds")
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn check_bdf2_coeffs_f64() {
+        let dt_n: f64 = kani::any();
+        let dt_prev: f64 = kani::any();
+        kani::assume(dt_prev.is_finite() && (1.0e-6..=5.0).contains(&dt_prev));
+        kani::assume(dt_n.is_finite() && dt_n >= 1.0e-6 && dt_n <= 1.999 * dt_prev);
+        let Ok((a0, a1, a2)) = super::pcqm_ctrl::bdf2_coeffs_f64(dt_n, dt_prev) else {
+            kani::assert(false, "bdf2_coeffs_f64 must return Ok for r <= 1.999");
+            return;
+        };
+        assert!(a0.is_finite() && a1.is_finite() && a2.is_finite());
+        assert!(a0 > 1.0 && a1 < -1.0 && a2 > 0.0);
+    }
+
+    #[kani::proof]
+    fn check_c24_nodal_d_hat_clamp_f64() {
+        let tau_bad: f64 = kani::any();
+        kani::assume(!tau_bad.is_finite() || tau_bad <= 0.0);
+        assert!(super::nodal::nodal_d_hat_clamp_f64(0.0, tau_bad, 0.95).is_err());
+
+        let r_bad: f64 = kani::any();
+        kani::assume(!r_bad.is_finite() || r_bad <= 0.0 || r_bad >= 1.0);
+        assert!(super::nodal::nodal_d_hat_clamp_f64(0.0, 1.0, r_bad).is_err());
+
+        let d: f64 = kani::any();
+        let tau: f64 = kani::any();
+        kani::assume(d.is_finite() && (-200.0..=200.0).contains(&d));
+        kani::assume(tau.is_finite() && (0.1..=100.0).contains(&tau));
+        let Ok(clamped) = super::nodal::nodal_d_hat_clamp_f64(d, tau, 0.95) else {
+            kani::assert(
+                false,
+                "nodal_d_hat_clamp_f64 must succeed on bounded valid domain at production 0.95",
+            );
+            return;
+        };
+        assert!(clamped.is_finite());
+        assert!(clamped.abs() < tau);
+        assert!(tau + clamped > 0.0 && tau - clamped > 0.0);
+    }
+
+    #[kani::proof]
+    fn check_c24_cmfd_prolong_damped_f64() {
+        let raw_bad: f64 = kani::any();
+        kani::assume(!raw_bad.is_finite() || raw_bad <= 0.0);
+        assert!(super::nodal::cmfd_prolong_damped_f64(raw_bad, 0.5, 0.1, 10.0).is_err());
+
+        let omega_bad: f64 = kani::any();
+        kani::assume(!omega_bad.is_finite() || omega_bad <= 0.0 || omega_bad > 1.0);
+        assert!(
+            super::nodal::cmfd_prolong_damped_f64(1.0, omega_bad, 0.1, 10.0).is_err()
+        );
+
+        let raw: f64 = kani::any();
+        let omega: f64 = kani::any();
+        kani::assume(raw.is_finite() && (0.05..=20.0).contains(&raw));
+        kani::assume(omega.is_finite() && (0.01..=1.0).contains(&omega));
+        let Ok(ratio) = super::nodal::cmfd_prolong_damped_f64(raw, omega, 0.1, 10.0)
+        else {
+            kani::assert(
+                false,
+                "cmfd_prolong_damped_f64 must succeed on bounded valid domain",
+            );
+            return;
+        };
+        assert!(ratio.is_finite() && ratio > 0.0);
+        assert!((0.1..=10.0).contains(&ratio));
+    }
+}

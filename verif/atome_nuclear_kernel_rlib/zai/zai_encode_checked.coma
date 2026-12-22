@@ -1,0 +1,77 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 93 0 93 64 *)
+
+let%span szai = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 94 12 94 17
+let%span szai'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 94 26 94 31
+let%span szai'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 94 40 94 45
+let%span szai'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 95 13 95 32
+let%span szai'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 86 10 91 1
+let%span szai'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 93 0 93 64
+let%span szai'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 41 11 41 40
+let%span szai'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 42 10 42 46
+let%span szai'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 43 10 43 36
+let%span szai'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 31 16 31 49
+let%span szai'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 37 16 37 80
+
+use creusot.int.UInt32
+use int.ComputerDivision
+use creusot.prelude.Any
+use int.Int
+
+constant const_Z_MAX: UInt32.t = [%#szai'4] (118: UInt32.t)
+
+constant const_A_MAX: UInt32.t = [%#szai'4] (300: UInt32.t)
+
+constant const_M_MAX: UInt32.t = [%#szai'4] (9: UInt32.t)
+
+predicate valid_nuclide_triple [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 30 0 30 59] (z: UInt32.t) (a: UInt32.t) (m: UInt32.t) =
+  [%#szai'8] UInt32.t'int z <= 118 /\ UInt32.t'int a <= 300 /\ UInt32.t'int m <= 9
+
+predicate valid_physical_zai [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 36 0 36 43] (zai: UInt32.t) =
+  [%#szai'9] UInt32.t'int zai <= 118 * 10000 + 300 * 10 + 9
+  /\ ComputerDivision.div (ComputerDivision.mod (UInt32.t'int zai) 10000) 10 <= 300
+
+let zai_encode (z: UInt32.t) (a: UInt32.t) (m: UInt32.t) (return (x: UInt32.t)) =
+{[@stop_split] [@expl:zai_encode requires] [%#szai'5] valid_nuclide_triple z a m}
+  any
+  [ return (result: UInt32.t) ->
+  {[@stop_split] [@expl:zai_encode ensures] ([@stop_split] [@expl:zai_encode ensures #0] [%#szai'6] UInt32.t'int result
+      = UInt32.t'int z * 10000 + UInt32.t'int a * 10 + UInt32.t'int m)
+    /\ ([@stop_split] [@expl:zai_encode ensures #1] [%#szai'7] valid_physical_zai result)}
+    (! return {result}) ]
+
+type t_Option_u32 = None | Some UInt32.t
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let zai_encode_checked [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 93 0 93 64]
+  (z: UInt32.t) (a: UInt32.t) (m: UInt32.t) (return (x: t_Option_u32)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_8 <- UInt32.le z ([%#szai] const_Z_MAX) ] s1
+    | s1 = any [ br0 -> {_8 = false} (! bb8) | br1 -> {_8} (! bb1) ] ]
+  | bb1 = s0
+    [ s0 = [ &_10 <- UInt32.le a ([%#szai'0] const_A_MAX) ] s1
+    | s1 = any [ br0 -> {_10 = false} (! bb8) | br1 -> {_10} (! bb2) ] ]
+  | bb2 = s0
+    [ s0 = [ &_12 <- UInt32.le m ([%#szai'1] const_M_MAX) ] s1
+    | s1 = any [ br0 -> {_12 = false} (! bb8) | br1 -> {_12} (! bb3) ] ]
+  | bb3 = s0
+    [ s0 = zai_encode [%#szai'2] {z} {a} {m} (fun (_x: UInt32.t) -> [ &_14 <- _x ] s1)
+    | s1 = [ &_ret <- Some _14 ] s2
+    | s2 = return {_ret} ]
+  | bb8 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: t_Option_u32 = Any.any_l ()
+  | & z: UInt32.t = z
+  | & a: UInt32.t = a
+  | & m: UInt32.t = m
+  | & _8: bool = Any.any_l ()
+  | & _10: bool = Any.any_l ()
+  | & _12: bool = Any.any_l ()
+  | & _14: UInt32.t = Any.any_l () ])
+  [ return (result: t_Option_u32) -> {[@stop_split] [@expl:zai_encode_checked ensures] [%#szai'3] match result with
+      | Some zai -> valid_nuclide_triple z a m
+      /\ valid_physical_zai zai /\ UInt32.t'int zai = UInt32.t'int z * 10000 + UInt32.t'int a * 10 + UInt32.t'int m
+      | None -> not valid_nuclide_triple z a m
+      end}
+    (! return {result}) ]

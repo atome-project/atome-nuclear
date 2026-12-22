@@ -1,0 +1,88 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 641 0 641 71 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span ssubchannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 642 21 642 22
+let%span ssubchannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 645 18 645 19
+let%span ssubchannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 646 20 646 21
+let%span ssubchannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 649 28 649 29
+let%span ssubchannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 649 17 649 30
+let%span ssubchannel'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 649 17 649 35
+let%span ssubchannel'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 649 38 649 39
+let%span ssubchannel'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 649 17 649 39
+let%span ssubchannel'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 650 16 650 24
+let%span ssubchannel'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 627 10 634 1
+
+use creusot.int.UInt32
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.ComputerDivision
+use int.Int
+
+type t_Option_u32 = None | Some UInt32.t
+
+constant const_MAX: UInt32.t = (4294967295: UInt32.t)
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let cuda_grid_dim_1d [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 641 0 641 71]
+  (n_items: UInt64.t) (block_size: UInt32.t) (return (x: t_Option_u32)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_7 <- block_size = ([%#ssubchannel] (0: UInt32.t)) ] s1
+    | s1 = any [ br0 -> {_7 = false} (! bb2) | br1 -> {_7} (! bb1) ] ]
+  | bb1 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ]
+  | bb2 = s0
+    [ s0 = [ &_11 <- n_items = ([%#ssubchannel'0] (0: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_11 = false} (! bb4) | br1 -> {_11} (! bb3) ] ]
+  | bb3 = s0 [ s0 = [ &_ret <- Some ([%#ssubchannel'1] (0: UInt32.t)) ] s1 | s1 = return {_ret} ]
+  | bb4 = s0
+    [ s0 = [ &bs <- UInt64.of_int (UInt32.t'int block_size) ] s1
+    | s1 = UInt64.sub [%#ssubchannel'3] {n_items} {[%#ssubchannel'2] (1: UInt64.t)}
+        (fun (_x: UInt64.t) -> [ &_18 <- _x ] s2)
+    | s2 = [ &_20 <- bs ] s3
+    | s3 = [ &_21 <- _20 = ([%#ssubchannel'4] (0: UInt64.t)) ] s4
+    | s4 = {[@expl:division by zero] [%#ssubchannel'4] not _21} s5
+    | s5 = UInt64.div [%#ssubchannel'4] {_18} {_20} (fun (_x: UInt64.t) -> [ &_17 <- _x ] s6)
+    | s6 = UInt64.add [%#ssubchannel'6] {_17} {[%#ssubchannel'5] (1: UInt64.t)}
+        (fun (_x: UInt64.t) -> [ &blocks <- _x ] s7)
+    | s7 = [ &_25 <- UInt64.of_int (UInt32.t'int ([%#ssubchannel'7] const_MAX)) ] s8
+    | s8 = [ &_23 <- UInt64.gt blocks _25 ] s9
+    | s9 = any [ br0 -> {_23 = false} (! bb7) | br1 -> {_23} (! bb6) ] ]
+  | bb6 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ]
+  | bb7 = s0
+    [ s0 = [ &_27 <- UInt32.of_int (UInt64.t'int blocks) ] s1 | s1 = [ &_ret <- Some _27 ] s2 | s2 = return {_ret} ] ]
+  [ & _ret: t_Option_u32 = Any.any_l ()
+  | & n_items: UInt64.t = n_items
+  | & block_size: UInt32.t = block_size
+  | & _7: bool = Any.any_l ()
+  | & _11: bool = Any.any_l ()
+  | & bs: UInt64.t = Any.any_l ()
+  | & blocks: UInt64.t = Any.any_l ()
+  | & _17: UInt64.t = Any.any_l ()
+  | & _18: UInt64.t = Any.any_l ()
+  | & _20: UInt64.t = Any.any_l ()
+  | & _21: bool = Any.any_l ()
+  | & _23: bool = Any.any_l ()
+  | & _25: UInt64.t = Any.any_l ()
+  | & _27: UInt32.t = Any.any_l () ])
+  [ return (result: t_Option_u32) -> {[@stop_split] [@expl:cuda_grid_dim_1d ensures] [%#ssubchannel'8] match result with
+      | Some g -> gt_log_Int (UInt32.t'int block_size) 0
+      /\ ge_log_Int (UInt32.t'int g * UInt32.t'int block_size) (UInt64.t'int n_items)
+      /\ (UInt64.t'int n_items = 0 -> UInt32.t'int g = 0)
+      /\ (gt_log_Int (UInt64.t'int n_items) 0 -> (UInt32.t'int g - 1) * UInt32.t'int block_size < UInt64.t'int n_items)
+      | None -> UInt32.t'int block_size = 0
+      \/ gt_log_Int (UInt64.t'int n_items) 0
+      /\ gt_log_Int (ComputerDivision.div (UInt64.t'int n_items - 1) (UInt32.t'int block_size)
+      + 1) (UInt32.t'int const_MAX)
+      end}
+    (! return {result}) ]

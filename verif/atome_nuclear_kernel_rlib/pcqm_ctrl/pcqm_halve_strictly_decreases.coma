@@ -1,0 +1,34 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 154 0 154 52 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span spcqm_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 149 11 149 39
+let%span spcqm_ctrl'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 151 4 151 47
+
+use real.Real
+use real.FromInt
+use creusot.int.Int64
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+constant const_PCQM_HALVE_NUM: Int64.t = [%#srat'0] (1: Int64.t)
+
+constant const_PCQM_HALVE_DEN: Int64.t = [%#srat'1] (2: Int64.t)
+
+constant pcqm_halve_real: Real.real = [%#srat] Real.(/) (FromInt.from_int (Int64.to_int const_PCQM_HALVE_NUM)) (FromInt.from_int (Int64.to_int const_PCQM_HALVE_DEN))
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant dt_shape : Real.real
+
+function pcqm_halve_strictly_decreases [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 154 0 154 52] (dt_shape: Real.real) : ()
+
+goal vc_pcqm_halve_strictly_decreases: ([%#spcqm_ctrl] gt_log_Real dt_shape (FromInt.from_int 0))
+  -> ([@stop_split] [@expl:pcqm_halve_strictly_decreases ensures] [%#spcqm_ctrl'0] let dt_half = Real.(*) pcqm_halve_real dt_shape in gt_log_Real dt_half (FromInt.from_int 0)
+  /\ Real.(<) dt_half dt_shape)

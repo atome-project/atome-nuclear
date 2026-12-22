@@ -1,0 +1,28 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 243 0 243 53 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span smarshak = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 241 11 241 34
+let%span smarshak'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 242 10 242 44
+
+use real.Real
+use real.FromInt
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant c : Real.real
+
+constant num : Real.real
+
+constant den : Real.real
+
+function marshak_mul_div [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 243 0 243 53] (c: Real.real) (num: Real.real) (den: Real.real) : ()
+
+goal vc_marshak_mul_div: ([%#smarshak] gt_log_Real den (FromInt.from_int 0))
+  -> ([@stop_split] [@expl:marshak_mul_div ensures] [%#smarshak'0] Real.(*) c (Real.(/) num den)
+  = Real.(/) (Real.(*) c num) den)

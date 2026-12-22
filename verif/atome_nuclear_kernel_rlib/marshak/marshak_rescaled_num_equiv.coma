@@ -1,0 +1,902 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 202 0 202 66 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span smarshak = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 182 11 182 67
+let%span smarshak'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 183 11 183 59
+let%span smarshak'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 185 4 185 32
+let%span smarshak'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 116 11 116 67
+let%span smarshak'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 117 11 117 59
+let%span smarshak'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 119 4 119 66
+let%span smarshak'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 65 8 65 62
+let%span smarshak'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 131 68 131 70
+let%span smarshak'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 53 8 53 62
+
+use real.Real
+use real.FromInt
+use creusot.int.Int64
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+constant const_B11_NUM: Int64.t = [%#srat'4] (1: Int64.t)
+
+constant const_B11_DEN: Int64.t = [%#srat'5] (2: Int64.t)
+
+constant b11_real: Real.real = [%#srat] Real.(/) (FromInt.from_int (Int64.to_int const_B11_NUM)) (FromInt.from_int (Int64.to_int const_B11_DEN))
+
+constant const_B22_NUM: Int64.t = [%#srat'6] (21: Int64.t)
+
+constant const_B22_DEN: Int64.t = [%#srat'7] (40: Int64.t)
+
+constant b22_real: Real.real = [%#srat'0] Real.(/) (FromInt.from_int (Int64.to_int const_B22_NUM)) (FromInt.from_int (Int64.to_int const_B22_DEN))
+
+constant const_B12_NUM: Int64.t = [%#srat'8] (-3: Int64.t)
+
+constant const_B12_DEN: Int64.t = [%#srat'9] (8: Int64.t)
+
+constant b12_real: Real.real = [%#srat'1] Real.(/) (FromInt.from_int (Int64.to_int const_B12_NUM)) (FromInt.from_int (Int64.to_int const_B12_DEN))
+
+constant const_B21_NUM: Int64.t = [%#srat'10] (-3: Int64.t)
+
+constant const_B21_DEN: Int64.t = [%#srat'11] (40: Int64.t)
+
+constant b21_real: Real.real = [%#srat'2] Real.(/) (FromInt.from_int (Int64.to_int const_B21_NUM)) (FromInt.from_int (Int64.to_int const_B21_DEN))
+
+type tup4_Real_Real_Real_Real = { f0: Real.real; f1: Real.real; f2: Real.real; f3: Real.real }
+
+constant const_W22_NUM: Int64.t = [%#srat'12] (5: Int64.t)
+
+constant const_W22_DEN: Int64.t = [%#srat'13] (1: Int64.t)
+
+constant w22_real: Real.real = [%#srat'3] Real.(/) (FromInt.from_int (Int64.to_int const_W22_NUM)) (FromInt.from_int (Int64.to_int const_W22_DEN))
+
+function marshak_wh_num_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 63 0 63 87] (gamma: Real.real) (s0: Real.real) (s2: Real.real) : tup4_Real_Real_Real_Real
+ =
+  [%#smarshak'5] let k11 = Real.(+) (FromInt.from_int 1) (Real.(*) (Real.(*) gamma b11_real) s0) in let k12 = Real.(*) (Real.(*) gamma b12_real) s2 in let k21 = Real.(*) (Real.(*) gamma b21_real) s0 in let k22 = Real.(+) (FromInt.from_int 1) (Real.(*) (Real.(*) gamma b22_real) s2) in let gb11 = Real.(*) gamma b11_real in let gb12 = Real.(*) gamma b12_real in let gb21 = Real.(*) gamma b21_real in let gb22 = Real.(*) gamma b22_real in let m11 = Real.(-) (Real.(*) k22 gb11) (Real.(*) k12 gb21) in let m12 = Real.(-) (Real.(*) k22 gb12) (Real.(*) k12 gb22) in let m21 = Real.(+) (Real.(*) (Real.(-_) k21) gb11) (Real.(*) k11 gb21) in let m22 = Real.(+) (Real.(*) (Real.(-_) k21) gb12) (Real.(*) k11 gb22) in { f0 = m11;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       f1 = m12;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       f2 = Real.(*) w22_real m21;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       f3 = Real.(*) w22_real m22 }
+
+function marshak_det_k_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 51 0 51 66] (gamma: Real.real) (s0: Real.real) (s2: Real.real) : Real.real
+ =
+  [%#smarshak'7] let k11 = Real.(+) (FromInt.from_int 1) (Real.(*) (Real.(*) gamma b11_real) s0) in let k12 = Real.(*) (Real.(*) gamma b12_real) s2 in let k21 = Real.(*) (Real.(*) gamma b21_real) s0 in let k22 = Real.(+) (FromInt.from_int 1) (Real.(*) (Real.(*) gamma b22_real) s2) in Real.(-) (Real.(*) k11 k22) (Real.(*) k12 k21)
+
+function marshak_factored_form_equiv [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 131 0 131 67] (gamma: Real.real) (s0: Real.real) (s2: Real.real) : ()
+ = [%#smarshak'6] ()
+
+axiom marshak_factored_form_equiv_spec:
+  forall gamma: Real.real, s0: Real.real, s2: Real.real. ([%#smarshak'2] Real.(<=) (FromInt.from_int 0) gamma
+      /\ Real.(<=) gamma (FromInt.from_int 1))
+    -> ([%#smarshak'3] gt_log_Real s0 (FromInt.from_int 0) /\ gt_log_Real s2 (FromInt.from_int 0))
+    -> ([%#smarshak'4] let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let g2_det_b = Real.(*) (Real.(*) gamma gamma) det_b in let det_factored = Real.(+) (Real.(+) (FromInt.from_int 1) (Real.(*) gamma (Real.(+) (Real.(*) b11_real s0) (Real.(*) b22_real s2)))) (Real.(*) (Real.(*) g2_det_b s0) s2) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in marshak_det_k_real gamma s0 s2
+      = det_factored
+    /\ wh11 = Real.(+) (Real.(*) gamma b11_real) (Real.(*) g2_det_b s2)
+    /\ wh12 = Real.(*) gamma b12_real
+    /\ wh21 = Real.(*) w22_real (Real.(*) gamma b21_real)
+    /\ wh22 = Real.(*) w22_real (Real.(+) (Real.(*) gamma b22_real) (Real.(*) g2_det_b s0)))
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant gamma : Real.real
+
+constant s0 : Real.real
+
+constant s2 : Real.real
+
+function marshak_rescaled_num_equiv [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 202 0 202 66] (gamma: Real.real) (s0: Real.real) (s2: Real.real) : ()
+
+goal vc_marshak_rescaled_num_equiv: ([%#smarshak] Real.(<=) (FromInt.from_int 0) gamma
+    /\ Real.(<=) gamma (FromInt.from_int 1))
+  -> ([%#smarshak'0] gt_log_Real s0 (FromInt.from_int 0) /\ gt_log_Real s2 (FromInt.from_int 0))
+  -> ([@stop_split] [@expl:marshak_factored_form_equiv requires] ([@stop_split] [@expl:marshak_factored_form_equiv requires #0] [%#smarshak'2] Real.(<=) (FromInt.from_int 0) gamma
+      /\ Real.(<=) gamma (FromInt.from_int 1))
+    /\ ([@stop_split] [@expl:marshak_factored_form_equiv requires #1] [%#smarshak'3] gt_log_Real s0 (FromInt.from_int 0)
+    /\ gt_log_Real s2 (FromInt.from_int 0)))
+  /\ (([@stop_split] [@expl:marshak_factored_form_equiv ensures] [%#smarshak'4] let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let g2_det_b = Real.(*) (Real.(*) gamma gamma) det_b in let det_factored = Real.(+) (Real.(+) (FromInt.from_int 1) (Real.(*) gamma (Real.(+) (Real.(*) b11_real s0) (Real.(*) b22_real s2)))) (Real.(*) (Real.(*) g2_det_b s0) s2) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in marshak_det_k_real gamma s0 s2
+      = det_factored
+    /\ wh11 = Real.(+) (Real.(*) gamma b11_real) (Real.(*) g2_det_b s2)
+    /\ wh12 = Real.(*) gamma b12_real
+    /\ wh21 = Real.(*) w22_real (Real.(*) gamma b21_real)
+    /\ wh22 = Real.(*) w22_real (Real.(+) (Real.(*) gamma b22_real) (Real.(*) g2_det_b s0)))
+  -> (let _ = marshak_factored_form_equiv gamma s0 s2 in let one = FromInt.from_int 1 in let d0 = Real.(+) one (Real.(*) gamma s0) in let d2 = Real.(+) one (Real.(*) gamma s2) in let u0 = Real.(/) one d0 in let v0 = Real.(/) (Real.(*) gamma s0) d0 in let g0 = Real.(*) gamma u0 in let u2 = Real.(/) one d2 in let v2 = Real.(/) (Real.(*) gamma s2) d2 in let g2 = Real.(*) gamma u2 in if ge_log_Real d0 one then
+    ge_log_Real d2 one
+    && (if Real.(*) u0 d0 = one then
+      if Real.(*) v0 d0 = Real.(*) gamma s0 then
+        Real.(*) g0 d0 = gamma
+        && (if Real.(*) u2 d2 = one then
+          if Real.(*) v2 d2 = Real.(*) gamma s2 then
+            Real.(*) g2 d2 = gamma
+            && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            else
+              false
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            )
+          else
+            false
+            && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            else
+              false
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            )
+        
+        else
+          false
+          && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+            Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          else
+            false
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          )
+        )
+      else
+        false
+        && (if Real.(*) u2 d2 = one then
+          if Real.(*) v2 d2 = Real.(*) gamma s2 then
+            Real.(*) g2 d2 = gamma
+            && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            else
+              false
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            )
+          else
+            false
+            && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            else
+              false
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            )
+        
+        else
+          false
+          && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+            Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          else
+            false
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          )
+        )
+    
+    else
+      false
+      && (if Real.(*) u2 d2 = one then
+        if Real.(*) v2 d2 = Real.(*) gamma s2 then
+          Real.(*) g2 d2 = gamma
+          && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+            Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          else
+            false
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          )
+        else
+          false
+          && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+            Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          else
+            false
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          )
+      
+      else
+        false
+        && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+          Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+          && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+            Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+            && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+              = wh11
+            /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+            /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+            /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+            = wh22)
+          else
+            false
+            && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+              = wh11
+            /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+            /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+            /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+            = wh22)
+          )
+        else
+          false
+          && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+            Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+            && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+              = wh11
+            /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+            /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+            /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+            = wh22)
+          else
+            false
+            && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+              = wh11
+            /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+            /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+            /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+            = wh22)
+          )
+        )
+      )
+    )
+  else
+    false
+    && (if Real.(*) u0 d0 = one then
+      if Real.(*) v0 d0 = Real.(*) gamma s0 then
+        Real.(*) g0 d0 = gamma
+        && (if Real.(*) u2 d2 = one then
+          if Real.(*) v2 d2 = Real.(*) gamma s2 then
+            Real.(*) g2 d2 = gamma
+            && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            else
+              false
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            )
+          else
+            false
+            && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            else
+              false
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            )
+        
+        else
+          false
+          && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+            Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          else
+            false
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          )
+        )
+      else
+        false
+        && (if Real.(*) u2 d2 = one then
+          if Real.(*) v2 d2 = Real.(*) gamma s2 then
+            Real.(*) g2 d2 = gamma
+            && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            else
+              false
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            )
+          else
+            false
+            && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            else
+              false
+              && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+                Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              else
+                false
+                && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                  = wh11
+                /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+                /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+                /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+                = wh22)
+              )
+            )
+        
+        else
+          false
+          && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+            Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          else
+            false
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          )
+        )
+    
+    else
+      false
+      && (if Real.(*) u2 d2 = one then
+        if Real.(*) v2 d2 = Real.(*) gamma s2 then
+          Real.(*) g2 d2 = gamma
+          && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+            Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          else
+            false
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          )
+        else
+          false
+          && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+            Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          else
+            false
+            && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+              Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            else
+              false
+              && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+                = wh11
+              /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+              /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+              /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+              = wh22)
+            )
+          )
+      
+      else
+        false
+        && (if Real.(*) (Real.(*) g0 u2) (Real.(*) d0 d2) = gamma then
+          Real.(*) (Real.(*) g0 v2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s2
+          && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+            Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+            && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+              = wh11
+            /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+            /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+            /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+            = wh22)
+          else
+            false
+            && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+              = wh11
+            /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+            /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+            /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+            = wh22)
+          )
+        else
+          false
+          && (if Real.(*) (Real.(*) u0 g2) (Real.(*) d0 d2) = gamma then
+            Real.(*) (Real.(*) v0 g2) (Real.(*) d0 d2) = Real.(*) (Real.(*) gamma gamma) s0
+            && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+              = wh11
+            /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+            /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+            /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+            = wh22)
+          else
+            false
+            && ([@stop_split] [@expl:marshak_rescaled_num_equiv ensures] [%#smarshak'1] let one'0 = FromInt.from_int 1 in let d0'0 = Real.(+) one'0 (Real.(*) gamma s0) in let d2'0 = Real.(+) one'0 (Real.(*) gamma s2) in let scale = Real.(*) d0'0 d2'0 in let u0'0 = Real.(/) one'0 d0'0 in let v0'0 = Real.(/) (Real.(*) gamma s0) d0'0 in let g0'0 = Real.(*) gamma u0'0 in let u2'0 = Real.(/) one'0 d2'0 in let v2'0 = Real.(/) (Real.(*) gamma s2) d2'0 in let g2'0 = Real.(*) gamma u2'0 in let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in Real.(*) (Real.(+) (Real.(*) (Real.(*) b11_real g0'0) u2'0) (Real.(*) (Real.(*) det_b g0'0) v2'0)) scale
+              = wh11
+            /\ Real.(*) (Real.(*) (Real.(*) b12_real g0'0) u2'0) scale = wh12
+            /\ Real.(*) (Real.(*) w22_real (Real.(*) (Real.(*) b21_real u0'0) g2'0)) scale = wh21
+            /\ Real.(*) (Real.(*) w22_real (Real.(+) (Real.(*) (Real.(*) b22_real u0'0) g2'0) (Real.(*) (Real.(*) det_b v0'0) g2'0))) scale
+            = wh22)
+          )
+        )
+      )
+    )
+  ))

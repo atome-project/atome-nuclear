@@ -1,0 +1,62 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 242 0 242 67 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span swell_founded = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/well_founded.rs" 43 8 43 33
+let%span ssubchannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 241 10 241 15
+let%span ssubchannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 237 11 237 38
+let%span ssubchannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 238 11 238 81
+let%span ssubchannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 239 11 239 42
+let%span ssubchannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 240 10 240 36
+
+use creusot.int.Int32
+use seq.Seq
+use int.Int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
+  [%#swell_founded] ge_log_Int self 0 /\ gt_log_Int self other
+
+meta "rewrite_def" predicate well_founded_relation_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant n_rows : int
+
+constant row_ptr : Seq.seq Int32.t
+
+constant a : int
+
+constant b : int
+
+function i32_ptr_mono [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 242 0 242 67] (n_rows: int) (row_ptr: Seq.seq Int32.t) (a: int) (b: int) : ()
+
+goal vc_i32_ptr_mono: ([%#ssubchannel'0] Seq.length row_ptr = n_rows + 1)
+  -> ([%#ssubchannel'1] forall r: int. 0 <= r /\ r < n_rows
+      -> Int32.to_int (Seq.get row_ptr r) <= Int32.to_int (Seq.get row_ptr (r + 1)))
+  -> ([%#ssubchannel'2] 0 <= a /\ a <= b /\ b <= n_rows)
+  -> (if a < b then
+    (([@stop_split] [@expl:i32_ptr_mono requires] ([@stop_split] [@expl:i32_ptr_mono requires #0] [%#ssubchannel'0] Seq.length row_ptr
+          = n_rows + 1)
+        /\ ([@stop_split] [@expl:i32_ptr_mono requires #1] [%#ssubchannel'1] forall r: int. 0 <= r /\ r < n_rows
+            -> Int32.to_int (Seq.get row_ptr r) <= Int32.to_int (Seq.get row_ptr (r + 1)))
+        /\ ([@stop_split] [@expl:i32_ptr_mono requires #2] [%#ssubchannel'2] 0 <= a + 1 /\ a + 1 <= b /\ b <= n_rows))
+      /\ ([@expl:variant decreases] well_founded_relation_Int ([%#ssubchannel] b - a) ([%#ssubchannel] b - (a + 1))))
+    /\ (([@stop_split] [@expl:i32_ptr_mono ensures] [%#ssubchannel'3] Int32.to_int (Seq.get row_ptr (a + 1))
+      <= Int32.to_int (Seq.get row_ptr b))
+    -> (let _ = i32_ptr_mono n_rows row_ptr (a
+    + 1) b in [@stop_split] [@expl:i32_ptr_mono ensures] [%#ssubchannel'3] Int32.to_int (Seq.get row_ptr a)
+    <= Int32.to_int (Seq.get row_ptr b)))
+  else
+    [@stop_split] [@expl:i32_ptr_mono ensures] [%#ssubchannel'3] Int32.to_int (Seq.get row_ptr a)
+    <= Int32.to_int (Seq.get row_ptr b)
+  )

@@ -1,0 +1,45 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 395 0 395 57 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 396 13 396 29
+let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 384 10 387 1
+let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 395 0 395 57
+
+use creusot.int.UInt64
+use creusot.int.Int32
+use creusot.prelude.Any
+use int.Int
+
+constant const_CUSPARSE_I32_MAX: UInt64.t = [%#snodal'1] (2147483647: UInt64.t)
+
+type t_Option_i32 = None | Some Int32.t
+
+constant const_MAX: Int32.t = (2147483647: Int32.t)
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let checked_i32_index_bound [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 395 0 395 57]
+  (idx: UInt64.t) (return (x: t_Option_i32)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_5 <- UInt64.gt idx ([%#snodal] const_CUSPARSE_I32_MAX) ] s1
+    | s1 = any [ br0 -> {_5 = false} (! bb2) | br1 -> {_5} (! bb1) ] ]
+  | bb1 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ]
+  | bb2 = s0
+    [ s0 = [ &_8 <- Int32.of_int (UInt64.t'int idx) ] s1 | s1 = [ &_ret <- Some _8 ] s2 | s2 = return {_ret} ] ]
+  [ & _ret: t_Option_i32 = Any.any_l ()
+  | & idx: UInt64.t = idx
+  | & _5: bool = Any.any_l ()
+  | & _8: Int32.t = Any.any_l () ])
+  [ return (result: t_Option_i32) ->
+  {[@stop_split] [@expl:checked_i32_index_bound ensures] [%#snodal'0] match result with
+      | Some v -> UInt64.t'int idx <= Int32.to_int const_MAX
+      /\ 0 <= Int32.to_int v /\ Int32.to_int v <= Int32.to_int const_MAX /\ Int32.to_int v = UInt64.t'int idx
+      | None -> gt_log_Int (UInt64.t'int idx) (Int32.to_int const_MAX)
+      end}
+    (! return {result}) ]

@@ -1,0 +1,122 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 99 0 99 87 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span swell_founded = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/well_founded.rs" 43 8 43 33
+let%span scram_lu = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 100 12 100 22
+let%span scram_lu'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 101 24 101 25
+let%span scram_lu'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 101 20 101 25
+let%span scram_lu'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 101 12 101 26
+let%span scram_lu'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 105 14 105 21
+let%span scram_lu'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 104 16 104 91
+let%span scram_lu'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 103 16 103 36
+let%span scram_lu'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 107 16 107 26
+let%span scram_lu'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 111 13 111 14
+let%span scram_lu'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 111 8 111 14
+let%span scram_lu'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 109 19 109 24
+let%span scram_lu'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 113 4 113 8
+let%span scram_lu'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 95 11 95 72
+let%span scram_lu'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 96 11 96 46
+let%span scram_lu'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 97 10 97 123
+
+use creusot.slice.Slice64
+use creusot.int.UInt64
+use seq.Seq
+use creusot.prelude.Any
+use int.Int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
+  [%#swell_founded] ge_log_Int self 0 /\ gt_log_Int self other
+
+meta "rewrite_def" predicate well_founded_relation_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let validate_upper_row [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 99 0 99 87]
+  (r: UInt64.t) (n: UInt64.t) (row_ptr: Slice64.slice UInt64.t) (col_idx: Slice64.slice UInt64.t) (return (x: bool)) =
+{[@stop_split] [@expl:validate_upper_row requires] ([@stop_split] [@expl:validate_upper_row requires #0] [%#scram_lu'11] UInt64.t'int r
+        + 1
+      < Seq.length (Slice64.view row_ptr)
+    /\ UInt64.t'int (Seq.get (Slice64.view row_ptr) (UInt64.t'int r))
+    <= UInt64.t'int (Seq.get (Slice64.view row_ptr) (UInt64.t'int r + 1)))
+  /\ ([@stop_split] [@expl:validate_upper_row requires #1] [%#scram_lu'12] UInt64.t'int (Seq.get (Slice64.view row_ptr) (UInt64.t'int r
+    + 1))
+  <= Seq.length (Slice64.view col_idx))}
+  (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_18 <- r ] s1
+    | s1 = [ &_19 <- Slice64.length row_ptr ] s2
+    | s2 = [ &_20 <- UInt64.lt _18 _19 ] s3
+    | s3 = {[@expl:index in bounds] [%#scram_lu] _20} s4
+    | s4 = Slice64.get [%#scram_lu] <UInt64.t> {row_ptr} {_18} (fun (r'0: UInt64.t) -> [ &s <- r'0 ] s5)
+    | s5 = UInt64.add [%#scram_lu'1] {r} {[%#scram_lu'0] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &_22 <- _x ] s6)
+    | s6 = [ &_24 <- Slice64.length row_ptr ] s7
+    | s7 = [ &_25 <- UInt64.lt _22 _24 ] s8
+    | s8 = {[@expl:index in bounds] [%#scram_lu'2] _25} s9
+    | s9 = Slice64.get [%#scram_lu'2] <UInt64.t> {row_ptr} {_22} (fun (r'0: UInt64.t) -> [ &e <- r'0 ] s10)
+    | s10 = [ &k <- s ] s11
+    | s11 = bb3 ]
+  | bb3 = bb3invariant
+    [ bb3 = {[@expl:loop variant] well_founded_relation_Int variant_old_bb3 ([%#scram_lu'3] UInt64.t'int e
+      - UInt64.t'int k)}
+      bb3invariant
+    | bb3invariant = {[@expl:loop invariant #0] [%#scram_lu'5] UInt64.t'int s <= UInt64.t'int k
+      /\ UInt64.t'int k <= UInt64.t'int e}
+      {[@expl:loop invariant #1] [%#scram_lu'4] forall j: int. UInt64.t'int s <= j /\ j < UInt64.t'int k
+        -> UInt64.t'int r < UInt64.t'int (Seq.get (Slice64.view col_idx) j)
+        /\ UInt64.t'int (Seq.get (Slice64.view col_idx) j) < UInt64.t'int n}
+      (! [ &variant_old_bb3 <- [%#scram_lu'3] UInt64.t'int e - UInt64.t'int k ] s0)
+      [ s0 = [ &_43 <- UInt64.lt k e ] s1 | s1 = any [ br0 -> {_43 = false} (! bb12) | br1 -> {_43} (! bb5) ] ]
+      [ bb5 = s0
+        [ s0 = [ &_47 <- k ] s1
+        | s1 = [ &_48 <- Slice64.length col_idx ] s2
+        | s2 = [ &_49 <- UInt64.lt _47 _48 ] s3
+        | s3 = {[@expl:index in bounds] [%#scram_lu'6] _49} s4
+        | s4 = Slice64.get [%#scram_lu'6] <UInt64.t> {col_idx} {_47} (fun (r'0: UInt64.t) -> [ &c <- r'0 ] s5)
+        | s5 = [ &_51 <- UInt64.le c r ] s6
+        | s6 = any [ br0 -> {_51 = false} (! bb8) | br1 -> {_51} (! bb10) ] ]
+      | bb8 = s0
+        [ s0 = [ &_54 <- UInt64.ge c n ] s1 | s1 = any [ br0 -> {_54 = false} (! bb11) | br1 -> {_54} (! bb10) ] ]
+      | bb11 = s0
+        [ s0 = UInt64.add [%#scram_lu'8] {k} {[%#scram_lu'7] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &k <- _x ] s1)
+        | s1 = bb3 ] ] ]
+  | bb10 = s0 [ s0 = [ &_ret <- [%#scram_lu'9] false ] s1 | s1 = return {_ret} ]
+  | bb12 = s0 [ s0 = [ &_ret <- [%#scram_lu'10] true ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l ()
+  | & r: UInt64.t = r
+  | & n: UInt64.t = n
+  | & row_ptr: Slice64.slice UInt64.t = row_ptr
+  | & col_idx: Slice64.slice UInt64.t = col_idx
+  | & s: UInt64.t = Any.any_l ()
+  | & _18: UInt64.t = Any.any_l ()
+  | & _19: UInt64.t = Any.any_l ()
+  | & _20: bool = Any.any_l ()
+  | & e: UInt64.t = Any.any_l ()
+  | & _22: UInt64.t = Any.any_l ()
+  | & _24: UInt64.t = Any.any_l ()
+  | & _25: bool = Any.any_l ()
+  | & k: UInt64.t = Any.any_l ()
+  | & _43: bool = Any.any_l ()
+  | & c: UInt64.t = Any.any_l ()
+  | & _47: UInt64.t = Any.any_l ()
+  | & _48: UInt64.t = Any.any_l ()
+  | & _49: bool = Any.any_l ()
+  | & _51: bool = Any.any_l ()
+  | & _54: bool = Any.any_l ()
+  | & variant_old_bb3: int = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_upper_row ensures] [%#scram_lu'13] result
+    = (forall k: int. UInt64.t'int (Seq.get (Slice64.view row_ptr) (UInt64.t'int r)) <= k
+        /\ k < UInt64.t'int (Seq.get (Slice64.view row_ptr) (UInt64.t'int r + 1))
+      -> UInt64.t'int r < UInt64.t'int (Seq.get (Slice64.view col_idx) k)
+      /\ UInt64.t'int (Seq.get (Slice64.view col_idx) k) < UInt64.t'int n)}
+    (! return {result}) ]

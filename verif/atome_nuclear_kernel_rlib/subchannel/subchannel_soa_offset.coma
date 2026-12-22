@@ -1,0 +1,206 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 64 0 71 18 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span ssubchannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 72 17 72 57
+let%span ssubchannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 72 17 72 58
+let%span ssubchannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 76 24 76 63
+let%span ssubchannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 77 24 77 50
+let%span ssubchannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 78 24 78 65
+let%span ssubchannel'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 80 20 80 87
+let%span ssubchannel'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 81 10 81 20
+let%span ssubchannel'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 81 9 81 26
+let%span ssubchannel'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 81 9 81 36
+let%span ssubchannel'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 81 9 81 41
+let%span ssubchannel'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 56 10 62 1
+let%span ssubchannel'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 40 10 45 1
+let%span ssubchannel'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 35 11 35 27
+let%span ssubchannel'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 36 10 36 20
+let%span ssubchannel'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 37 37 37 39
+let%span ssubchannel'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 28 11 28 49
+let%span ssubchannel'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 29 10 29 33
+let%span ssubchannel'16 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 30 10 30 26
+let%span ssubchannel'17 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 31 60 31 62
+let%span sops = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/std/ops.rs" 688 18 691 9
+let%span sops'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/std/ops.rs" 702 25 702 33
+let%span sops'1 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/std/ops.rs" 701 18 701 32
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+type t_Option_usize = None | Some UInt64.t
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+constant const_MAX: UInt64.t = (18446744073709551615: UInt64.t)
+
+let subchannel_soa_len (n_sa: UInt64.t) (n_sub: UInt64.t) (n_axial: UInt64.t) (return (x: t_Option_usize)) = any
+  [ return (result: t_Option_usize) ->
+  {[@stop_split] [@expl:subchannel_soa_len ensures] [%#ssubchannel'10] match result with
+      | Some t -> gt_log_Int (UInt64.t'int n_sa) 0
+      /\ gt_log_Int (UInt64.t'int n_sub) 0
+      /\ gt_log_Int (UInt64.t'int n_axial) 0
+      /\ UInt64.t'int t = UInt64.t'int n_sa * UInt64.t'int n_sub * UInt64.t'int n_axial
+      | None -> UInt64.t'int n_sa = 0
+      \/ UInt64.t'int n_sub = 0
+      \/ UInt64.t'int n_axial = 0
+      \/ gt_log_Int (UInt64.t'int n_sa * UInt64.t'int n_sub * UInt64.t'int n_axial) (UInt64.t'int const_MAX)
+      end}
+    (! return {result}) ]
+
+type t_Option_Infallible = None'0 | Some'0 ()
+
+type t_ControlFlow_Option_Infallible_usize = Continue UInt64.t | Break t_Option_Infallible
+
+predicate inv_Infallible [@inline:trivial] (_1: ()) = false
+
+meta "rewrite_def" predicate inv_Infallible
+
+predicate inv_Option_Infallible (_1: t_Option_Infallible)
+
+axiom inv_axiom [@rewrite]: forall x: t_Option_Infallible [inv_Option_Infallible x]. inv_Option_Infallible x
+    = match x with
+      | None'0 -> true
+      | Some'0 f0 -> inv_Infallible f0
+      end
+
+predicate inv_ControlFlow_Option_Infallible_usize (_1: t_ControlFlow_Option_Infallible_usize)
+
+axiom inv_axiom'0 [@rewrite]:
+  forall x: t_ControlFlow_Option_Infallible_usize [inv_ControlFlow_Option_Infallible_usize x]. inv_ControlFlow_Option_Infallible_usize x
+    = match x with
+      | Continue f0 -> true
+      | Break f0 -> inv_Option_Infallible f0
+      end
+
+let branch_Option_usize (self_: t_Option_usize) (return (x: t_ControlFlow_Option_Infallible_usize)) = any
+  [ return (result: t_ControlFlow_Option_Infallible_usize) ->
+  {[@stop_split] [@expl:branch_Option_usize ensures] ([@stop_split] [@expl:branch result type invariant] inv_ControlFlow_Option_Infallible_usize result)
+    /\ ([@stop_split] [@expl:branch ensures] [%#sops] match self_ with
+      | Some v -> result = Continue v
+      | None -> result = Break (None'0)
+      end)}
+    (! return {result}) ]
+
+let elim_Break (_x: t_ControlFlow_Option_Infallible_usize) (return (f0: t_Option_Infallible)) = any
+  [ _k (f0: t_Option_Infallible) -> {Break f0 = _x} (! return {f0})
+  | _chk -> (! {[@expl:elim Break] match _x with
+      | Break _ -> true
+      | _ -> false
+      end}
+    any) ]
+
+let from_residual_Option_usize (residual: t_Option_Infallible) (return (x: t_Option_usize)) =
+{[@stop_split] [@expl:from_residual 'residual' type invariant] [%#sops'0] inv_Option_Infallible residual}
+  any
+  [ return (result: t_Option_usize) -> {[@stop_split] [@expl:from_residual ensures] [%#sops'1] result = None}
+    (! return {result}) ]
+
+let elim_Continue (_x: t_ControlFlow_Option_Infallible_usize) (return (f0: UInt64.t)) = any
+  [ _k (f0: UInt64.t) -> {Continue f0 = _x} (! return {f0})
+  | _chk -> (! {[@expl:elim Continue] match _x with
+      | Continue _ -> true
+      | _ -> false
+      end}
+    any) ]
+
+function mul_ge_factor [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 37 0 37 36] (x: int) (y: int) : ()
+ = [%#ssubchannel'13] ()
+
+axiom mul_ge_factor_spec: forall x: int, y: int. ([%#ssubchannel'11] 0 <= x /\ 1 <= y)
+    -> ([%#ssubchannel'12] x <= x * y)
+
+function radix_step_bound [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 31 0 31 59] (x: int) (x_n: int) (y: int) (y_n: int) : ()
+ = [%#ssubchannel'17] ()
+
+axiom radix_step_bound_spec: forall x: int, x_n: int, y: int, y_n: int. ([%#ssubchannel'14] 0 <= x
+      /\ x < x_n /\ 0 <= y /\ y < y_n) -> ([%#ssubchannel'15] x * y_n + y < x_n * y_n)
+
+axiom radix_step_bound_spec'0: forall x: int, x_n: int, y: int, y_n: int. ([%#ssubchannel'14] 0 <= x
+      /\ x < x_n /\ 0 <= y /\ y < y_n) -> ([%#ssubchannel'16] 0 <= x * y_n + y)
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let subchannel_soa_offset [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 64 0 71 18]
+  (n_sa: UInt64.t) (n_sub: UInt64.t) (n_axial: UInt64.t) (sa: UInt64.t) (sc: UInt64.t) (iz: UInt64.t)
+  (return (x: t_Option_usize)) = (! bb0
+  [ bb0 = s0
+    [ s0 = subchannel_soa_len [%#ssubchannel] {n_sa} {n_sub} {n_axial} (fun (_x: t_Option_usize) -> [ &_16 <- _x ] s1)
+    | s1 = branch_Option_usize [%#ssubchannel'0] {_16}
+        (fun (_x: t_ControlFlow_Option_Infallible_usize) -> [ &_15 <- _x ] s2)
+    | s2 = any
+      [ br0 (x0: UInt64.t) -> {_15 = Continue x0} (! bb5)
+      | br1 (x0: t_Option_Infallible) -> {_15 = Break x0} (! bb6) ] ]
+  | bb6 = s0
+    [ s0 = elim_Break {_15} (fun (r0: t_Option_Infallible) -> [ &residual <- r0 ] s1)
+    | s1 = from_residual_Option_usize [%#ssubchannel'0] {residual} (fun (_x: t_Option_usize) -> [ &_ret <- _x ] s2)
+    | s2 = return {_ret} ]
+  | bb5 = s0
+    [ s0 = elim_Continue {_15} (fun (r0: UInt64.t) -> [ &val' <- r0 ] s1)
+    | s1 = [ &_26 <- UInt64.ge sa n_sa ] s2
+    | s2 = any [ br0 -> {_26 = false} (! bb9) | br1 -> {_26} (! bb14) ] ]
+  | bb9 = s0
+    [ s0 = [ &_29 <- UInt64.ge sc n_sub ] s1 | s1 = any [ br0 -> {_29 = false} (! bb11) | br1 -> {_29} (! bb14) ] ]
+  | bb11 = s0
+    [ s0 = [ &_32 <- UInt64.ge iz n_axial ] s1 | s1 = any [ br0 -> {_32 = false} (! bb13) | br1 -> {_32} (! bb14) ] ]
+  | bb14 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ]
+  | bb13 = s0
+    [ s0 = [ &_36 <- [%#ssubchannel'1] mul_ge_factor (UInt64.t'int n_sa * UInt64.t'int n_sub) (UInt64.t'int n_axial) ]
+      s1
+    | s1 = [ &_41 <- [%#ssubchannel'2] mul_ge_factor (UInt64.t'int sa) (UInt64.t'int n_sub) ] s2
+    | s2 =
+      [ &_45 <- [%#ssubchannel'3] radix_step_bound (UInt64.t'int sa) (UInt64.t'int n_sa) (UInt64.t'int sc) (UInt64.t'int n_sub) ]
+      s3
+    | s3 = [ &_51 <- [%#ssubchannel'4] radix_step_bound (UInt64.t'int sa * UInt64.t'int n_sub
+      + UInt64.t'int sc) (UInt64.t'int n_sa * UInt64.t'int n_sub) (UInt64.t'int iz) (UInt64.t'int n_axial) ] s4
+    | s4 = UInt64.mul [%#ssubchannel'5] {sa} {n_sub} (fun (_x: UInt64.t) -> [ &_62 <- _x ] s5)
+    | s5 = UInt64.add [%#ssubchannel'6] {_62} {sc} (fun (_x: UInt64.t) -> [ &_61 <- _x ] s6)
+    | s6 = UInt64.mul [%#ssubchannel'7] {_61} {n_axial} (fun (_x: UInt64.t) -> [ &_60 <- _x ] s7)
+    | s7 = UInt64.add [%#ssubchannel'8] {_60} {iz} (fun (_x: UInt64.t) -> [ &_59 <- _x ] s8)
+    | s8 = [ &_ret <- Some _59 ] s9
+    | s9 = return {_ret} ] ]
+  [ & _ret: t_Option_usize = Any.any_l ()
+  | & n_sa: UInt64.t = n_sa
+  | & n_sub: UInt64.t = n_sub
+  | & n_axial: UInt64.t = n_axial
+  | & sa: UInt64.t = sa
+  | & sc: UInt64.t = sc
+  | & iz: UInt64.t = iz
+  | & _15: t_ControlFlow_Option_Infallible_usize = Any.any_l ()
+  | & _16: t_Option_usize = Any.any_l ()
+  | & residual: t_Option_Infallible = Any.any_l ()
+  | & val': UInt64.t = Any.any_l ()
+  | & _26: bool = Any.any_l ()
+  | & _29: bool = Any.any_l ()
+  | & _32: bool = Any.any_l ()
+  | & _36: () = Any.any_l ()
+  | & _41: () = Any.any_l ()
+  | & _45: () = Any.any_l ()
+  | & _51: () = Any.any_l ()
+  | & _59: UInt64.t = Any.any_l ()
+  | & _60: UInt64.t = Any.any_l ()
+  | & _61: UInt64.t = Any.any_l ()
+  | & _62: UInt64.t = Any.any_l () ])
+  [ return (result: t_Option_usize) ->
+  {[@stop_split] [@expl:subchannel_soa_offset ensures] [%#ssubchannel'9] match result with
+      | Some v -> UInt64.t'int sa < UInt64.t'int n_sa
+      /\ UInt64.t'int sc < UInt64.t'int n_sub
+      /\ UInt64.t'int iz < UInt64.t'int n_axial
+      /\ UInt64.t'int v
+        = (UInt64.t'int sa * UInt64.t'int n_sub + UInt64.t'int sc) * UInt64.t'int n_axial + UInt64.t'int iz
+      /\ UInt64.t'int v < UInt64.t'int n_sa * UInt64.t'int n_sub * UInt64.t'int n_axial
+      | None -> ge_log_Int (UInt64.t'int sa) (UInt64.t'int n_sa)
+      \/ ge_log_Int (UInt64.t'int sc) (UInt64.t'int n_sub)
+      \/ ge_log_Int (UInt64.t'int iz) (UInt64.t'int n_axial)
+      \/ gt_log_Int (UInt64.t'int n_sa * UInt64.t'int n_sub * UInt64.t'int n_axial) (UInt64.t'int const_MAX)
+      end}
+    (! return {result}) ]

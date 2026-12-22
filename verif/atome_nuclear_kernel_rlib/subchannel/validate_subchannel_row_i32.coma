@@ -1,0 +1,150 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 259 0 264 9 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span swell_founded = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/well_founded.rs" 43 8 43 33
+let%span ssubchannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 265 16 265 28
+let%span ssubchannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 266 28 266 29
+let%span ssubchannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 266 22 266 29
+let%span ssubchannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 266 14 266 30
+let%span ssubchannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 271 14 271 23
+let%span ssubchannel'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 269 16 270 74
+let%span ssubchannel'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 268 16 268 42
+let%span ssubchannel'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 273 16 273 26
+let%span ssubchannel'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 274 15 274 16
+let%span ssubchannel'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 277 13 277 14
+let%span ssubchannel'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 277 8 277 14
+let%span ssubchannel'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 275 19 275 24
+let%span ssubchannel'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 279 4 279 8
+let%span ssubchannel'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 249 11 249 76
+let%span ssubchannel'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 250 11 250 73
+let%span ssubchannel'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 251 11 251 48
+let%span ssubchannel'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 252 10 252 71
+let%span ssubchannel'16 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 197 8 198 73
+
+use creusot.slice.Slice64
+use creusot.int.UInt64
+use creusot.int.Int32
+use seq.Seq
+use creusot.prelude.Any
+use int.Int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
+  [%#swell_founded] ge_log_Int self 0 /\ gt_log_Int self other
+
+meta "rewrite_def" predicate well_founded_relation_Int
+
+constant const_MAX: Int32.t = (2147483647: Int32.t)
+
+predicate subchannel_row_ok [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 190 0 195 9] (row: int) (n_sub: int) (row_ptr: Seq.seq Int32.t) (col_idx: Seq.seq Int32.t) =
+  [%#ssubchannel'16] forall k: int. Int32.to_int (Seq.get row_ptr row) <= k
+      /\ k < Int32.to_int (Seq.get row_ptr (row + 1))
+    -> 0 <= Int32.to_int (Seq.get col_idx k)
+    /\ Int32.to_int (Seq.get col_idx k) < n_sub /\ Int32.to_int (Seq.get col_idx k) <> row
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let validate_subchannel_row_i32 [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 259 0 264 9]
+  (row: UInt64.t) (n_sub: UInt64.t) (row_ptr: Slice64.slice Int32.t) (col_idx: Slice64.slice Int32.t)
+  (return (x: bool)) =
+{[@stop_split] [@expl:validate_subchannel_row_i32 requires] ([@stop_split] [@expl:validate_subchannel_row_i32 requires #0] [%#ssubchannel'12] UInt64.t'int row
+      < UInt64.t'int n_sub
+    /\ UInt64.t'int n_sub <= Int32.to_int const_MAX /\ UInt64.t'int row + 1 < Seq.length (Slice64.view row_ptr))
+  /\ ([@stop_split] [@expl:validate_subchannel_row_i32 requires #1] [%#ssubchannel'13] 0
+      <= Int32.to_int (Seq.get (Slice64.view row_ptr) (UInt64.t'int row))
+    /\ Int32.to_int (Seq.get (Slice64.view row_ptr) (UInt64.t'int row))
+    <= Int32.to_int (Seq.get (Slice64.view row_ptr) (UInt64.t'int row + 1)))
+  /\ ([@stop_split] [@expl:validate_subchannel_row_i32 requires #2] [%#ssubchannel'14] Int32.to_int (Seq.get (Slice64.view row_ptr) (UInt64.t'int row
+    + 1))
+  <= Seq.length (Slice64.view col_idx))}
+  (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_23 <- row ] s1
+    | s1 = [ &_24 <- Slice64.length row_ptr ] s2
+    | s2 = [ &_25 <- UInt64.lt _23 _24 ] s3
+    | s3 = {[@expl:index in bounds] [%#ssubchannel] _25} s4
+    | s4 = Slice64.get [%#ssubchannel] <Int32.t> {row_ptr} {_23} (fun (r: Int32.t) -> [ &_22 <- r ] s5)
+    | s5 = [ &start <- UInt64.of_int (Int32.to_int _22) ] s6
+    | s6 = UInt64.add [%#ssubchannel'1] {row} {[%#ssubchannel'0] (1: UInt64.t)}
+        (fun (_x: UInt64.t) -> [ &_28 <- _x ] s7)
+    | s7 = [ &_30 <- Slice64.length row_ptr ] s8
+    | s8 = [ &_31 <- UInt64.lt _28 _30 ] s9
+    | s9 = {[@expl:index in bounds] [%#ssubchannel'2] _31} s10
+    | s10 = Slice64.get [%#ssubchannel'2] <Int32.t> {row_ptr} {_28} (fun (r: Int32.t) -> [ &_27 <- r ] s11)
+    | s11 = [ &end' <- UInt64.of_int (Int32.to_int _27) ] s12
+    | s12 = [ &k <- start ] s13
+    | s13 = bb3 ]
+  | bb3 = bb3invariant
+    [ bb3 = {[@expl:loop variant] well_founded_relation_Int variant_old_bb3 ([%#ssubchannel'3] UInt64.t'int end'
+      - UInt64.t'int k)}
+      bb3invariant
+    | bb3invariant = {[@expl:loop invariant #0] [%#ssubchannel'5] UInt64.t'int start <= UInt64.t'int k
+      /\ UInt64.t'int k <= UInt64.t'int end'}
+      {[@expl:loop invariant #1] [%#ssubchannel'4] forall m: int. UInt64.t'int start <= m /\ m < UInt64.t'int k
+        -> 0 <= Int32.to_int (Seq.get (Slice64.view col_idx) m)
+        /\ Int32.to_int (Seq.get (Slice64.view col_idx) m) < UInt64.t'int n_sub
+        /\ Int32.to_int (Seq.get (Slice64.view col_idx) m) <> UInt64.t'int row}
+      (! [ &variant_old_bb3 <- [%#ssubchannel'3] UInt64.t'int end' - UInt64.t'int k ] s0)
+      [ s0 = [ &_49 <- UInt64.lt k end' ] s1 | s1 = any [ br0 -> {_49 = false} (! bb14) | br1 -> {_49} (! bb5) ] ]
+      [ bb5 = s0
+        [ s0 = [ &_53 <- k ] s1
+        | s1 = [ &_54 <- Slice64.length col_idx ] s2
+        | s2 = [ &_55 <- UInt64.lt _53 _54 ] s3
+        | s3 = {[@expl:index in bounds] [%#ssubchannel'6] _55} s4
+        | s4 = Slice64.get [%#ssubchannel'6] <Int32.t> {col_idx} {_53} (fun (r: Int32.t) -> [ &c <- r ] s5)
+        | s5 = [ &_57 <- Int32.lt c ([%#ssubchannel'7] (0: Int32.t)) ] s6
+        | s6 = any [ br0 -> {_57 = false} (! bb8) | br1 -> {_57} (! bb12) ] ]
+      | bb8 = s0
+        [ s0 = [ &_60 <- UInt64.of_int (Int32.to_int c) ] s1
+        | s1 = [ &_59 <- UInt64.ge _60 n_sub ] s2
+        | s2 = any [ br0 -> {_59 = false} (! bb10) | br1 -> {_59} (! bb12) ] ]
+      | bb10 = s0
+        [ s0 = [ &_64 <- UInt64.of_int (Int32.to_int c) ] s1
+        | s1 = [ &_63 <- _64 = row ] s2
+        | s2 = any [ br0 -> {_63 = false} (! bb13) | br1 -> {_63} (! bb12) ] ]
+      | bb13 = s0
+        [ s0 = UInt64.add [%#ssubchannel'9] {k} {[%#ssubchannel'8] (1: UInt64.t)}
+            (fun (_x: UInt64.t) -> [ &k <- _x ] s1)
+        | s1 = bb3 ] ] ]
+  | bb12 = s0 [ s0 = [ &_ret <- [%#ssubchannel'10] false ] s1 | s1 = return {_ret} ]
+  | bb14 = s0 [ s0 = [ &_ret <- [%#ssubchannel'11] true ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l ()
+  | & row: UInt64.t = row
+  | & n_sub: UInt64.t = n_sub
+  | & row_ptr: Slice64.slice Int32.t = row_ptr
+  | & col_idx: Slice64.slice Int32.t = col_idx
+  | & start: UInt64.t = Any.any_l ()
+  | & _22: Int32.t = Any.any_l ()
+  | & _23: UInt64.t = Any.any_l ()
+  | & _24: UInt64.t = Any.any_l ()
+  | & _25: bool = Any.any_l ()
+  | & end': UInt64.t = Any.any_l ()
+  | & _27: Int32.t = Any.any_l ()
+  | & _28: UInt64.t = Any.any_l ()
+  | & _30: UInt64.t = Any.any_l ()
+  | & _31: bool = Any.any_l ()
+  | & k: UInt64.t = Any.any_l ()
+  | & _49: bool = Any.any_l ()
+  | & c: Int32.t = Any.any_l ()
+  | & _53: UInt64.t = Any.any_l ()
+  | & _54: UInt64.t = Any.any_l ()
+  | & _55: bool = Any.any_l ()
+  | & _57: bool = Any.any_l ()
+  | & _59: bool = Any.any_l ()
+  | & _60: UInt64.t = Any.any_l ()
+  | & _63: bool = Any.any_l ()
+  | & _64: UInt64.t = Any.any_l ()
+  | & variant_old_bb3: int = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_subchannel_row_i32 ensures] [%#ssubchannel'15] result
+    = subchannel_row_ok (UInt64.t'int row) (UInt64.t'int n_sub) (Slice64.view row_ptr) (Slice64.view col_idx)}
+    (! return {result}) ]

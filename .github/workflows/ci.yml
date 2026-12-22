@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+name: atome-nuclear CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  rust-and-proofs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v4
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - working-directory: atome-nuclear
+        run: ./scripts/ci.sh

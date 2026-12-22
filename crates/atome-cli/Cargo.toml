@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: MIT
+
+
+# - package section                                                                    - #
+[package]
+name = "atome-cli"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Reactor-agnostic inspection CLI for the Atome multiphysics solver stack"
+
+
+# - features section                                                                   - #
+[features]
+default = []
+cuda = ["dep:atome-cuda", "atome-cuda/cuda", "atome-sdk/cuda"]
+
+
+# - dependencies section                                                               - #
+# runtime
+[dependencies]
+atome-cuda = { path = "../atome-cuda", optional = true }
+atome-sdk = { path = "../atome-sdk", features = ["sfr"] }
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+
+# - lints section                                                                      - #
+[lints]
+workspace = true

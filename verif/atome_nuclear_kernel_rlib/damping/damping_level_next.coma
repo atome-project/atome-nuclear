@@ -1,0 +1,63 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 34 0 34 55 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sdamping = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 36 19 36 36
+let%span sdamping'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 37 20 37 21
+let%span sdamping'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 37 12 37 21
+let%span sdamping'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 39 12 39 29
+let%span sdamping'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 41 22 41 23
+let%span sdamping'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 42 16 42 17
+let%span sdamping'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 42 8 42 17
+let%span sdamping'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 44 8 44 9
+let%span sdamping'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 29 11 29 22
+let%span sdamping'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 30 10 30 22
+let%span sdamping'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 31 10 31 70
+let%span sdamping'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 32 10 32 71
+let%span sdamping'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 34 0 34 55
+
+use creusot.int.UInt8
+use creusot.prelude.Any
+use int.Int
+
+constant const_DAMPING_MAX_LEVEL: UInt8.t = [%#sdamping'11] (3: UInt8.t)
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let damping_level_next [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 34 0 34 55]
+  (level: UInt8.t) (spike: bool) (return (x: UInt8.t)) =
+{[@stop_split] [@expl:damping_level_next requires] [%#sdamping'7] UInt8.t'int level <= 3}
+  (! bb0
+  [ bb0 = any [ br0 -> {spike = false} (! bb5) | br1 -> {spike} (! bb1) ]
+  | bb1 = s0
+    [ s0 = [ &_13 <- UInt8.lt level ([%#sdamping] const_DAMPING_MAX_LEVEL) ] s1
+    | s1 = any [ br0 -> {_13 = false} (! bb3) | br1 -> {_13} (! bb2) ] ]
+  | bb2 = s0
+    [ s0 = UInt8.add [%#sdamping'1] {level} {[%#sdamping'0] (1: UInt8.t)} (fun (_x: UInt8.t) -> [ &_ret <- _x ] s1)
+    | s1 = return {_ret} ]
+  | bb3 = s0 [ s0 = [ &_ret <- [%#sdamping'2] const_DAMPING_MAX_LEVEL ] s1 | s1 = return {_ret} ]
+  | bb5 = s0
+    [ s0 = [ &_16 <- UInt8.gt level ([%#sdamping'3] (0: UInt8.t)) ] s1
+    | s1 = any [ br0 -> {_16 = false} (! bb7) | br1 -> {_16} (! bb6) ] ]
+  | bb6 = s0
+    [ s0 = UInt8.sub [%#sdamping'5] {level} {[%#sdamping'4] (1: UInt8.t)} (fun (_x: UInt8.t) -> [ &_ret <- _x ] s1)
+    | s1 = return {_ret} ]
+  | bb7 = s0 [ s0 = [ &_ret <- [%#sdamping'6] (0: UInt8.t) ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: UInt8.t = Any.any_l ()
+  | & level: UInt8.t = level
+  | & spike: bool = spike
+  | & _13: bool = Any.any_l ()
+  | & _16: bool = Any.any_l () ])
+  [ return (result: UInt8.t) ->
+  {[@stop_split] [@expl:damping_level_next ensures] ([@stop_split] [@expl:damping_level_next ensures #0] [%#sdamping'8] UInt8.t'int result
+      <= 3)
+    /\ ([@stop_split] [@expl:damping_level_next ensures #1] [%#sdamping'9] spike
+      -> UInt8.t'int result = (if UInt8.t'int level < 3 then UInt8.t'int level + 1 else 3))
+    /\ ([@stop_split] [@expl:damping_level_next ensures #2] [%#sdamping'10] not spike
+    -> UInt8.t'int result = (if gt_log_Int (UInt8.t'int level) 0 then UInt8.t'int level - 1 else 0))}
+    (! return {result}) ]

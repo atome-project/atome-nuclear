@@ -1,0 +1,115 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1266 0 1266 42 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1264 11 1264 113
+let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1265 10 1265 66
+let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 981 8 981 37
+let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'16 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+
+use real.Real
+use real.FromInt
+use creusot.int.Int64
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+constant const_UO2_CP_C0_NUM: Int64.t = [%#srat'5] (521743: Int64.t)
+
+constant const_UO2_CP_C0_DEN: Int64.t = [%#srat'6] (10000: Int64.t)
+
+constant uo2_cp_c0_real: Real.real = [%#srat] Real.(/) (FromInt.from_int (Int64.to_int const_UO2_CP_C0_NUM)) (FromInt.from_int (Int64.to_int const_UO2_CP_C0_DEN))
+
+constant const_UO2_CP_C1_NUM: Int64.t = [%#srat'9] (87951: Int64.t)
+
+constant const_UO2_CP_C1_DEN: Int64.t = [%#srat'10] (1000: Int64.t)
+
+constant uo2_cp_c1_real: Real.real = [%#srat'1] Real.(/) (FromInt.from_int (Int64.to_int const_UO2_CP_C1_NUM)) (FromInt.from_int (Int64.to_int const_UO2_CP_C1_DEN))
+
+constant const_UO2_CP_C2_NUM: Int64.t = [%#srat'11] (-842411: Int64.t)
+
+constant const_UO2_CP_C2_DEN: Int64.t = [%#srat'12] (10000: Int64.t)
+
+constant uo2_cp_c2_real: Real.real = [%#srat'2] Real.(/) (FromInt.from_int (Int64.to_int const_UO2_CP_C2_NUM)) (FromInt.from_int (Int64.to_int const_UO2_CP_C2_DEN))
+
+constant const_UO2_CP_C3_NUM: Int64.t = [%#srat'13] (15771: Int64.t)
+
+constant const_UO2_CP_C3_DEN: Int64.t = [%#srat'14] (500: Int64.t)
+
+constant uo2_cp_c3_real: Real.real = [%#srat'3] Real.(/) (FromInt.from_int (Int64.to_int const_UO2_CP_C3_NUM)) (FromInt.from_int (Int64.to_int const_UO2_CP_C3_DEN))
+
+constant const_UO2_CP_C4_NUM: Int64.t = [%#srat'15] (-13167: Int64.t)
+
+constant const_UO2_CP_C4_DEN: Int64.t = [%#srat'16] (5000: Int64.t)
+
+constant uo2_cp_c4_real: Real.real = [%#srat'4] Real.(/) (FromInt.from_int (Int64.to_int const_UO2_CP_C4_NUM)) (FromInt.from_int (Int64.to_int const_UO2_CP_C4_DEN))
+
+constant const_UO2_CP_CM2_NUM: Int64.t = [%#srat'7] (-71391: Int64.t)
+
+constant const_UO2_CP_CM2_DEN: Int64.t = [%#srat'8] (100000: Int64.t)
+
+constant uo2_cp_cm2_real: Real.real = [%#srat'0] Real.(/) (FromInt.from_int (Int64.to_int const_UO2_CP_CM2_NUM)) (FromInt.from_int (Int64.to_int const_UO2_CP_CM2_DEN))
+
+function uo2_cp_scaled_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 979 0 979 49] (t_scaled: Real.real) : Real.real
+ =
+  [%#sclosures'1] let t2 = Real.(*) t_scaled t_scaled in let t3 = Real.(*) t2 t_scaled in let t4 = Real.(*) t3 t_scaled in let t5 = Real.(*) t4 t_scaled in let t6 = Real.(*) t5 t_scaled in Real.(+) (Real.(+) (Real.(+) (Real.(+) (Real.(+) (Real.(*) uo2_cp_c0_real t2) (Real.(*) uo2_cp_c1_real t3)) (Real.(*) uo2_cp_c2_real t4)) (Real.(*) uo2_cp_c3_real t5)) (Real.(*) uo2_cp_c4_real t6)) uo2_cp_cm2_real
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant t_s : Real.real
+
+function uo2_cp_strictly_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1266 0 1266 42] (t_s: Real.real) : ()
+
+goal vc_uo2_cp_strictly_positive:
+  ([%#sclosures] Real.(<=) (Real.(/) (FromInt.from_int 5963) (FromInt.from_int 20000)) t_s
+    /\ Real.(<=) t_s (Real.(/) (FromInt.from_int 78) (FromInt.from_int 25)))
+  -> (let t2 = Real.(*) t_s t_s in let t3 = Real.(*) t2 t_s in let t5 = Real.(*) t2 t3 in if Real.(<=) t_s (FromInt.from_int 1) then
+    gt_log_Real (Real.(+) (Real.(+) (Real.(+) (Real.(*) (Real.(-) uo2_cp_c0_real (FromInt.from_int 50)) t2) uo2_cp_cm2_real) (Real.(*) t3 (Real.(+) uo2_cp_c1_real (Real.(*) uo2_cp_c2_real t_s)))) (Real.(*) t5 (Real.(+) uo2_cp_c3_real (Real.(*) uo2_cp_c4_real t_s)))) (FromInt.from_int 0)
+    && (let t2'0 = Real.(*) t_s t_s in let t3'0 = Real.(*) t2'0 t_s in if ge_log_Real t_s (FromInt.from_int 1) then
+      if gt_log_Real (Real.(+) (Real.(*) (Real.(-) uo2_cp_c0_real (FromInt.from_int 50)) t2'0) uo2_cp_cm2_real) (FromInt.from_int 0) then
+        gt_log_Real (Real.(+) (Real.(+) (Real.(+) uo2_cp_c1_real (Real.(*) uo2_cp_c2_real t_s)) (Real.(*) uo2_cp_c3_real t2'0)) (Real.(*) uo2_cp_c4_real t3'0)) (FromInt.from_int 0)
+        && ([@stop_split] [@expl:uo2_cp_strictly_positive ensures] [%#sclosures'0] gt_log_Real (uo2_cp_scaled_real t_s) (Real.(*) (Real.(*) (FromInt.from_int 50) t_s) t_s))
+      else
+        false
+        && ([@stop_split] [@expl:uo2_cp_strictly_positive ensures] [%#sclosures'0] gt_log_Real (uo2_cp_scaled_real t_s) (Real.(*) (Real.(*) (FromInt.from_int 50) t_s) t_s))
+    
+    else
+      [@stop_split] [@expl:uo2_cp_strictly_positive ensures] [%#sclosures'0] gt_log_Real (uo2_cp_scaled_real t_s) (Real.(*) (Real.(*) (FromInt.from_int 50) t_s) t_s)
+    )
+  else
+    let t2'0 = Real.(*) t_s t_s in let t3'0 = Real.(*) t2'0 t_s in if ge_log_Real t_s (FromInt.from_int 1) then
+      if gt_log_Real (Real.(+) (Real.(*) (Real.(-) uo2_cp_c0_real (FromInt.from_int 50)) t2'0) uo2_cp_cm2_real) (FromInt.from_int 0) then
+        gt_log_Real (Real.(+) (Real.(+) (Real.(+) uo2_cp_c1_real (Real.(*) uo2_cp_c2_real t_s)) (Real.(*) uo2_cp_c3_real t2'0)) (Real.(*) uo2_cp_c4_real t3'0)) (FromInt.from_int 0)
+        && ([@stop_split] [@expl:uo2_cp_strictly_positive ensures] [%#sclosures'0] gt_log_Real (uo2_cp_scaled_real t_s) (Real.(*) (Real.(*) (FromInt.from_int 50) t_s) t_s))
+      else
+        false
+        && ([@stop_split] [@expl:uo2_cp_strictly_positive ensures] [%#sclosures'0] gt_log_Real (uo2_cp_scaled_real t_s) (Real.(*) (Real.(*) (FromInt.from_int 50) t_s) t_s))
+    
+    else
+      [@stop_split] [@expl:uo2_cp_strictly_positive ensures] [%#sclosures'0] gt_log_Real (uo2_cp_scaled_real t_s) (Real.(*) (Real.(*) (FromInt.from_int 50) t_s) t_s)
+  
+  )

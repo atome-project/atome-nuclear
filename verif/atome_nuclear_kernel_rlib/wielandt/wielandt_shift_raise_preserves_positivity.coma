@@ -1,0 +1,39 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 82 0 87 1 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span swielandt = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 74 11 74 93
+let%span swielandt'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 75 11 75 31
+let%span swielandt'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 77 4 77 28
+
+use real.Real
+use real.FromInt
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant k : Real.real
+
+constant k_s : Real.real
+
+constant delta_min : Real.real
+
+constant step : Real.real
+
+function wielandt_shift_raise_preserves_positivity [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 82 0 87 1] (k: Real.real) (k_s: Real.real) (delta_min: Real.real) (step: Real.real) : ()
+
+goal vc_wielandt_shift_raise_preserves_positivity: ([%#swielandt] gt_log_Real k (FromInt.from_int 0)
+    /\ gt_log_Real delta_min (FromInt.from_int 0) /\ gt_log_Real step (FromInt.from_int 0))
+  -> ([%#swielandt'0] ge_log_Real k_s (Real.(+) k delta_min))
+  -> ([@stop_split] [@expl:wielandt_shift_raise_preserves_positivity ensures] [%#swielandt'1] let k_next = Real.(+) k_s step in gt_log_Real k_next k_s
+  /\ ge_log_Real k_next (Real.(+) k delta_min)
+  /\ gt_log_Real (Real.(-) (Real.(/) (FromInt.from_int 1) k) (Real.(/) (FromInt.from_int 1) k_next)) (FromInt.from_int 0))

@@ -1,0 +1,37 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_marshak_rescaled_equals_factored": {
+        "tactic": "compute_specified",
+        "children": [
+          {
+            "tactic": "split_vc",
+            "children": [
+              { "prover": "alt-ergo", "time": 0.016 },
+              { "prover": "alt-ergo", "time": 0.032 },
+              { "prover": "cvc5", "time": 0.023 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "z3", "time": 0.008 },
+              { "prover": "z3", "time": 0.005 },
+              { "prover": "z3", "time": 0.007 },
+              {
+                "tactic": "split_vc",
+                "children": [
+                  { "prover": "z3", "time": 0.004 },
+                  { "prover": "alt-ergo", "time": 0.116 },
+                  { "prover": "alt-ergo", "time": 0.122 },
+                  { "prover": "alt-ergo", "time": 0.11 },
+                  { "prover": "alt-ergo", "time": 0.099 },
+                  { "prover": "alt-ergo", "time": 0.114 }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

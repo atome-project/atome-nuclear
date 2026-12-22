@@ -1,0 +1,61 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 87 0 87 52 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span swell_founded = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/well_founded.rs" 43 8 43 33
+let%span schannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 84 10 84 11
+let%span schannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 85 11 85 32
+let%span schannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 86 10 86 48
+let%span schannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 70 10 70 11
+let%span schannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 73 8 77 9
+
+use real.Real
+use seq.Seq
+use real.FromInt
+use int.Int
+
+function seq_diff_sum_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 71 0 71 54] (s: Seq.seq Real.real) (k: int) : Real.real
+
+axiom seq_diff_sum_real_def: forall s: Seq.seq Real.real, k: int [seq_diff_sum_real s k]. seq_diff_sum_real s k
+    = ([%#schannel'3] if k <= 0 then
+      FromInt.from_int 0
+    else
+      Real.(+) (seq_diff_sum_real s (k - 1)) (Real.(-) (Seq.get s k) (Seq.get s (k - 1)))
+    )
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
+  [%#swell_founded] ge_log_Int self 0 /\ gt_log_Int self other
+
+meta "rewrite_def" predicate well_founded_relation_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant s : Seq.seq Real.real
+
+constant k : int
+
+function seq_diff_telescope_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 87 0 87 52] (s: Seq.seq Real.real) (k: int) : ()
+
+goal vc_seq_diff_telescope_real: ([%#schannel'0] 0 <= k /\ k < Seq.length s)
+  -> (if gt_log_Int k 0 then
+    (([@stop_split] [@expl:seq_diff_telescope_real requires] [%#schannel'0] 0 <= k - 1 /\ k - 1 < Seq.length s)
+      /\ ([@expl:variant decreases] well_founded_relation_Int ([%#schannel] k) ([%#schannel] k - 1)))
+    /\ (([@stop_split] [@expl:seq_diff_telescope_real ensures] [%#schannel'1] seq_diff_sum_real s (k - 1)
+      = Real.(-) (Seq.get s (k - 1)) (Seq.get s 0))
+    -> (let _ = seq_diff_telescope_real s (k
+    - 1) in [@stop_split] [@expl:seq_diff_telescope_real ensures] [%#schannel'1] seq_diff_sum_real s k
+    = Real.(-) (Seq.get s k) (Seq.get s 0)))
+  else
+    [@stop_split] [@expl:seq_diff_telescope_real ensures] [%#schannel'1] seq_diff_sum_real s k
+    = Real.(-) (Seq.get s k) (Seq.get s 0)
+  )

@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: MIT
+
+
+# - package section                                                                    - #
+
+[package]
+name = "atome-io"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Sole IO boundary for Atome: filesystem, HDF5, JSON manifest, and SHA-256 verification"
+
+
+# - features section                                                                   - #
+
+[features]
+default = []
+test-helpers = []
+
+
+# - dependencies section                                                               - #
+
+# runtime
+[dependencies]
+atome-kernel = { path = "../../../atome-core/crates/atome-kernel" }
+atome-nuclear-kernel = { path = "../atome-nuclear-kernel" }
+atome-data = { path = "../atome-data" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror.workspace = true
+tracing.workspace = true
+
+# dev
+[dev-dependencies]
+atome-io = { path = ".", features = ["test-helpers"] }
+
+# build
+[build-dependencies]
+cc = "1"
+pkg-config = "0.3"
+
+
+# - lints section                                                                      - #
+
+[lints]
+workspace = true

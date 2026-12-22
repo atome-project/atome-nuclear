@@ -1,0 +1,43 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 177 0 177 82 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span spcqm_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 179 23 179 24
+let%span spcqm_ctrl'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 179 13 179 24
+let%span spcqm_ctrl'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 172 10 175 1
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+type t_Option_usize = None | Some UInt64.t
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let pcqm_halve_budget_next [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 177 0 177 82]
+  (rejects: UInt64.t) (max_rejects: UInt64.t) (return (x: t_Option_usize)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_6 <- UInt64.lt rejects max_rejects ] s1
+    | s1 = any [ br0 -> {_6 = false} (! bb2) | br1 -> {_6} (! bb1) ] ]
+  | bb1 = s0
+    [ s0 = UInt64.add [%#spcqm_ctrl'0] {rejects} {[%#spcqm_ctrl] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &_9 <- _x ] s1)
+    | s1 = [ &_ret <- Some _9 ] s2
+    | s2 = return {_ret} ]
+  | bb2 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: t_Option_usize = Any.any_l ()
+  | & rejects: UInt64.t = rejects
+  | & max_rejects: UInt64.t = max_rejects
+  | & _6: bool = Any.any_l ()
+  | & _9: UInt64.t = Any.any_l () ])
+  [ return (result: t_Option_usize) ->
+  {[@stop_split] [@expl:pcqm_halve_budget_next ensures] [%#spcqm_ctrl'1] match result with
+      | Some next -> UInt64.t'int rejects < UInt64.t'int max_rejects
+      /\ UInt64.t'int next = UInt64.t'int rejects + 1 /\ UInt64.t'int next <= UInt64.t'int max_rejects
+      | None -> ge_log_Int (UInt64.t'int rejects) (UInt64.t'int max_rejects)
+      end}
+    (! return {result}) ]

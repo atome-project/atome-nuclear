@@ -1,0 +1,53 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 70 0 70 87 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span swielandt = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 60 11 60 32
+let%span swielandt'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 61 11 61 40
+let%span swielandt'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 62 11 62 35
+let%span swielandt'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 64 4 64 61
+let%span swielandt'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 50 8 50 67
+
+use real.Real
+use real.FromInt
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+function wielandt_shift_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 48 0 48 85] (k: Real.real) (k_prev: Real.real) (delta_min: Real.real) (c_s: Real.real) : Real.real
+ = [%#swielandt'3] let dk = if ge_log_Real k k_prev then
+    Real.(-) k k_prev
+  else
+    Real.(-) k_prev k
+   in let adaptive = Real.(*) c_s dk in let offset = if ge_log_Real adaptive delta_min then
+    adaptive
+  else
+    delta_min
+   in Real.(+) k offset
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant k : Real.real
+
+constant k_prev : Real.real
+
+constant delta_min : Real.real
+
+constant c_s : Real.real
+
+function wielandt_shift_no_singularity [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 70 0 70 87] (k: Real.real) (k_prev: Real.real) (delta_min: Real.real) (c_s: Real.real) : ()
+
+goal vc_wielandt_shift_no_singularity: ([%#swielandt] gt_log_Real k (FromInt.from_int 0))
+  -> ([%#swielandt'0] gt_log_Real delta_min (FromInt.from_int 0))
+  -> ([%#swielandt'1] ge_log_Real c_s (FromInt.from_int 0))
+  -> ([@stop_split] [@expl:wielandt_shift_no_singularity ensures] [%#swielandt'2] let k_s = wielandt_shift_real k k_prev delta_min c_s in ge_log_Real k_s (Real.(+) k delta_min)
+  /\ gt_log_Real k_s k
+  /\ gt_log_Real k_s (FromInt.from_int 0)
+  /\ gt_log_Real (Real.(-) (Real.(/) (FromInt.from_int 1) k) (Real.(/) (FromInt.from_int 1) k_s)) (FromInt.from_int 0))

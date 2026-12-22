@@ -1,0 +1,79 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 57 0 57 46 *)
+
+let%span szai = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 58 18 58 24
+let%span szai'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 58 12 58 24
+let%span szai'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 59 20 59 26
+let%span szai'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 59 14 59 26
+let%span szai'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 60 18 60 20
+let%span szai'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 60 12 60 20
+let%span szai'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 61 18 61 20
+let%span szai'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 61 12 61 20
+let%span szai'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 50 11 50 34
+let%span szai'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 51 10 51 35
+let%span szai'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 52 10 52 42
+let%span szai'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 53 10 53 32
+let%span szai'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 54 10 54 60
+let%span szai'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 55 10 55 64
+let%span szai'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 37 16 37 80
+let%span szai'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 31 16 31 49
+
+use creusot.int.UInt32
+use creusot.prelude.Any
+use int.ComputerDivision
+use int.Int
+
+type tup3_u32_u32_u32 = { f0: UInt32.t; f1: UInt32.t; f2: UInt32.t }
+
+predicate valid_physical_zai [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 36 0 36 43] (zai: UInt32.t) =
+  [%#szai'13] UInt32.t'int zai <= 118 * 10000 + 300 * 10 + 9
+  /\ ComputerDivision.div (ComputerDivision.mod (UInt32.t'int zai) 10000) 10 <= 300
+
+predicate valid_nuclide_triple [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 30 0 30 59] (z: UInt32.t) (a: UInt32.t) (m: UInt32.t) =
+  [%#szai'14] UInt32.t'int z <= 118 /\ UInt32.t'int a <= 300 /\ UInt32.t'int m <= 9
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let zai_decode [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 57 0 57 46]
+  (zai: UInt32.t) (return (x: tup3_u32_u32_u32)) =
+{[@stop_split] [@expl:zai_decode requires] [%#szai'7] valid_physical_zai zai}
+  (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_15 <- ([%#szai] (10000: UInt32.t)) = ([%#szai'0] (0: UInt32.t)) ] s1
+    | s1 = {[@expl:division by zero] [%#szai'0] not _15} s2
+    | s2 = UInt32.div [%#szai'0] {zai} {[%#szai] (10000: UInt32.t)} (fun (_x: UInt32.t) -> [ &z <- _x ] s3)
+    | s3 = [ &_18 <- ([%#szai'1] (10000: UInt32.t)) = ([%#szai'2] (0: UInt32.t)) ] s4
+    | s4 = {[@expl:remainder by zero] [%#szai'2] not _18} s5
+    | s5 = UInt32.rem [%#szai'2] {zai} {[%#szai'1] (10000: UInt32.t)} (fun (_x: UInt32.t) -> [ &rem <- _x ] s6)
+    | s6 = [ &_21 <- ([%#szai'3] (10: UInt32.t)) = ([%#szai'4] (0: UInt32.t)) ] s7
+    | s7 = {[@expl:division by zero] [%#szai'4] not _21} s8
+    | s8 = UInt32.div [%#szai'4] {rem} {[%#szai'3] (10: UInt32.t)} (fun (_x: UInt32.t) -> [ &a <- _x ] s9)
+    | s9 = [ &_24 <- ([%#szai'5] (10: UInt32.t)) = ([%#szai'6] (0: UInt32.t)) ] s10
+    | s10 = {[@expl:remainder by zero] [%#szai'6] not _24} s11
+    | s11 = UInt32.rem [%#szai'6] {rem} {[%#szai'5] (10: UInt32.t)} (fun (_x: UInt32.t) -> [ &m <- _x ] s12)
+    | s12 = [ &_ret <- { f0 = z; f1 = a; f2 = m } ] s13
+    | s13 = return {_ret} ] ]
+  [ & _ret: tup3_u32_u32_u32 = Any.any_l ()
+  | & zai: UInt32.t = zai
+  | & z: UInt32.t = Any.any_l ()
+  | & _15: bool = Any.any_l ()
+  | & rem: UInt32.t = Any.any_l ()
+  | & _18: bool = Any.any_l ()
+  | & a: UInt32.t = Any.any_l ()
+  | & _21: bool = Any.any_l ()
+  | & m: UInt32.t = Any.any_l ()
+  | & _24: bool = Any.any_l () ])
+  [ return (result: tup3_u32_u32_u32) ->
+  {[@stop_split] [@expl:zai_decode ensures] ([@stop_split] [@expl:zai_decode ensures #0] [%#szai'8] UInt32.t'int result.f0
+      = ComputerDivision.div (UInt32.t'int zai) 10000)
+    /\ ([@stop_split] [@expl:zai_decode ensures #1] [%#szai'9] UInt32.t'int result.f1
+      = ComputerDivision.div (ComputerDivision.mod (UInt32.t'int zai) 10000) 10)
+    /\ ([@stop_split] [@expl:zai_decode ensures #2] [%#szai'10] UInt32.t'int result.f2
+      = ComputerDivision.mod (UInt32.t'int zai) 10)
+    /\ ([@stop_split] [@expl:zai_decode ensures #3] [%#szai'11] valid_nuclide_triple result.f0 result.f1 result.f2)
+    /\ ([@stop_split] [@expl:zai_decode ensures #4] [%#szai'12] UInt32.t'int result.f0 * 10000
+        + UInt32.t'int result.f1 * 10
+      + UInt32.t'int result.f2
+    = UInt32.t'int zai)}
+    (! return {result}) ]

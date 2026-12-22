@@ -1,0 +1,181 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1406 0 1412 1 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1394 11 1394 111
+let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1395 11 1395 90
+let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1396 11 1396 87
+let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1397 11 1397 36
+let%span sclosures'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1398 11 1398 37
+let%span sclosures'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1399 10 1399 80
+let%span sclosures'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1400 10 1400 90
+let%span sclosures'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1401 10 1401 59
+let%span sclosures'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1402 10 1402 58
+let%span sclosures'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1403 10 1403 76
+let%span sclosures'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1404 10 1404 99
+let%span sclosures'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1405 10 1405 55
+let%span sclosures'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1094 16 1094 98
+let%span sclosures'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1099 16 1099 55
+let%span sclosures'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1104 16 1104 63
+let%span sclosures'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1109 16 1109 55
+let%span sclosures'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1114 16 1114 56
+let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'16 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'17 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'18 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'19 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'20 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'21 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'22 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'23 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'24 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'25 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'26 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'27 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'28 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'29 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'30 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'31 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+
+use real.Real
+use real.FromInt
+use creusot.int.Int64
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+constant const_MIK_EXP_COEFF_NUM: Int64.t = [%#srat'0] (19: Int64.t)
+
+constant const_MIK_EXP_COEFF_DEN: Int64.t = [%#srat'1] (5: Int64.t)
+
+constant mik_exp_coeff_real: Real.real = [%#srat] Real.(/) (FromInt.from_int (Int64.to_int const_MIK_EXP_COEFF_NUM)) (FromInt.from_int (Int64.to_int const_MIK_EXP_COEFF_DEN))
+
+constant const_MIK_COEFF_NUM: Int64.t = [%#srat'12] (47: Int64.t)
+
+constant const_MIK_COEFF_DEN: Int64.t = [%#srat'13] (1000: Int64.t)
+
+constant mik_coeff_real: Real.real = [%#srat'2] Real.(/) (FromInt.from_int (Int64.to_int const_MIK_COEFF_NUM)) (FromInt.from_int (Int64.to_int const_MIK_COEFF_DEN))
+
+constant const_MIK_PE_OFFSET_NUM: Int64.t = [%#srat'14] (250: Int64.t)
+
+constant const_MIK_PE_OFFSET_DEN: Int64.t = [%#srat'15] (1: Int64.t)
+
+constant mik_pe_offset_real: Real.real = [%#srat'3] Real.(/) (FromInt.from_int (Int64.to_int const_MIK_PE_OFFSET_NUM)) (FromInt.from_int (Int64.to_int const_MIK_PE_OFFSET_DEN))
+
+function mikityuk_nusselt_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1093 0 1093 65] (exp_neg: Real.real) (pe_pow: Real.real) : Real.real
+ =
+  [%#sclosures'11] Real.(*) (Real.(*) mik_coeff_real (Real.(-) (FromInt.from_int 1) exp_neg)) (Real.(+) pe_pow mik_pe_offset_real)
+
+constant const_USH_C1_NUM: Int64.t = [%#srat'16] (151: Int64.t)
+
+constant const_USH_C1_DEN: Int64.t = [%#srat'17] (20: Int64.t)
+
+constant ush_c1_real: Real.real = [%#srat'4] Real.(/) (FromInt.from_int (Int64.to_int const_USH_C1_NUM)) (FromInt.from_int (Int64.to_int const_USH_C1_DEN))
+
+constant const_USH_C2_NUM: Int64.t = [%#srat'18] (20: Int64.t)
+
+constant const_USH_C2_DEN: Int64.t = [%#srat'19] (1: Int64.t)
+
+constant ush_c2_real: Real.real = [%#srat'5] Real.(/) (FromInt.from_int (Int64.to_int const_USH_C2_NUM)) (FromInt.from_int (Int64.to_int const_USH_C2_DEN))
+
+function ushakov_base_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1098 0 1098 52] (r: Real.real) (r13: Real.real) : Real.real
+ = [%#sclosures'12] Real.(-) (Real.(*) ush_c1_real r) (Real.(/) ush_c2_real r13)
+
+constant const_USH_C3_NUM_NUM: Int64.t = [%#srat'20] (367: Int64.t)
+
+constant const_USH_C3_NUM_DEN: Int64.t = [%#srat'21] (100: Int64.t)
+
+constant ush_c3_num_real: Real.real = [%#srat'6] Real.(/) (FromInt.from_int (Int64.to_int const_USH_C3_NUM_NUM)) (FromInt.from_int (Int64.to_int const_USH_C3_NUM_DEN))
+
+constant const_USH_C3_DEN_NUM: Int64.t = [%#srat'22] (90: Int64.t)
+
+constant const_USH_C3_DEN_DEN: Int64.t = [%#srat'23] (1: Int64.t)
+
+constant ush_c3_den_real: Real.real = [%#srat'7] Real.(/) (FromInt.from_int (Int64.to_int const_USH_C3_DEN_NUM)) (FromInt.from_int (Int64.to_int const_USH_C3_DEN_DEN))
+
+function ushakov_pe_coeff_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1103 0 1103 45] (r: Real.real) : Real.real
+ = [%#sclosures'13] Real.(/) ush_c3_num_real (Real.(*) (Real.(*) ush_c3_den_real r) r)
+
+constant const_USH_PE_E0_NUM: Int64.t = [%#srat'24] (14: Int64.t)
+
+constant const_USH_PE_E0_DEN: Int64.t = [%#srat'25] (25: Int64.t)
+
+constant ush_pe_e0_real: Real.real = [%#srat'8] Real.(/) (FromInt.from_int (Int64.to_int const_USH_PE_E0_NUM)) (FromInt.from_int (Int64.to_int const_USH_PE_E0_DEN))
+
+constant const_USH_PE_E1_NUM: Int64.t = [%#srat'26] (19: Int64.t)
+
+constant const_USH_PE_E1_DEN: Int64.t = [%#srat'27] (100: Int64.t)
+
+constant ush_pe_e1_real: Real.real = [%#srat'9] Real.(/) (FromInt.from_int (Int64.to_int const_USH_PE_E1_NUM)) (FromInt.from_int (Int64.to_int const_USH_PE_E1_DEN))
+
+function ushakov_pe_exp_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1108 0 1108 43] (r: Real.real) : Real.real
+ = [%#sclosures'14] Real.(+) ush_pe_e0_real (Real.(*) ush_pe_e1_real r)
+
+constant const_LYON_C0_NUM: Int64.t = [%#srat'28] (7: Int64.t)
+
+constant const_LYON_C0_DEN: Int64.t = [%#srat'29] (1: Int64.t)
+
+constant lyon_c0_real: Real.real = [%#srat'10] Real.(/) (FromInt.from_int (Int64.to_int const_LYON_C0_NUM)) (FromInt.from_int (Int64.to_int const_LYON_C0_DEN))
+
+constant const_LYON_C1_NUM: Int64.t = [%#srat'30] (1: Int64.t)
+
+constant const_LYON_C1_DEN: Int64.t = [%#srat'31] (40: Int64.t)
+
+constant lyon_c1_real: Real.real = [%#srat'11] Real.(/) (FromInt.from_int (Int64.to_int const_LYON_C1_NUM)) (FromInt.from_int (Int64.to_int const_LYON_C1_DEN))
+
+function lyon_nusselt_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1113 0 1113 46] (pe_pow: Real.real) : Real.real
+ = [%#sclosures'15] Real.(+) lyon_c0_real (Real.(*) lyon_c1_real pe_pow)
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant r_mik : Real.real
+
+constant exp_neg : Real.real
+
+constant r_ush : Real.real
+
+constant r13 : Real.real
+
+constant pe_pow : Real.real
+
+function liquid_metal_nusselt_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1406 0 1412 1] (r_mik: Real.real) (exp_neg: Real.real) (r_ush: Real.real) (r13: Real.real) (pe_pow: Real.real) : ()
+
+goal vc_liquid_metal_nusselt_positive:
+  ([%#sclosures] Real.(<=) (Real.(/) (FromInt.from_int 11) (FromInt.from_int 10)) r_mik
+    /\ Real.(<=) r_mik (Real.(/) (FromInt.from_int 39) (FromInt.from_int 20)))
+  -> ([%#sclosures'0] Real.(<) (FromInt.from_int 0) exp_neg
+    /\ Real.(<=) exp_neg (Real.(/) (FromInt.from_int 3) (FromInt.from_int 4)))
+  -> ([%#sclosures'1] Real.(<=) (Real.(/) (FromInt.from_int 6) (FromInt.from_int 5)) r_ush
+    /\ Real.(<=) r_ush (FromInt.from_int 2))
+  -> ([%#sclosures'2] ge_log_Real r13 (FromInt.from_int 10))
+  -> ([%#sclosures'3] gt_log_Real pe_pow (FromInt.from_int 0))
+  -> ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures] ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #0] [%#sclosures'4] gt_log_Real (Real.(*) mik_exp_coeff_real (Real.(-) r_mik (FromInt.from_int 1))) (FromInt.from_int 0))
+  /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #1] [%#sclosures'5] gt_log_Real (mikityuk_nusselt_real exp_neg pe_pow) (Real.(/) (FromInt.from_int 29) (FromInt.from_int 10)))
+  /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #2] [%#sclosures'6] gt_log_Real (ushakov_base_real r_ush r13) (FromInt.from_int 7))
+  /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #3] [%#sclosures'7] gt_log_Real (ushakov_pe_coeff_real r_ush) (FromInt.from_int 0))
+  /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #4] [%#sclosures'8] gt_log_Real (ushakov_pe_exp_real r_ush) (Real.(/) (FromInt.from_int 3) (FromInt.from_int 4)))
+  /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #5] [%#sclosures'9] gt_log_Real (Real.(+) (ushakov_base_real r_ush r13) (Real.(*) (ushakov_pe_coeff_real r_ush) pe_pow)) (FromInt.from_int 7))
+  /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #6] [%#sclosures'10] gt_log_Real (lyon_nusselt_real pe_pow) (FromInt.from_int 7)))

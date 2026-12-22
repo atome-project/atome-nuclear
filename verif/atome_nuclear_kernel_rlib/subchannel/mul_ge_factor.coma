@@ -1,0 +1,19 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 37 0 37 36 *)
+
+let%span ssubchannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 35 11 35 27
+let%span ssubchannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 36 10 36 20
+
+use int.Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant x : int
+
+constant y : int
+
+function mul_ge_factor [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 37 0 37 36] (x: int) (y: int) : ()
+
+goal vc_mul_ge_factor: ([%#ssubchannel] 0 <= x /\ 1 <= y)
+  -> ([@stop_split] [@expl:mul_ge_factor ensures] [%#ssubchannel'0] x <= x * y)

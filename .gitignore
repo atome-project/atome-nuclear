@@ -1,0 +1,5 @@
+target/
+crates/atome-cuda/target/
+export/
+.why3find/
+.DS_Store

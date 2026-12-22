@@ -1,0 +1,133 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 58 0 58 82 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 59 7 59 17
+let%span sbateman'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 59 21 59 31
+let%span sbateman'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 60 15 60 20
+let%span sbateman'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 62 12 62 22
+let%span sbateman'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 63 23 63 24
+let%span sbateman'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 66 14 66 21
+let%span sbateman'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 65 16 65 92
+let%span sbateman'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 64 16 64 24
+let%span sbateman'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 68 12 68 19
+let%span sbateman'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 68 43 68 50
+let%span sbateman'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 71 13 71 14
+let%span sbateman'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 71 8 71 14
+let%span sbateman'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 69 19 69 24
+let%span sbateman'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 73 4 73 8
+let%span sbateman'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 51 11 51 30
+let%span sbateman'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 52 10 52 68
+let%span sbateman'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 43 8 45 52
+let%span sslice = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/std/slice.rs" 331 18 331 22
+let%span swell_founded = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/well_founded.rs" 43 8 43 33
+
+use creusot.slice.Slice64
+use creusot.int.UInt32
+use creusot.int.UInt64
+use seq.Seq
+use creusot.prelude.Any
+use int.Int
+
+let len_u32 (self_: Slice64.slice UInt32.t) (return (x: UInt64.t)) = any
+  [ return (result: UInt64.t) -> {[@stop_split] [@expl:len ensures] [%#sslice] Seq.length (Slice64.view self_)
+    = UInt64.t'int result}
+    (! return {result}) ]
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
+  [%#swell_founded] ge_log_Int self 0 /\ gt_log_Int self other
+
+meta "rewrite_def" predicate well_founded_relation_Int
+
+constant const_MAX: UInt32.t = (4294967295: UInt32.t)
+
+predicate bateman_triplets_in_bounds [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 41 0 41 85] (n_nuc: int) (rows: Seq.seq UInt32.t) (cols: Seq.seq UInt32.t) =
+  [%#sbateman'15] Seq.length rows = Seq.length cols
+  /\ (forall k: int. 0 <= k /\ k < Seq.length rows
+    -> UInt32.t'int (Seq.get rows k) < n_nuc /\ UInt32.t'int (Seq.get cols k) < n_nuc)
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let validate_bateman_triplets [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 58 0 58 82]
+  (n_nuc: UInt64.t) (rows: Slice64.slice UInt32.t) (cols: Slice64.slice UInt32.t) (return (x: bool)) =
+{[@stop_split] [@expl:validate_bateman_triplets requires] [%#sbateman'13] UInt64.t'int n_nuc <= UInt32.t'int const_MAX}
+  (! bb0
+  [ bb0 = s0
+    [ s0 = len_u32 [%#sbateman] {rows} (fun (_x: UInt64.t) -> [ &_12 <- _x ] s1)
+    | s1 = len_u32 [%#sbateman'0] {cols} (fun (_x: UInt64.t) -> [ &_14 <- _x ] s2)
+    | s2 = [ &_11 <- _12 <> _14 ] s3
+    | s3 = any [ br0 -> {_11 = false} (! bb4) | br1 -> {_11} (! bb3) ] ]
+  | bb3 = s0 [ s0 = [ &_ret <- [%#sbateman'1] false ] s1 | s1 = return {_ret} ]
+  | bb4 = s0
+    [ s0 = len_u32 [%#sbateman'2] {rows} (fun (_x: UInt64.t) -> [ &n <- _x ] s1)
+    | s1 = [ &k <- [%#sbateman'3] (0: UInt64.t) ] s2
+    | s2 = bb6 ]
+  | bb6 = bb6invariant
+    [ bb6 = {[@expl:loop variant] well_founded_relation_Int variant_old_bb6 ([%#sbateman'4] UInt64.t'int n
+      - UInt64.t'int k)}
+      bb6invariant
+    | bb6invariant = {[@expl:loop invariant #0] [%#sbateman'6] UInt64.t'int k <= UInt64.t'int n}
+      {[@expl:loop invariant #1] [%#sbateman'5] forall j: int. 0 <= j /\ j < UInt64.t'int k
+        -> UInt32.t'int (Seq.get (Slice64.view rows) j) < UInt64.t'int n_nuc
+        /\ UInt32.t'int (Seq.get (Slice64.view cols) j) < UInt64.t'int n_nuc}
+      (! [ &variant_old_bb6 <- [%#sbateman'4] UInt64.t'int n - UInt64.t'int k ] s0)
+      [ s0 = [ &_34 <- UInt64.lt k n ] s1 | s1 = any [ br0 -> {_34 = false} (! bb16) | br1 -> {_34} (! bb8) ] ]
+      [ bb8 = s0
+        [ s0 = [ &_41 <- k ] s1
+        | s1 = [ &_42 <- Slice64.length rows ] s2
+        | s2 = [ &_43 <- UInt64.lt _41 _42 ] s3
+        | s3 = {[@expl:index in bounds] [%#sbateman'7] _43} s4
+        | s4 = Slice64.get [%#sbateman'7] <UInt32.t> {rows} {_41} (fun (r: UInt32.t) -> [ &_40 <- r ] s5)
+        | s5 = [ &_39 <- UInt64.of_int (UInt32.t'int _40) ] s6
+        | s6 = [ &_38 <- UInt64.ge _39 n_nuc ] s7
+        | s7 = any [ br0 -> {_38 = false} (! bb11) | br1 -> {_38} (! bb14) ] ]
+      | bb11 = s0
+        [ s0 = [ &_48 <- k ] s1
+        | s1 = [ &_49 <- Slice64.length cols ] s2
+        | s2 = [ &_50 <- UInt64.lt _48 _49 ] s3
+        | s3 = {[@expl:index in bounds] [%#sbateman'8] _50} s4
+        | s4 = Slice64.get [%#sbateman'8] <UInt32.t> {cols} {_48} (fun (r: UInt32.t) -> [ &_47 <- r ] s5)
+        | s5 = [ &_46 <- UInt64.of_int (UInt32.t'int _47) ] s6
+        | s6 = [ &_45 <- UInt64.ge _46 n_nuc ] s7
+        | s7 = any [ br0 -> {_45 = false} (! bb15) | br1 -> {_45} (! bb14) ] ]
+      | bb15 = s0
+        [ s0 = UInt64.add [%#sbateman'10] {k} {[%#sbateman'9] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &k <- _x ] s1)
+        | s1 = bb6 ] ] ]
+  | bb14 = s0 [ s0 = [ &_ret <- [%#sbateman'11] false ] s1 | s1 = return {_ret} ]
+  | bb16 = s0 [ s0 = [ &_ret <- [%#sbateman'12] true ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l ()
+  | & n_nuc: UInt64.t = n_nuc
+  | & rows: Slice64.slice UInt32.t = rows
+  | & cols: Slice64.slice UInt32.t = cols
+  | & _11: bool = Any.any_l ()
+  | & _12: UInt64.t = Any.any_l ()
+  | & _14: UInt64.t = Any.any_l ()
+  | & n: UInt64.t = Any.any_l ()
+  | & k: UInt64.t = Any.any_l ()
+  | & _34: bool = Any.any_l ()
+  | & _38: bool = Any.any_l ()
+  | & _39: UInt64.t = Any.any_l ()
+  | & _40: UInt32.t = Any.any_l ()
+  | & _41: UInt64.t = Any.any_l ()
+  | & _42: UInt64.t = Any.any_l ()
+  | & _43: bool = Any.any_l ()
+  | & _45: bool = Any.any_l ()
+  | & _46: UInt64.t = Any.any_l ()
+  | & _47: UInt32.t = Any.any_l ()
+  | & _48: UInt64.t = Any.any_l ()
+  | & _49: UInt64.t = Any.any_l ()
+  | & _50: bool = Any.any_l ()
+  | & variant_old_bb6: int = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_bateman_triplets ensures] [%#sbateman'14] result
+    = bateman_triplets_in_bounds (UInt64.t'int n_nuc) (Slice64.view rows) (Slice64.view cols)}
+    (! return {result}) ]

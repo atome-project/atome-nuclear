@@ -1,0 +1,30 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 220 0 220 64 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span scram_lu = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 210 11 210 48
+let%span scram_lu'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 212 4 212 31
+
+use real.Real
+use real.FromInt
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant re : Real.real
+
+constant im : Real.real
+
+function cram_complex_conjugate_and_reciprocal [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 220 0 220 64] (re: Real.real) (im: Real.real) : ()
+
+goal vc_cram_complex_conjugate_and_reciprocal:
+  ([%#scram_lu] gt_log_Real (Real.(+) (Real.(*) re re) (Real.(*) im im)) (FromInt.from_int 0))
+  -> ([@stop_split] [@expl:cram_complex_conjugate_and_reciprocal ensures] [%#scram_lu'0] let m2 = Real.(+) (Real.(*) re re) (Real.(*) im im) in let inv_re = Real.(/) re m2 in let inv_im = Real.(/) (Real.(-_) im) m2 in Real.(+) re re
+    = Real.(*) (FromInt.from_int 2) re
+  /\ Real.(+) im (Real.(-_) im) = FromInt.from_int 0
+  /\ Real.(-) (Real.(*) re inv_re) (Real.(*) im inv_im) = FromInt.from_int 1
+  /\ Real.(+) (Real.(*) re inv_im) (Real.(*) im inv_re) = FromInt.from_int 0)

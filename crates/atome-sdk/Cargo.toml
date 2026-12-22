@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+
+
+# - package section                                                                    - #
+[package]
+name = "atome-sdk"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Reactor-family-agnostic public facade SDK for Atome multiphysics models"
+
+
+# - features section                                                                   - #
+[features]
+default = ["sfr"]
+sfr = ["dep:atome-sfr"]
+cuda = ["dep:atome-cuda", "atome-cuda/cuda", "atome-sfr?/cuda"]
+
+
+# - dependencies section                                                               - #
+# runtime
+[dependencies]
+atome-kernel = { path = "../../../atome-core/crates/atome-kernel" }
+atome-nuclear-kernel = { path = "../atome-nuclear-kernel" }
+atome-data = { path = "../atome-data" }
+atome-io = { path = "../atome-io" }
+atome-mesh = { path = "../../../atome-core/crates/atome-mesh" }
+atome-neutronics = { path = "../atome-neutronics" }
+atome-depletion = { path = "../atome-depletion" }
+atome-th = { path = "../atome-th" }
+atome-uq = { path = "../../../atome-core/crates/atome-uq" }
+atome-viz = { path = "../../../atome-core/crates/atome-viz" }
+atome-sfr = { path = "../atome-sfr", optional = true }
+atome-cuda = { path = "../atome-cuda", optional = true }
+thiserror.workspace = true
+
+
+# - lints section                                                                      - #
+[lints]
+workspace = true

@@ -1,0 +1,383 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Dedicated CUDA kernel micro-benchmarking, Nsight Systems (nsys), and Nsight Compute (ncu)
+# profiling harness for Atome (--features cuda). Outputs live exclusively under export/gpu_bench/.
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage:
+  scripts/gpu_bench [auto|t4|l4|a100|g4|h100] [options]
+
+Arguments:
+  auto|t4|l4|a100|g4|h100   Target GPU slot (default: auto via nvidia-smi)
+
+Options:
+  --mode <mode>          micro (default) | timeline (nsys) | counters (ncu) |
+                         sanitize (compute-sanitizer memcheck, racecheck, synccheck, initcheck
+                         on reduced sizes; fails on the first reported error) |
+                         tests (atome-cuda GPU test suite with ATOME_REQUIRE_GPU=1: device kernels
+                         vs bit-exact host mirrors, lockstep vs the CPU backend, end-to-end solves,
+                         fault injection, kernel emulation; log in <out>/gpu_tests.log)
+  --label <name>         Output label under export/gpu_bench/<slot>/<label>/ (default: latest)
+  --compare <dir>        Compare against baseline run directory containing gpu_micro_bench.csv
+  --kernels <list>       all | spmv,spmv_dot,pcg,scatter,pin_recon,cram,th,pcie,spx33g,precond_ablation (default: all)
+  --precond <f32|f64>    Block-Jacobi GPU preconditioner precision (default: f32)
+  --iters <N>            Timed iterations per kernel (default: 20)
+  --warmup <N>           Warmup iterations per kernel (default: 3)
+  --spx-nz <N>           Axial layers for 919-SA Tri(1) 33G SP3 operator (default: 40 -> 220,560 cells)
+  --th-nz <N>            Axial planes for 117,493-pin / 237,318-sc Tier 2b split benchmark (default: 40)
+  --cram-zones <N>       Independent burnup zones for CRAM-16 benchmark (default: 2048)
+  --bundle <dir>         Optional 33-group NuclearDataBundle directory for real XS profiling
+  --batch <B>            Replica batch size hook 1..=64 (default: 1)
+  --launch-skip <N>      Number of kernel launches to skip in --mode counters (default: 0)
+  --launch-count <N>     Max kernel launches to profile in --mode counters (default: 20; 0=unlimited)
+  --device <ID>          CUDA device ordinal (default: 0)
+  --dry-run              Print commands without executing them
+  -h, --help             Show this help message
+EOF
+}
+
+GPU_RAW="auto"
+MODE="micro"
+LABEL="latest"
+COMPARE_DIR=""
+KERNELS="all"
+ITERS="20"
+WARMUP="3"
+SPX_NZ="40"
+TH_NZ="40"
+CRAM_ZONES="2048"
+PRECOND=""
+BUNDLE_DIR=""
+BATCH="1"
+NCU_LAUNCH_SKIP="0"
+NCU_LAUNCH_COUNT=""
+DEVICE="0"
+DRY_RUN=0
+POSITIONAL_SET=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --mode)
+      [[ $# -ge 2 ]] || { echo "error: --mode requires a value" >&2; exit 2; }
+      MODE="$2"
+      shift 2
+      ;;
+    --label)
+      [[ $# -ge 2 ]] || { echo "error: --label requires a value" >&2; exit 2; }
+      LABEL="$2"
+      shift 2
+      ;;
+    --compare)
+      [[ $# -ge 2 ]] || { echo "error: --compare requires a directory path" >&2; exit 2; }
+      COMPARE_DIR="$2"
+      shift 2
+      ;;
+    --kernels)
+      [[ $# -ge 2 ]] || { echo "error: --kernels requires a value" >&2; exit 2; }
+      KERNELS="$2"
+      shift 2
+      ;;
+    --iters)
+      [[ $# -ge 2 ]] || { echo "error: --iters requires an integer" >&2; exit 2; }
+      ITERS="$2"
+      shift 2
+      ;;
+    --warmup)
+      [[ $# -ge 2 ]] || { echo "error: --warmup requires an integer" >&2; exit 2; }
+      WARMUP="$2"
+      shift 2
+      ;;
+    --spx-nz)
+      [[ $# -ge 2 ]] || { echo "error: --spx-nz requires an integer" >&2; exit 2; }
+      SPX_NZ="$2"
+      shift 2
+      ;;
+    --th-nz)
+      [[ $# -ge 2 ]] || { echo "error: --th-nz requires an integer" >&2; exit 2; }
+      TH_NZ="$2"
+      shift 2
+      ;;
+    --cram-zones)
+      [[ $# -ge 2 ]] || { echo "error: --cram-zones requires an integer" >&2; exit 2; }
+      CRAM_ZONES="$2"
+      shift 2
+      ;;
+    --precond)
+      [[ $# -ge 2 ]] || { echo "error: --precond requires f32 or f64" >&2; exit 2; }
+      PRECOND="$2"
+      shift 2
+      ;;
+    --bundle)
+      [[ $# -ge 2 ]] || { echo "error: --bundle requires a directory path" >&2; exit 2; }
+      BUNDLE_DIR="$2"
+      shift 2
+      ;;
+    --batch)
+      [[ $# -ge 2 ]] || { echo "error: --batch requires an integer" >&2; exit 2; }
+      BATCH="$2"
+      shift 2
+      ;;
+    --launch-skip)
+      [[ $# -ge 2 ]] || { echo "error: --launch-skip requires an integer" >&2; exit 2; }
+      NCU_LAUNCH_SKIP="$2"
+      shift 2
+      ;;
+    --launch-count)
+      [[ $# -ge 2 ]] || { echo "error: --launch-count requires an integer" >&2; exit 2; }
+      NCU_LAUNCH_COUNT="$2"
+      shift 2
+      ;;
+    --device)
+      [[ $# -ge 2 ]] || { echo "error: --device requires an integer" >&2; exit 2; }
+      DEVICE="$2"
+      shift 2
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    -*)
+      echo "error: unknown flag '$1'" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      if [[ "${POSITIONAL_SET}" -eq 0 ]]; then
+        GPU_RAW="$1"
+        POSITIONAL_SET=1
+        shift
+      else
+        echo "error: unexpected positional argument '$1'" >&2
+        usage >&2
+        exit 2
+      fi
+      ;;
+  esac
+done
+
+case "$(printf '%s' "${GPU_RAW}" | tr '[:upper:]' '[:lower:]')" in
+  auto) GPU_PARAM="auto" ;;
+  t4|turing) GPU_PARAM="t4" ;;
+  l4|ada) GPU_PARAM="l4" ;;
+  a100|ampere) GPU_PARAM="a100" ;;
+  g4|blackwell|rtx) GPU_PARAM="g4" ;;
+  h100|hopper) GPU_PARAM="h100" ;;
+  *)
+    echo "error: invalid GPU parameter '${GPU_RAW}' (expected auto | t4 | l4 | a100 | g4 | h100)" >&2
+    exit 2
+    ;;
+esac
+
+case "${MODE}" in
+  micro|timeline|counters|sanitize|tests) ;;
+  *)
+    echo "error: invalid --mode '${MODE}' (expected micro | timeline | counters | sanitize | tests)" >&2
+    exit 2
+    ;;
+esac
+if [[ "${MODE}" == "tests" && "${LABEL}" == "latest" ]]; then
+  LABEL="tests"
+fi
+
+run_cmd() {
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    printf '[dry-run] %s\n' "$*"
+  else
+    "$@"
+  fi
+}
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=scripts/lib/common.sh
+source "${SCRIPT_DIR}/lib/common.sh"
+atome_resolve_repos "${ROOT_DIR}"
+
+CACHE_BASE="${ATOME_CACHE_DIR:-${HOME}/.cache/atome}"
+
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${CACHE_BASE}/cargo_target}"
+export SCCACHE_DIR="${SCCACHE_DIR:-${CACHE_BASE}/sccache}"
+export ATOME_PTX_CACHE_DIR="${ATOME_PTX_CACHE_DIR:-${CACHE_BASE}/ptx_cache}"
+export PTX_CACHE_DIR="${ATOME_PTX_CACHE_DIR}"
+export PATH="${CACHE_BASE}/bin:${HOME}/.cargo/bin:${PATH}"
+
+atome_export_ubuntu_hdf5_fallback || true
+
+atome_detect_gpu
+
+if [[ "${GPU_PARAM}" == "auto" ]]; then
+  if [[ -n "${DETECTED_CC}" ]]; then
+    if ! GPU_SLOT="$(atome_resolve_slot_from_cc "${DETECTED_CC}")"; then
+      echo "error: unsupported CUDA compute capability '${DETECTED_CC}' (${DETECTED_NAME}); pass t4|l4|a100|g4|h100 explicitly" >&2
+      exit 1
+    fi
+  elif [[ "${DRY_RUN}" -eq 1 ]]; then
+    GPU_SLOT="a100"
+    echo "[gpu_bench] dry-run without nvidia-smi: previewing slot 'a100' for 'auto'"
+  else
+    echo "error: nvidia-smi not found; cannot auto-detect GPU slot" >&2
+    exit 1
+  fi
+else
+  GPU_SLOT="${GPU_PARAM}"
+fi
+
+OUT_DIR="${ROOT_DIR}/export/gpu_bench/${GPU_SLOT}/${LABEL}"
+if [[ -n "${ATOME_BIN:-}" ]]; then
+  :
+elif [[ -n "${CARGO_TARGET_DIR:-}" ]]; then
+  ATOME_BIN="${CARGO_TARGET_DIR}/release/atome-sfr-bench"
+else
+  ATOME_BIN="${ATOME_BENCH_DIR}/target/release/atome-sfr-bench"
+fi
+
+echo "[gpu_bench] slot=${GPU_SLOT} detected='${DETECTED_NAME:-none} (${DETECTED_CC:-n/a})' mode=${MODE} label=${LABEL}"
+echo "[gpu_bench] out=${OUT_DIR} ptx=${ATOME_PTX_CACHE_DIR}"
+
+# Every mode builds or tests with cargo. A fresh Colab runtime has no Rust toolchain until the
+# bootstrap has run, which `make cuda-test-gpu` alone does not do: say so instead of failing with
+# "cargo: command not found" deep inside a mode.
+if [[ "${DRY_RUN}" -eq 0 ]] && ! command -v cargo >/dev/null 2>&1; then
+  echo "error: cargo not found (PATH includes ${CACHE_BASE}/bin and ${HOME}/.cargo/bin)." >&2
+  echo "       This runtime has no Rust toolchain yet. Run 'make bootstrap' once per fresh runtime," >&2
+  echo "       or the one-shot runner 'scripts/colab <slot> --precision standard' (bootstrap, build," >&2
+  echo "       GPU tests, oracle, report)." >&2
+  exit 127
+fi
+
+run_cmd mkdir -p "${CARGO_TARGET_DIR}" "${OUT_DIR}" "${ATOME_PTX_CACHE_DIR}"
+
+if [[ "${MODE}" == "tests" ]]; then
+  # The GPU test suite needs neither the CLI binary nor the core map. A skipped GPU test is a
+  # failure here (ATOME_REQUIRE_GPU=1), so a run without a usable device cannot pass silently.
+  TEST_LOG="${OUT_DIR}/gpu_tests.log"
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    printf '[dry-run] (cd %s && ATOME_REQUIRE_GPU=1 cargo test --release --features cuda --locked -- --nocapture --test-threads=1) | tee %s\n' \
+      "${ATOME_CUDA_DIR}" "${TEST_LOG}"
+  else
+    (
+      cd "${ATOME_CUDA_DIR}"
+      ATOME_REQUIRE_GPU=1 cargo test --release --features cuda --locked -- --nocapture --test-threads=1
+    ) 2>&1 | tee "${TEST_LOG}"
+    echo "[gpu_bench] GPU test suite passed:"
+    grep -E '^test result:' "${TEST_LOG}" || true
+  fi
+  echo "[gpu_bench] COMPLETE -> ${OUT_DIR}/"
+  exit 0
+fi
+
+run_cmd make -C "${ATOME_RESULTS_DIR}" release-cuda
+if [[ ! -f "${ATOME_RESULTS_DIR}/superphenix/core_map/superphenix_919.json" ]]; then
+  run_cmd make -C "${ATOME_RESULTS_DIR}" core-map "CLI_FEATURES=--no-default-features --features cuda"
+fi
+
+EFFECTIVE_KERNELS="${KERNELS}"
+EFFECTIVE_ITERS="${ITERS}"
+EFFECTIVE_WARMUP="${WARMUP}"
+if [[ "${MODE}" == "counters" ]]; then
+  if [[ "${EFFECTIVE_KERNELS}" == "all" ]]; then
+    EFFECTIVE_KERNELS="spmv"
+    echo "[gpu_bench] --mode counters narrowed --kernels all -> spmv (pass --kernels <name> to focus another kernel)"
+  fi
+  if [[ ",${EFFECTIVE_KERNELS}," == *",spx33g,"* ]]; then
+    echo "[gpu_bench] warning: --kernels includes spx33g under --mode counters (thousands of launches); capping with --launch-count" >&2
+  fi
+  if [[ -z "${NCU_LAUNCH_COUNT}" ]]; then
+    NCU_LAUNCH_COUNT="20"
+  fi
+  EFFECTIVE_ITERS=1
+  EFFECTIVE_WARMUP=1
+fi
+
+if [[ "${MODE}" == "sanitize" ]]; then
+  # compute-sanitizer slows kernels 10-100x: shrink the default problems (explicit sizes are kept).
+  [[ "${SPX_NZ}" == "40" ]] && SPX_NZ="4"
+  [[ "${TH_NZ}" == "40" ]] && TH_NZ="4"
+  [[ "${CRAM_ZONES}" == "2048" ]] && CRAM_ZONES="64"
+  EFFECTIVE_ITERS=1
+  EFFECTIVE_WARMUP=0
+fi
+
+if [[ -n "${BUNDLE_DIR}" && "${BUNDLE_DIR}" != /* ]]; then
+  BUNDLE_DIR="${PWD}/${BUNDLE_DIR}"
+fi
+CLI_ARGS=(
+  profile-gpu "${OUT_DIR}"
+  --kernels "${EFFECTIVE_KERNELS}"
+  --iters "${EFFECTIVE_ITERS}"
+  --warmup "${EFFECTIVE_WARMUP}"
+  --batch "${BATCH}"
+  --spx-nz "${SPX_NZ}"
+  --th-nz "${TH_NZ}"
+  --cram-zones "${CRAM_ZONES}"
+  --device "${DEVICE}"
+  --ptx-cache "${ATOME_PTX_CACHE_DIR}"
+)
+if [[ -n "${PRECOND}" ]]; then
+  CLI_ARGS+=(--precond "${PRECOND}")
+fi
+if [[ -n "${BUNDLE_DIR}" ]]; then
+  CLI_ARGS+=(--bundle "${BUNDLE_DIR}")
+fi
+if [[ -n "${COMPARE_DIR}" ]]; then
+  CLI_ARGS+=(--compare "${COMPARE_DIR}")
+fi
+
+case "${MODE}" in
+  micro)
+    run_cmd "${ATOME_BIN}" ${CLI_ARGS[@]+"${CLI_ARGS[@]}"}
+    ;;
+  timeline)
+    if [[ "${DRY_RUN}" -eq 0 ]] && ! command -v nsys >/dev/null 2>&1; then
+      echo "error: Nsight Systems 'nsys' not found on PATH" >&2
+      exit 1
+    fi
+    run_cmd nsys profile \
+      --stats=true \
+      --force-overwrite=true \
+      -o "${OUT_DIR}/nsys_timeline" \
+      -- "${ATOME_BIN}" ${CLI_ARGS[@]+"${CLI_ARGS[@]}"}
+    ;;
+  counters)
+    if [[ "${DRY_RUN}" -eq 0 ]] && ! command -v ncu >/dev/null 2>&1; then
+      echo "error: Nsight Compute 'ncu' not found on PATH" >&2
+      exit 1
+    fi
+    NCU_ARGS=(
+      --set full
+      --force-overwrite
+      --launch-skip "${NCU_LAUNCH_SKIP}"
+    )
+    if [[ "${NCU_LAUNCH_COUNT}" -gt 0 ]]; then
+      NCU_ARGS+=(--launch-count "${NCU_LAUNCH_COUNT}")
+    fi
+    run_cmd ncu \
+      "${NCU_ARGS[@]}" \
+      -o "${OUT_DIR}/ncu_counters" \
+      -- "${ATOME_BIN}" ${CLI_ARGS[@]+"${CLI_ARGS[@]}"}
+    ;;
+  sanitize)
+    if [[ "${DRY_RUN}" -eq 0 ]] && ! command -v compute-sanitizer >/dev/null 2>&1; then
+      echo "error: 'compute-sanitizer' (CUDA toolkit) not found on PATH" >&2
+      exit 1
+    fi
+    # Out-of-bounds / misaligned accesses, shared-memory races, illegal barriers, and reads of
+    # uninitialized device memory, over every kernel the micro bench launches (resident CMFD included).
+    for tool in memcheck racecheck synccheck initcheck; do
+      run_cmd compute-sanitizer --tool "${tool}" --error-exitcode 1 \
+        --log-file "${OUT_DIR}/sanitize_${tool}.log" \
+        -- "${ATOME_BIN}" ${CLI_ARGS[@]+"${CLI_ARGS[@]}"}
+      if [[ "${DRY_RUN}" -eq 0 ]]; then
+        echo "[gpu_bench] compute-sanitizer ${tool}: clean (${OUT_DIR}/sanitize_${tool}.log)"
+      fi
+    done
+    ;;
+esac
+
+echo "[gpu_bench] COMPLETE -> ${OUT_DIR}/"

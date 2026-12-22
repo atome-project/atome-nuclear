@@ -1,0 +1,31 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 81 0 81 35 *)
+
+let%span szai = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 82 11 82 18
+let%span szai'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 82 29 82 36
+let%span szai'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 82 4 82 36
+let%span szai'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 75 10 75 60
+let%span szai'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 81 0 81 35
+
+use creusot.int.UInt32
+use creusot.prelude.Any
+use int.Int
+
+constant const_LFP_MIN: UInt32.t = [%#szai'3] (9900000: UInt32.t)
+
+constant const_LFP_MAX: UInt32.t = [%#szai'3] (9909999: UInt32.t)
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let is_lfp_zai [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 81 0 81 35]
+  (zai: UInt32.t) (return (x: bool)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_4 <- UInt32.ge zai ([%#szai] const_LFP_MIN) ] s1
+    | s1 = any [ br0 -> {_4 = false} (! bb2) | br1 -> {_4} (! bb1) ] ]
+  | bb1 = s0 [ s0 = [ &_ret <- UInt32.le zai ([%#szai'0] const_LFP_MAX) ] s1 | s1 = return {_ret} ]
+  | bb2 = s0 [ s0 = [ &_ret <- [%#szai'1] false ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l () | & zai: UInt32.t = zai | & _4: bool = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:is_lfp_zai ensures] [%#szai'2] result
+    = (9900000 <= UInt32.t'int zai /\ UInt32.t'int zai <= 9909999)}
+    (! return {result}) ]

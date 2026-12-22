@@ -1,0 +1,43 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 293 0 293 65 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 287 11 287 34
+let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 288 11 288 57
+let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 289 11 289 48
+let%span snodal'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 290 10 290 76
+let%span snodal'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 291 10 291 54
+let%span snodal'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 292 10 292 54
+
+use real.Real
+use real.FromInt
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant tau : Real.real
+
+constant r : Real.real
+
+constant d_hat : Real.real
+
+function cmfd_d_hat_m_matrix_bound [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 293 0 293 65] (tau: Real.real) (r: Real.real) (d_hat: Real.real) : ()
+
+goal vc_cmfd_d_hat_m_matrix_bound: ([%#snodal] gt_log_Real tau (FromInt.from_int 0))
+  -> ([%#snodal'0] Real.(<) (FromInt.from_int 0) r /\ Real.(<) r (FromInt.from_int 1))
+  -> ([%#snodal'1] Real.(<=) (Real.(*) (Real.(-_) r) tau) d_hat /\ Real.(<=) d_hat (Real.(*) r tau))
+  -> gt_log_Real (Real.(*) (Real.(-) (FromInt.from_int 1) r) tau) (FromInt.from_int 0)
+  && Real.(-) tau (Real.(*) r tau) = Real.(*) (Real.(-) (FromInt.from_int 1) r) tau
+  && ([@stop_split] [@expl:cmfd_d_hat_m_matrix_bound ensures] ([@stop_split] [@expl:cmfd_d_hat_m_matrix_bound ensures #0] [%#snodal'2] gt_log_Real (Real.(+) tau d_hat) (FromInt.from_int 0)
+    /\ gt_log_Real (Real.(-) tau d_hat) (FromInt.from_int 0))
+  /\ ([@stop_split] [@expl:cmfd_d_hat_m_matrix_bound ensures #1] [%#snodal'3] ge_log_Real (Real.(+) tau d_hat) (Real.(*) (Real.(-) (FromInt.from_int 1) r) tau))
+  /\ ([@stop_split] [@expl:cmfd_d_hat_m_matrix_bound ensures #2] [%#snodal'4] ge_log_Real (Real.(-) tau d_hat) (Real.(*) (Real.(-) (FromInt.from_int 1) r) tau)))

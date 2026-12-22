@@ -1,0 +1,66 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 120 0 120 44 *)
+
+let%span szai = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 121 4 121 27
+let%span szai'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 121 4 121 37
+let%span szai'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 121 4 121 56
+let%span szai'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 121 41 121 56
+let%span szai'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 118 10 118 89
+let%span szai'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 102 10 107 1
+let%span szai'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 75 10 75 60
+let%span szai'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 37 16 37 80
+let%span szai'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 31 16 31 49
+let%span soption = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/std/option.rs" 40 18 40 43
+
+use creusot.int.UInt32
+use int.ComputerDivision
+use creusot.prelude.Any
+use int.Int
+
+type tup3_u32_u32_u32 = { f0: UInt32.t; f1: UInt32.t; f2: UInt32.t }
+
+type t_Option_tup3_u32_u32_u32 = None | Some tup3_u32_u32_u32
+
+predicate valid_physical_zai [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 36 0 36 43] (zai: UInt32.t) =
+  [%#szai'6] UInt32.t'int zai <= 118 * 10000 + 300 * 10 + 9
+  /\ ComputerDivision.div (ComputerDivision.mod (UInt32.t'int zai) 10000) 10 <= 300
+
+predicate valid_nuclide_triple [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 30 0 30 59] (z: UInt32.t) (a: UInt32.t) (m: UInt32.t) =
+  [%#szai'7] UInt32.t'int z <= 118 /\ UInt32.t'int a <= 300 /\ UInt32.t'int m <= 9
+
+let zai_decode_checked (zai: UInt32.t) (return (x: t_Option_tup3_u32_u32_u32)) = any
+  [ return (result: t_Option_tup3_u32_u32_u32) ->
+  {[@stop_split] [@expl:zai_decode_checked ensures] [%#szai'4] match result with
+      | Some {f0 = z; f1 = a; f2 = m} -> valid_physical_zai zai
+      /\ valid_nuclide_triple z a m /\ UInt32.t'int z * 10000 + UInt32.t'int a * 10 + UInt32.t'int m = UInt32.t'int zai
+      | None -> not valid_physical_zai zai
+      end}
+    (! return {result}) ]
+
+let is_some_tup3_u32_u32_u32 (self_: t_Option_tup3_u32_u32_u32) (return (x: bool)) = any
+  [ return (result: bool) -> {[@stop_split] [@expl:is_some ensures] [%#soption] result = (self_ <> None)}
+    (! return {result}) ]
+
+let is_lfp_zai (zai: UInt32.t) (return (x: bool)) = any
+  [ return (result: bool) -> {[@stop_split] [@expl:is_lfp_zai ensures] [%#szai'5] result
+    = (9900000 <= UInt32.t'int zai /\ UInt32.t'int zai <= 9909999)}
+    (! return {result}) ]
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let is_valid_bundle_zai [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 120 0 120 44]
+  (zai: UInt32.t) (return (x: bool)) = (! bb0
+  [ bb0 = s0
+    [ s0 = zai_decode_checked [%#szai] {zai} (fun (_x: t_Option_tup3_u32_u32_u32) -> [ &_6 <- _x ] s1)
+    | s1 = is_some_tup3_u32_u32_u32 [%#szai'0] {_6} (fun (_x: bool) -> [ &_4 <- _x ] s2)
+    | s2 = any [ br0 -> {_4 = false} (! bb4) | br1 -> {_4} (! bb3) ] ]
+  | bb3 = s0 [ s0 = [ &_ret <- [%#szai'1] true ] s1 | s1 = return {_ret} ]
+  | bb4 = s0 [ s0 = is_lfp_zai [%#szai'2] {zai} (fun (_x: bool) -> [ &_ret <- _x ] s1) | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l ()
+  | & zai: UInt32.t = zai
+  | & _4: bool = Any.any_l ()
+  | & _6: t_Option_tup3_u32_u32_u32 = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:is_valid_bundle_zai ensures] [%#szai'3] result
+    = (valid_physical_zai zai \/ 9900000 <= UInt32.t'int zai /\ UInt32.t'int zai <= 9909999)}
+    (! return {result}) ]

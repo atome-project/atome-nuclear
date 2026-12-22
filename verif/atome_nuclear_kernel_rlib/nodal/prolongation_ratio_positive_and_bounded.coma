@@ -1,0 +1,281 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 357 0 362 1 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 348 11 348 66
+let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 349 11 349 64
+let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 351 4 351 32
+
+use real.Real
+use real.FromInt
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant omega : Real.real
+
+constant r_min : Real.real
+
+constant r : Real.real
+
+constant r_max : Real.real
+
+function prolongation_ratio_positive_and_bounded [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 357 0 362 1] (omega: Real.real) (r_min: Real.real) (r: Real.real) (r_max: Real.real) : ()
+
+goal vc_prolongation_ratio_positive_and_bounded: ([%#snodal] Real.(<) (FromInt.from_int 0) omega
+    /\ Real.(<=) omega (FromInt.from_int 1))
+  -> ([%#snodal'0] Real.(<) (FromInt.from_int 0) r_min /\ Real.(<=) r_min r /\ Real.(<=) r r_max)
+  -> (let one = FromInt.from_int 1 in if Real.(<=) one r_min then
+    let lo = one in if ge_log_Real one r_max then
+      let hi = one in let ratio = Real.(+) one (Real.(*) omega (Real.(-) r one)) in gt_log_Real lo (FromInt.from_int 0)
+      && Real.(-) ratio lo = Real.(+) (Real.(*) (Real.(-) one omega) (Real.(-) one lo)) (Real.(*) omega (Real.(-) r lo))
+      && Real.(-) hi ratio = Real.(+) (Real.(*) (Real.(-) one omega) (Real.(-) hi one)) (Real.(*) omega (Real.(-) hi r))
+      && ge_log_Real (Real.(-) one omega) (FromInt.from_int 0)
+      && (if ge_log_Real (Real.(-) one lo) (FromInt.from_int 0) then
+        ge_log_Real (Real.(-) r lo) (FromInt.from_int 0)
+        && (if ge_log_Real (Real.(-) hi one) (FromInt.from_int 0) then
+          ge_log_Real (Real.(-) hi r) (FromInt.from_int 0)
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        else
+          false
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        )
+      else
+        false
+        && (if ge_log_Real (Real.(-) hi one) (FromInt.from_int 0) then
+          ge_log_Real (Real.(-) hi r) (FromInt.from_int 0)
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        else
+          false
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        )
+      )
+    else
+      let hi = r_max in let ratio = Real.(+) one (Real.(*) omega (Real.(-) r one)) in gt_log_Real lo (FromInt.from_int 0)
+      && Real.(-) ratio lo = Real.(+) (Real.(*) (Real.(-) one omega) (Real.(-) one lo)) (Real.(*) omega (Real.(-) r lo))
+      && Real.(-) hi ratio = Real.(+) (Real.(*) (Real.(-) one omega) (Real.(-) hi one)) (Real.(*) omega (Real.(-) hi r))
+      && ge_log_Real (Real.(-) one omega) (FromInt.from_int 0)
+      && (if ge_log_Real (Real.(-) one lo) (FromInt.from_int 0) then
+        ge_log_Real (Real.(-) r lo) (FromInt.from_int 0)
+        && (if ge_log_Real (Real.(-) hi one) (FromInt.from_int 0) then
+          ge_log_Real (Real.(-) hi r) (FromInt.from_int 0)
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        else
+          false
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        )
+      else
+        false
+        && (if ge_log_Real (Real.(-) hi one) (FromInt.from_int 0) then
+          ge_log_Real (Real.(-) hi r) (FromInt.from_int 0)
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        else
+          false
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        )
+      )
+  
+  else
+    let lo = r_min in if ge_log_Real one r_max then
+      let hi = one in let ratio = Real.(+) one (Real.(*) omega (Real.(-) r one)) in gt_log_Real lo (FromInt.from_int 0)
+      && Real.(-) ratio lo = Real.(+) (Real.(*) (Real.(-) one omega) (Real.(-) one lo)) (Real.(*) omega (Real.(-) r lo))
+      && Real.(-) hi ratio = Real.(+) (Real.(*) (Real.(-) one omega) (Real.(-) hi one)) (Real.(*) omega (Real.(-) hi r))
+      && ge_log_Real (Real.(-) one omega) (FromInt.from_int 0)
+      && (if ge_log_Real (Real.(-) one lo) (FromInt.from_int 0) then
+        ge_log_Real (Real.(-) r lo) (FromInt.from_int 0)
+        && (if ge_log_Real (Real.(-) hi one) (FromInt.from_int 0) then
+          ge_log_Real (Real.(-) hi r) (FromInt.from_int 0)
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        else
+          false
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        )
+      else
+        false
+        && (if ge_log_Real (Real.(-) hi one) (FromInt.from_int 0) then
+          ge_log_Real (Real.(-) hi r) (FromInt.from_int 0)
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        else
+          false
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        )
+      )
+    else
+      let hi = r_max in let ratio = Real.(+) one (Real.(*) omega (Real.(-) r one)) in gt_log_Real lo (FromInt.from_int 0)
+      && Real.(-) ratio lo = Real.(+) (Real.(*) (Real.(-) one omega) (Real.(-) one lo)) (Real.(*) omega (Real.(-) r lo))
+      && Real.(-) hi ratio = Real.(+) (Real.(*) (Real.(-) one omega) (Real.(-) hi one)) (Real.(*) omega (Real.(-) hi r))
+      && ge_log_Real (Real.(-) one omega) (FromInt.from_int 0)
+      && (if ge_log_Real (Real.(-) one lo) (FromInt.from_int 0) then
+        ge_log_Real (Real.(-) r lo) (FromInt.from_int 0)
+        && (if ge_log_Real (Real.(-) hi one) (FromInt.from_int 0) then
+          ge_log_Real (Real.(-) hi r) (FromInt.from_int 0)
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        else
+          false
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        )
+      else
+        false
+        && (if ge_log_Real (Real.(-) hi one) (FromInt.from_int 0) then
+          ge_log_Real (Real.(-) hi r) (FromInt.from_int 0)
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        else
+          false
+          && ([@stop_split] [@expl:prolongation_ratio_positive_and_bounded ensures] [%#snodal'1] let one'0 = FromInt.from_int 1 in let lo'0 = if Real.(<=) one'0 r_min then
+            one'0
+          else
+            r_min
+           in let hi'0 = if ge_log_Real one'0 r_max then
+            one'0
+          else
+            r_max
+           in let ratio'0 = Real.(+) one'0 (Real.(*) omega (Real.(-) r one'0)) in gt_log_Real ratio'0 (FromInt.from_int 0)
+          /\ Real.(<=) lo'0 ratio'0 /\ Real.(<=) ratio'0 hi'0)
+        )
+      )
+  
+  )

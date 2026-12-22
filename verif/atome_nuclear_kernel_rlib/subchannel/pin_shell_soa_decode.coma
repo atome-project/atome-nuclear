@@ -1,0 +1,95 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 173 0 178 33 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span ssubchannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 179 16 179 29
+let%span ssubchannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 180 14 180 27
+let%span ssubchannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 181 13 181 26
+let%span ssubchannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 182 13 182 26
+let%span ssubchannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 183 14 183 24
+let%span ssubchannel'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 184 13 184 23
+let%span ssubchannel'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 169 11 169 53
+let%span ssubchannel'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 170 10 170 76
+let%span ssubchannel'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 171 10 171 98
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+type tup4_usize_usize_usize_usize = { f0: UInt64.t; f1: UInt64.t; f2: UInt64.t; f3: UInt64.t }
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let pin_shell_soa_decode [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 173 0 178 33]
+  (idx: UInt64.t) (n_pin: UInt64.t) (n_axial: UInt64.t) (n_shell: UInt64.t) (return (x: tup4_usize_usize_usize_usize)) =
+{[@stop_split] [@expl:pin_shell_soa_decode requires] [%#ssubchannel'5] gt_log_Int (UInt64.t'int n_pin) 0
+  /\ gt_log_Int (UInt64.t'int n_axial) 0 /\ gt_log_Int (UInt64.t'int n_shell) 0}
+  (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_20 <- n_shell ] s1
+    | s1 = [ &_21 <- _20 = ([%#ssubchannel] (0: UInt64.t)) ] s2
+    | s2 = {[@expl:remainder by zero] [%#ssubchannel] not _21} s3
+    | s3 = UInt64.rem [%#ssubchannel] {idx} {_20} (fun (_x: UInt64.t) -> [ &shell <- _x ] s4)
+    | s4 = [ &_24 <- n_shell ] s5
+    | s5 = [ &_25 <- _24 = ([%#ssubchannel'0] (0: UInt64.t)) ] s6
+    | s6 = {[@expl:division by zero] [%#ssubchannel'0] not _25} s7
+    | s7 = UInt64.div [%#ssubchannel'0] {idx} {_24} (fun (_x: UInt64.t) -> [ &spa <- _x ] s8)
+    | s8 = [ &_28 <- n_axial ] s9
+    | s9 = [ &_29 <- _28 = ([%#ssubchannel'1] (0: UInt64.t)) ] s10
+    | s10 = {[@expl:remainder by zero] [%#ssubchannel'1] not _29} s11
+    | s11 = UInt64.rem [%#ssubchannel'1] {spa} {_28} (fun (_x: UInt64.t) -> [ &iz <- _x ] s12)
+    | s12 = [ &_32 <- n_axial ] s13
+    | s13 = [ &_33 <- _32 = ([%#ssubchannel'2] (0: UInt64.t)) ] s14
+    | s14 = {[@expl:division by zero] [%#ssubchannel'2] not _33} s15
+    | s15 = UInt64.div [%#ssubchannel'2] {spa} {_32} (fun (_x: UInt64.t) -> [ &sp <- _x ] s16)
+    | s16 = [ &_36 <- n_pin ] s17
+    | s17 = [ &_37 <- _36 = ([%#ssubchannel'3] (0: UInt64.t)) ] s18
+    | s18 = {[@expl:remainder by zero] [%#ssubchannel'3] not _37} s19
+    | s19 = UInt64.rem [%#ssubchannel'3] {sp} {_36} (fun (_x: UInt64.t) -> [ &pin <- _x ] s20)
+    | s20 = [ &_40 <- n_pin ] s21
+    | s21 = [ &_41 <- _40 = ([%#ssubchannel'4] (0: UInt64.t)) ] s22
+    | s22 = {[@expl:division by zero] [%#ssubchannel'4] not _41} s23
+    | s23 = UInt64.div [%#ssubchannel'4] {sp} {_40} (fun (_x: UInt64.t) -> [ &sa <- _x ] s24)
+    | s24 = [ &_ret <- { f0 = sa; f1 = pin; f2 = iz; f3 = shell } ] s25
+    | s25 = return {_ret} ] ]
+  [ & _ret: tup4_usize_usize_usize_usize = Any.any_l ()
+  | & idx: UInt64.t = idx
+  | & n_pin: UInt64.t = n_pin
+  | & n_axial: UInt64.t = n_axial
+  | & n_shell: UInt64.t = n_shell
+  | & shell: UInt64.t = Any.any_l ()
+  | & _20: UInt64.t = Any.any_l ()
+  | & _21: bool = Any.any_l ()
+  | & spa: UInt64.t = Any.any_l ()
+  | & _24: UInt64.t = Any.any_l ()
+  | & _25: bool = Any.any_l ()
+  | & iz: UInt64.t = Any.any_l ()
+  | & _28: UInt64.t = Any.any_l ()
+  | & _29: bool = Any.any_l ()
+  | & sp: UInt64.t = Any.any_l ()
+  | & _32: UInt64.t = Any.any_l ()
+  | & _33: bool = Any.any_l ()
+  | & pin: UInt64.t = Any.any_l ()
+  | & _36: UInt64.t = Any.any_l ()
+  | & _37: bool = Any.any_l ()
+  | & sa: UInt64.t = Any.any_l ()
+  | & _40: UInt64.t = Any.any_l ()
+  | & _41: bool = Any.any_l () ])
+  [ return (result: tup4_usize_usize_usize_usize) ->
+  {[@stop_split] [@expl:pin_shell_soa_decode ensures] ([@stop_split] [@expl:pin_shell_soa_decode ensures #0] [%#ssubchannel'6] UInt64.t'int result.f1
+        < UInt64.t'int n_pin
+      /\ UInt64.t'int result.f2 < UInt64.t'int n_axial /\ UInt64.t'int result.f3 < UInt64.t'int n_shell)
+    /\ ([@stop_split] [@expl:pin_shell_soa_decode ensures #1] [%#ssubchannel'7] ((UInt64.t'int result.f0
+                * UInt64.t'int n_pin
+              + UInt64.t'int result.f1)
+            * UInt64.t'int n_axial
+          + UInt64.t'int result.f2)
+        * UInt64.t'int n_shell
+      + UInt64.t'int result.f3
+    = UInt64.t'int idx)}
+    (! return {result}) ]

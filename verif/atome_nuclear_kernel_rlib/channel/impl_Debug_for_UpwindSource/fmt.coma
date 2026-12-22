@@ -1,0 +1,114 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 30 34 30 39 *)
+
+(* <channel::UpwindSource as std::fmt::Debug> *)
+
+let%span schannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 30 34 30 39
+let%span sfmt = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/std/fmt.rs" 72 20 72 24
+let%span sfmt'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/std/fmt.rs" 7 26 7 30
+let%span sinvariant = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/invariant.rs" 93 20 93 44
+
+use creusot.int.UInt64
+use creusot.prelude.MutBorrow
+use creusot.prelude.Any
+
+type t_UpwindSource = Inlet | Outlet | Cell UInt64.t
+
+let elim_Cell (_x: t_UpwindSource) (return (f0: UInt64.t)) = any
+  [ _k (f0: UInt64.t) -> {Cell f0 = _x} (! return {f0})
+  | _chk -> (! {[@expl:elim Cell] match _x with
+      | Cell _ -> true
+      | _ -> false
+      end}
+    any) ]
+
+type dyn_Debug
+
+function dyn_Debug_of_ref_usize (x: UInt64.t) : dyn_Debug
+
+type t_Formatter
+
+predicate inv_Formatter (_1: t_Formatter)
+
+type t_Result_unit_Error = Ok () | Err ()
+
+predicate invariant_refmut_Formatter [@inline:trivial] (self: MutBorrow.t t_Formatter) =
+  [%#sinvariant] inv_Formatter self.current /\ inv_Formatter self.final
+
+meta "rewrite_def" predicate invariant_refmut_Formatter
+
+predicate inv_refmut_Formatter [@inline:trivial] (_1: MutBorrow.t t_Formatter) = invariant_refmut_Formatter _1
+
+meta "rewrite_def" predicate inv_refmut_Formatter
+
+let debug_tuple_field1_finish (self_: MutBorrow.t t_Formatter) (name: string) (value1: dyn_Debug)
+  (return (x: t_Result_unit_Error)) =
+{[@stop_split] [@expl:debug_tuple_field1_finish 'self_' type invariant] [%#sfmt] inv_refmut_Formatter self_}
+  any [ return (result: t_Result_unit_Error) -> (! return {result}) ]
+
+predicate resolve_refmut_Formatter [@inline:trivial] (_1: MutBorrow.t t_Formatter) = _1.final = _1.current
+
+meta "rewrite_def" predicate resolve_refmut_Formatter
+
+let write_str (self_: MutBorrow.t t_Formatter) (data: string) (return (x: t_Result_unit_Error)) =
+{[@stop_split] [@expl:write_str 'self_' type invariant] [%#sfmt'0] inv_refmut_Formatter self_}
+  any [ return (result: t_Result_unit_Error) -> (! return {result}) ]
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let fmt_UpwindSource [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 30 34 30 39]
+  (self: t_UpwindSource) (f: MutBorrow.t t_Formatter) (return (x: t_Result_unit_Error)) =
+{[@stop_split] [@expl:fmt 'f' type invariant] [%#schannel] inv_refmut_Formatter f}
+  (! bb0
+  [ bb0 = any
+    [ br0 -> {self = Inlet} (! bb6) | br1 -> {self = Outlet} (! bb5) | br2 (x0: UInt64.t) -> {self = Cell x0} (! bb4) ]
+  | bb4 = s0
+    [ s0 = elim_Cell {self} (fun (r0: UInt64.t) -> [ &__self_0 <- r0 ] s1)
+    | s1 = [ &_13 <- [%#schannel] "Cell" ] s2
+    | s2 = [ &_16 <- __self_0 ] s3
+    | s3 = [ &_14 <- dyn_Debug_of_ref_usize _16 ] s4
+    | s4 = MutBorrow.borrow_final <t_Formatter> {f.current} {MutBorrow.get_id f}
+        (fun (_bor: MutBorrow.t t_Formatter) ->
+          [ &_11 <- _bor ] -{inv_Formatter _bor.final}-
+          [ &f <- { f with current = _bor.final } ] s5)
+      [ _ck -> (! {[@expl:type invariant] inv_Formatter f.current} any) ]
+    | s5 = debug_tuple_field1_finish [%#schannel] {_11} {_13} {_14}
+        (fun (_x: t_Result_unit_Error) -> [ &_ret <- _x ] s6)
+    | s6 = s7 [ _ck -> (! {[@expl:type invariant] inv_refmut_Formatter f} any) ]
+    | s7 = -{resolve_refmut_Formatter f}- s8
+    | s8 = return {_ret} ]
+  | bb5 = s0
+    [ s0 = [ &_9 <- [%#schannel] "Outlet" ] s1
+    | s1 = MutBorrow.borrow_final <t_Formatter> {f.current} {MutBorrow.get_id f}
+        (fun (_bor: MutBorrow.t t_Formatter) ->
+          [ &_7 <- _bor ] -{inv_Formatter _bor.final}-
+          [ &f <- { f with current = _bor.final } ] s2)
+      [ _ck -> (! {[@expl:type invariant] inv_Formatter f.current} any) ]
+    | s2 = write_str [%#schannel] {_7} {_9} (fun (_x: t_Result_unit_Error) -> [ &_ret <- _x ] s3)
+    | s3 = s4 [ _ck -> (! {[@expl:type invariant] inv_refmut_Formatter f} any) ]
+    | s4 = -{resolve_refmut_Formatter f}- s5
+    | s5 = return {_ret} ]
+  | bb6 = s0
+    [ s0 = [ &_6 <- [%#schannel] "Inlet" ] s1
+    | s1 = MutBorrow.borrow_final <t_Formatter> {f.current} {MutBorrow.get_id f}
+        (fun (_bor: MutBorrow.t t_Formatter) ->
+          [ &_4 <- _bor ] -{inv_Formatter _bor.final}-
+          [ &f <- { f with current = _bor.final } ] s2)
+      [ _ck -> (! {[@expl:type invariant] inv_Formatter f.current} any) ]
+    | s2 = write_str [%#schannel] {_4} {_6} (fun (_x: t_Result_unit_Error) -> [ &_ret <- _x ] s3)
+    | s3 = s4 [ _ck -> (! {[@expl:type invariant] inv_refmut_Formatter f} any) ]
+    | s4 = -{resolve_refmut_Formatter f}- s5
+    | s5 = return {_ret} ] ]
+  [ & _ret: t_Result_unit_Error = Any.any_l ()
+  | & self: t_UpwindSource = self
+  | & f: MutBorrow.t t_Formatter = f
+  | & _4: MutBorrow.t t_Formatter = Any.any_l ()
+  | & _6: string = Any.any_l ()
+  | & _7: MutBorrow.t t_Formatter = Any.any_l ()
+  | & _9: string = Any.any_l ()
+  | & __self_0: UInt64.t = Any.any_l ()
+  | & _11: MutBorrow.t t_Formatter = Any.any_l ()
+  | & _13: string = Any.any_l ()
+  | & _14: dyn_Debug = Any.any_l ()
+  | & _16: UInt64.t = Any.any_l () ]) [ return (result: t_Result_unit_Error) -> (! return {result}) ]

@@ -1,0 +1,35 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 41 0 41 74 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sstall = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 42 4 42 22
+let%span sstall'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 38 11 38 32
+let%span sstall'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 39 10 39 53
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let no_progress [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 41 0 41 74]
+  (cycle: UInt64.t) (best_cycle: UInt64.t) (window: UInt64.t) (return (x: bool)) =
+{[@stop_split] [@expl:no_progress requires] [%#sstall'0] UInt64.t'int best_cycle <= UInt64.t'int cycle}
+  (! bb0
+  [ bb0 = s0
+    [ s0 = UInt64.sub [%#sstall] {cycle} {best_cycle} (fun (_x: UInt64.t) -> [ &_11 <- _x ] s1)
+    | s1 = [ &_ret <- UInt64.ge _11 window ] s2
+    | s2 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l ()
+  | & cycle: UInt64.t = cycle
+  | & best_cycle: UInt64.t = best_cycle
+  | & window: UInt64.t = window
+  | & _11: UInt64.t = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:no_progress ensures] [%#sstall'1] result
+    = ge_log_Int (UInt64.t'int cycle) (UInt64.t'int best_cycle + UInt64.t'int window)}
+    (! return {result}) ]

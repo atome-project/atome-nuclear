@@ -1,0 +1,59 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 137 0 137 59 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span skinetics = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 133 11 133 77
+let%span skinetics'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 134 11 134 77
+let%span skinetics'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 135 10 135 81
+let%span skinetics'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 136 10 136 81
+let%span skinetics'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 86 8 91 60
+let%span skinetics'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 99 8 104 59
+
+use real.Real
+use real.FromInt
+use creusot.int.Int64
+
+constant const_EXP_DIFF_Q1_CUTOFF_NUM: Int64.t = [%#srat'1] (1: Int64.t)
+
+constant const_EXP_DIFF_Q1_CUTOFF_DEN: Int64.t = [%#srat'2] (20: Int64.t)
+
+constant exp_diff_q1_cutoff_real: Real.real = [%#srat] Real.(/) (FromInt.from_int (Int64.to_int const_EXP_DIFF_Q1_CUTOFF_NUM)) (FromInt.from_int (Int64.to_int const_EXP_DIFF_Q1_CUTOFF_DEN))
+
+constant const_EXP_DIFF_Q0_CUTOFF_NUM: Int64.t = [%#srat'3] (1: Int64.t)
+
+constant const_EXP_DIFF_Q0_CUTOFF_DEN: Int64.t = [%#srat'4] (100: Int64.t)
+
+constant exp_diff_q0_cutoff_real: Real.real = [%#srat'0] Real.(/) (FromInt.from_int (Int64.to_int const_EXP_DIFF_Q0_CUTOFF_NUM)) (FromInt.from_int (Int64.to_int const_EXP_DIFF_Q0_CUTOFF_DEN))
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+function exp_diff_q1_taylor_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 84 0 84 49] (tau: Real.real) : Real.real
+ =
+  [%#skinetics'3] Real.(-) (Real.(/) (FromInt.from_int 1) (FromInt.from_int 2)) (Real.(*) tau (Real.(-) (Real.(/) (FromInt.from_int 1) (FromInt.from_int 6)) (Real.(*) tau (Real.(-) (Real.(/) (FromInt.from_int 1) (FromInt.from_int 24)) (Real.(*) tau (Real.(-) (Real.(/) (FromInt.from_int 1) (FromInt.from_int 120)) (Real.(*) tau (Real.(-) (Real.(/) (FromInt.from_int 1) (FromInt.from_int 720)) (Real.(/) tau (FromInt.from_int 5040))))))))))
+
+function exp_diff_q0_taylor_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 97 0 97 49] (tau: Real.real) : Real.real
+ =
+  [%#skinetics'4] Real.(-) (Real.(/) (FromInt.from_int 1) (FromInt.from_int 2)) (Real.(*) tau (Real.(-) (Real.(/) (FromInt.from_int 1) (FromInt.from_int 3)) (Real.(*) tau (Real.(-) (Real.(/) (FromInt.from_int 1) (FromInt.from_int 8)) (Real.(*) tau (Real.(-) (Real.(/) (FromInt.from_int 1) (FromInt.from_int 30)) (Real.(*) tau (Real.(-) (Real.(/) (FromInt.from_int 1) (FromInt.from_int 144)) (Real.(/) tau (FromInt.from_int 840))))))))))
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant tau_q1 : Real.real
+
+constant tau_q0 : Real.real
+
+function exp_diff_taylor_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 137 0 137 59] (tau_q1: Real.real) (tau_q0: Real.real) : ()
+
+goal vc_exp_diff_taylor_positive: ([%#skinetics] Real.(<=) (FromInt.from_int 0) tau_q1
+    /\ Real.(<=) tau_q1 exp_diff_q1_cutoff_real)
+  -> ([%#skinetics'0] Real.(<=) (FromInt.from_int 0) tau_q0 /\ Real.(<=) tau_q0 exp_diff_q0_cutoff_real)
+  -> ([@stop_split] [@expl:exp_diff_taylor_positive ensures] ([@stop_split] [@expl:exp_diff_taylor_positive ensures #0] [%#skinetics'1] gt_log_Real (exp_diff_q1_taylor_real tau_q1) (Real.(/) (FromInt.from_int 2) (FromInt.from_int 5)))
+  /\ ([@stop_split] [@expl:exp_diff_taylor_positive ensures #1] [%#skinetics'2] gt_log_Real (exp_diff_q0_taylor_real tau_q0) (Real.(/) (FromInt.from_int 2) (FromInt.from_int 5))))

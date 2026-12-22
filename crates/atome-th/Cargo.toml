@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+
+
+# - package section                                                                    - #
+
+[package]
+name = "atome-th"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Radial MOX pin TDMA, liquid-sodium channel TH, and Picard AA coupling for Atome"
+
+
+# - dependencies section                                                               - #
+
+# runtime
+[dependencies]
+atome-kernel = { path = "../../../atome-core/crates/atome-kernel" }
+atome-nuclear-kernel = { path = "../atome-nuclear-kernel" }
+atome-data = { path = "../atome-data" }
+atome-mesh = { path = "../../../atome-core/crates/atome-mesh" }
+rayon = "1.12"
+thiserror.workspace = true
+tracing.workspace = true
+
+# dev
+[dev-dependencies]
+atome-neutronics = { path = "../atome-neutronics" }
+
+
+# - lints section                                                                      - #
+
+[lints]
+workspace = true

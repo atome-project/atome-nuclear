@@ -1,0 +1,114 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 43 0 43 81 *)
+
+let%span saxial = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 44 11 44 12
+let%span saxial'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 44 20 44 36
+let%span saxial'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 47 19 47 20
+let%span saxial'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 47 15 47 20
+let%span saxial'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 48 28 48 30
+let%span saxial'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 48 21 48 30
+let%span saxial'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 48 17 48 18
+let%span saxial'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 48 17 48 30
+let%span saxial'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 49 29 49 30
+let%span saxial'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 49 22 49 30
+let%span saxial'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 49 33 49 35
+let%span saxial'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 49 22 49 35
+let%span saxial'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 49 18 49 19
+let%span saxial'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 49 18 49 35
+let%span saxial'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 50 21 50 22
+let%span saxial'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 50 21 50 31
+let%span saxial'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 50 17 50 31
+let%span saxial'16 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 50 34 50 35
+let%span saxial'17 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 50 34 50 45
+let%span saxial'18 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 50 17 50 45
+let%span saxial'19 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 28 10 37 1
+let%span saxial'20 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 43 0 43 81
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+constant const_AXIAL_MAX_LAYERS: UInt64.t = [%#saxial'20] (1000000: UInt64.t)
+
+type tup5_usize_usize_usize_usize_usize = { f0: UInt64.t; f1: UInt64.t; f2: UInt64.t; f3: UInt64.t; f4: UInt64.t }
+
+type t_Option_tup5_usize_usize_usize_usize_usize = None | Some tup5_usize_usize_usize_usize_usize
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let axial_zone_layers [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/axial.rs" 43 0 43 81]
+  (n: UInt64.t) (return (x: t_Option_tup5_usize_usize_usize_usize_usize)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_5 <- UInt64.lt n ([%#saxial] (5: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_5 = false} (! bb2) | br1 -> {_5} (! bb4) ] ]
+  | bb2 = s0
+    [ s0 = [ &_7 <- UInt64.gt n ([%#saxial'0] const_AXIAL_MAX_LAYERS) ] s1
+    | s1 = any [ br0 -> {_7 = false} (! bb5) | br1 -> {_7} (! bb4) ] ]
+  | bb4 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ]
+  | bb5 = s0
+    [ s0 = UInt64.sub [%#saxial'2] {n} {[%#saxial'1] (5: UInt64.t)} (fun (_x: UInt64.t) -> [ &rest <- _x ] s1)
+    | s1 = [ &_15 <- ([%#saxial'3] (10: UInt64.t)) = ([%#saxial'4] (0: UInt64.t)) ] s2
+    | s2 = {[@expl:division by zero] [%#saxial'4] not _15} s3
+    | s3 = UInt64.div [%#saxial'4] {rest} {[%#saxial'3] (10: UInt64.t)} (fun (_x: UInt64.t) -> [ &_13 <- _x ] s4)
+    | s4 = UInt64.add [%#saxial'6] {[%#saxial'5] (1: UInt64.t)} {_13} (fun (_x: UInt64.t) -> [ &plenum <- _x ] s5)
+    | s5 = UInt64.mul [%#saxial'8] {rest} {[%#saxial'7] (3: UInt64.t)} (fun (_x: UInt64.t) -> [ &_18 <- _x ] s6)
+    | s6 = [ &_20 <- ([%#saxial'9] (20: UInt64.t)) = ([%#saxial'10] (0: UInt64.t)) ] s7
+    | s7 = {[@expl:division by zero] [%#saxial'10] not _20} s8
+    | s8 = UInt64.div [%#saxial'10] {_18} {[%#saxial'9] (20: UInt64.t)} (fun (_x: UInt64.t) -> [ &_17 <- _x ] s9)
+    | s9 = UInt64.add [%#saxial'12] {[%#saxial'11] (1: UInt64.t)} {_17} (fun (_x: UInt64.t) -> [ &blanket <- _x ] s10)
+    | s10 = UInt64.mul [%#saxial'14] {[%#saxial'13] (2: UInt64.t)} {plenum} (fun (_x: UInt64.t) -> [ &_24 <- _x ] s11)
+    | s11 = UInt64.sub [%#saxial'15] {n} {_24} (fun (_x: UInt64.t) -> [ &_22 <- _x ] s12)
+    | s12 = UInt64.mul [%#saxial'17] {[%#saxial'16] (2: UInt64.t)} {blanket} (fun (_x: UInt64.t) -> [ &_26 <- _x ] s13)
+    | s13 = UInt64.sub [%#saxial'18] {_22} {_26} (fun (_x: UInt64.t) -> [ &active <- _x ] s14)
+    | s14 = [ &_28 <- { f0 = plenum; f1 = blanket; f2 = active; f3 = blanket; f4 = plenum } ] s15
+    | s15 = [ &_ret <- Some _28 ] s16
+    | s16 = return {_ret} ] ]
+  [ & _ret: t_Option_tup5_usize_usize_usize_usize_usize = Any.any_l ()
+  | & n: UInt64.t = n
+  | & _5: bool = Any.any_l ()
+  | & _7: bool = Any.any_l ()
+  | & rest: UInt64.t = Any.any_l ()
+  | & plenum: UInt64.t = Any.any_l ()
+  | & _13: UInt64.t = Any.any_l ()
+  | & _15: bool = Any.any_l ()
+  | & blanket: UInt64.t = Any.any_l ()
+  | & _17: UInt64.t = Any.any_l ()
+  | & _18: UInt64.t = Any.any_l ()
+  | & _20: bool = Any.any_l ()
+  | & active: UInt64.t = Any.any_l ()
+  | & _22: UInt64.t = Any.any_l ()
+  | & _24: UInt64.t = Any.any_l ()
+  | & _26: UInt64.t = Any.any_l ()
+  | & _28: tup5_usize_usize_usize_usize_usize = Any.any_l () ])
+  [ return (result: t_Option_tup5_usize_usize_usize_usize_usize) ->
+  {[@stop_split] [@expl:axial_zone_layers ensures] [%#saxial'19] match result with
+      | Some z -> 5 <= UInt64.t'int n
+      /\ UInt64.t'int n <= UInt64.t'int const_AXIAL_MAX_LAYERS
+      /\ UInt64.t'int z.f0 + UInt64.t'int z.f1 + UInt64.t'int z.f2 + UInt64.t'int z.f3 + UInt64.t'int z.f4
+        = UInt64.t'int n
+      /\ ge_log_Int (UInt64.t'int z.f0) 1
+      /\ ge_log_Int (UInt64.t'int z.f1) 1
+      /\ ge_log_Int (UInt64.t'int z.f2) 1
+      /\ ge_log_Int (UInt64.t'int z.f3) 1
+      /\ ge_log_Int (UInt64.t'int z.f4) 1
+      /\ UInt64.t'int z.f0 = UInt64.t'int z.f4
+      /\ UInt64.t'int z.f1 = UInt64.t'int z.f3
+      /\ UInt64.t'int n - 5 <= 10 * UInt64.t'int z.f0
+      /\ 10 * UInt64.t'int z.f0 <= UInt64.t'int n + 5
+      /\ 3 * UInt64.t'int n - 15 <= 20 * UInt64.t'int z.f1
+      /\ 20 * UInt64.t'int z.f1 <= 3 * UInt64.t'int n + 5
+      /\ UInt64.t'int n - 15 <= 2 * UInt64.t'int z.f2 /\ 2 * UInt64.t'int z.f2 <= UInt64.t'int n + 15
+      | None -> UInt64.t'int n < 5 \/ gt_log_Int (UInt64.t'int n) (UInt64.t'int const_AXIAL_MAX_LAYERS)
+      end}
+    (! return {result}) ]

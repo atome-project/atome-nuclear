@@ -1,0 +1,92 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 91 0 91 82 *)
+
+let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 92 8 92 52
+let%span sbateman'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 95 4 95 58
+let%span sbateman'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 93 15 93 20
+let%span sbateman'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 88 11 88 29
+let%span sbateman'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 89 10 89 64
+let%span sbateman'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 81 8 82 60
+let%span sbsr = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/bsr.rs" 68 11 68 31
+let%span sbsr'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/bsr.rs" 69 10 69 58
+let%span sbsr'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/bsr.rs" 151 11 151 31
+let%span sbsr'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/bsr.rs" 152 11 152 49
+let%span sbsr'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/bsr.rs" 153 10 153 70
+let%span sbsr'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/bsr.rs" 36 8 37 65
+let%span sbsr'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/bsr.rs" 45 8 46 84
+let%span sbsr'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/bsr.rs" 25 8 28 41
+let%span scsr = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/csr.rs" 19 8 23 84
+
+use creusot.int.UInt64
+use creusot.slice.Slice64
+use creusot.int.UInt32
+use seq.Seq
+use creusot.prelude.Any
+use int.Int
+
+constant const_MAX: UInt32.t = (4294967295: UInt32.t)
+
+predicate csr_valid (n_rows: int) (n_cols: int) (indptr: Seq.seq UInt32.t) (indices: Seq.seq UInt32.t) =
+  [%#scsr] Seq.length indptr = n_rows + 1
+  /\ UInt32.t'int (Seq.get indptr 0) = 0
+  /\ UInt32.t'int (Seq.get indptr n_rows) = Seq.length indices
+  /\ (forall r: int. 0 <= r /\ r < n_rows -> UInt32.t'int (Seq.get indptr r) <= UInt32.t'int (Seq.get indptr (r + 1)))
+  /\ (forall k: int. 0 <= k /\ k < Seq.length indices -> UInt32.t'int (Seq.get indices k) < n_cols)
+
+predicate row_cols_strictly_sorted (indptr: Seq.seq UInt32.t) (indices: Seq.seq UInt32.t) (n_rows: int) =
+  [%#sbsr'6] forall r: int, a: int, b: int. 0 <= r
+      /\ r < n_rows /\ UInt32.t'int (Seq.get indptr r) <= a /\ a < b /\ b < UInt32.t'int (Seq.get indptr (r + 1))
+    -> UInt32.t'int (Seq.get indices a) < UInt32.t'int (Seq.get indices b)
+
+predicate bsr_valid (n_cells: int) (indptr: Seq.seq UInt32.t) (indices: Seq.seq UInt32.t) =
+  [%#sbsr'4] csr_valid n_cells n_cells indptr indices /\ row_cols_strictly_sorted indptr indices n_cells
+
+let validate_bsr_pattern (n_cells: UInt64.t) (indptr: Slice64.slice UInt32.t) (indices: Slice64.slice UInt32.t)
+  (return (x: bool)) = {[@stop_split] [@expl:validate_bsr_pattern requires] [%#sbsr] UInt64.t'int n_cells
+  < UInt32.t'int const_MAX}
+  any
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_bsr_pattern ensures] [%#sbsr'0] result
+    = bsr_valid (UInt64.t'int n_cells) (Slice64.view indptr) (Slice64.view indices)}
+    (! return {result}) ]
+
+predicate bsr_has_all_diagonals (n_cells: int) (indptr: Seq.seq UInt32.t) (indices: Seq.seq UInt32.t) =
+  [%#sbsr'5] forall r: int. 0 <= r /\ r < n_cells
+    -> (exists k: int. UInt32.t'int (Seq.get indptr r) <= k
+      /\ k < UInt32.t'int (Seq.get indptr (r + 1)) /\ UInt32.t'int (Seq.get indices k) = r)
+
+let validate_bsr_has_all_diagonals (n_cells: UInt64.t) (indptr: Slice64.slice UInt32.t)
+  (indices: Slice64.slice UInt32.t) (return (x: bool)) =
+{[@stop_split] [@expl:validate_bsr_has_all_diagonals requires] ([@stop_split] [@expl:validate_bsr_has_all_diagonals requires #0] [%#sbsr'1] UInt64.t'int n_cells
+    < UInt32.t'int const_MAX)
+  /\ ([@stop_split] [@expl:validate_bsr_has_all_diagonals requires #1] [%#sbsr'2] bsr_valid (UInt64.t'int n_cells) (Slice64.view indptr) (Slice64.view indices))}
+  any
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_bsr_has_all_diagonals ensures] [%#sbsr'3] result
+    = bsr_has_all_diagonals (UInt64.t'int n_cells) (Slice64.view indptr) (Slice64.view indices)}
+    (! return {result}) ]
+
+predicate bateman_csr_valid [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 79 0 79 81] (n_nuc: int) (indptr: Seq.seq UInt32.t) (indices: Seq.seq UInt32.t) =
+  [%#sbateman'4] bsr_valid n_nuc indptr indices /\ bsr_has_all_diagonals n_nuc indptr indices
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let validate_bateman_csr [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 91 0 91 82]
+  (n_nuc: UInt64.t) (indptr: Slice64.slice UInt32.t) (indices: Slice64.slice UInt32.t) (return (x: bool)) =
+{[@stop_split] [@expl:validate_bateman_csr requires] [%#sbateman'2] UInt64.t'int n_nuc < UInt32.t'int const_MAX}
+  (! bb0
+  [ bb0 = s0
+    [ s0 = validate_bsr_pattern [%#sbateman] {n_nuc} {indptr} {indices} (fun (_x: bool) -> [ &_11 <- _x ] s1)
+    | s1 = any [ br0 -> {_11 = false} (! bb3) | br1 -> {_11} (! bb2) ] ]
+  | bb2 = s0
+    [ s0 = validate_bsr_has_all_diagonals [%#sbateman'0] {n_nuc} {indptr} {indices}
+        (fun (_x: bool) -> [ &_ret <- _x ] s1)
+    | s1 = return {_ret} ]
+  | bb3 = s0 [ s0 = [ &_ret <- [%#sbateman'1] false ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l ()
+  | & n_nuc: UInt64.t = n_nuc
+  | & indptr: Slice64.slice UInt32.t = indptr
+  | & indices: Slice64.slice UInt32.t = indices
+  | & _11: bool = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_bateman_csr ensures] [%#sbateman'3] result
+    = bateman_csr_valid (UInt64.t'int n_nuc) (Slice64.view indptr) (Slice64.view indices)}
+    (! return {result}) ]

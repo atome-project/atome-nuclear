@@ -1,0 +1,65 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 58 0 58 71 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 59 14 59 29
+let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 59 47 59 48
+let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 62 16 62 17
+let%span snodal'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 62 9 62 17
+let%span snodal'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 62 9 62 30
+let%span snodal'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 50 10 56 1
+let%span snodal'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 58 0 58 71
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use creusot.int.UInt32
+use int.Int
+
+constant const_PRISM_MAX_CELLS: UInt64.t = [%#snodal'5] (858993458: UInt64.t)
+
+type t_Option_usize = None | Some UInt64.t
+
+constant const_MAX: UInt32.t = (4294967295: UInt32.t)
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let prism_face_slot [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 58 0 58 71]
+  (cell: UInt64.t) (local_face: UInt64.t) (return (x: t_Option_usize)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_7 <- UInt64.gt cell ([%#snodal] const_PRISM_MAX_CELLS) ] s1
+    | s1 = any [ br0 -> {_7 = false} (! bb2) | br1 -> {_7} (! bb4) ] ]
+  | bb2 = s0
+    [ s0 = [ &_9 <- UInt64.ge local_face ([%#snodal'0] (5: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_9 = false} (! bb5) | br1 -> {_9} (! bb4) ] ]
+  | bb4 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ]
+  | bb5 = s0
+    [ s0 = UInt64.mul [%#snodal'2] {cell} {[%#snodal'1] (5: UInt64.t)} (fun (_x: UInt64.t) -> [ &_13 <- _x ] s1)
+    | s1 = UInt64.add [%#snodal'3] {_13} {local_face} (fun (_x: UInt64.t) -> [ &_12 <- _x ] s2)
+    | s2 = [ &_ret <- Some _12 ] s3
+    | s3 = return {_ret} ] ]
+  [ & _ret: t_Option_usize = Any.any_l ()
+  | & cell: UInt64.t = cell
+  | & local_face: UInt64.t = local_face
+  | & _7: bool = Any.any_l ()
+  | & _9: bool = Any.any_l ()
+  | & _12: UInt64.t = Any.any_l ()
+  | & _13: UInt64.t = Any.any_l () ])
+  [ return (result: t_Option_usize) -> {[@stop_split] [@expl:prism_face_slot ensures] [%#snodal'4] match result with
+      | Some slot -> UInt64.t'int cell <= UInt64.t'int const_PRISM_MAX_CELLS
+      /\ UInt64.t'int local_face < 5
+      /\ UInt64.t'int slot = UInt64.t'int cell * 5 + UInt64.t'int local_face
+      /\ UInt64.t'int slot <= UInt32.t'int const_MAX
+      | None -> gt_log_Int (UInt64.t'int cell) (UInt64.t'int const_PRISM_MAX_CELLS)
+      \/ ge_log_Int (UInt64.t'int local_face) 5
+      end}
+    (! return {result}) ]

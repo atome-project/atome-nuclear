@@ -1,0 +1,78 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1173 0 1186 1 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1163 11 1163 63
+let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1164 11 1164 61
+let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1165 11 1165 66
+let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1166 11 1166 66
+let%span sclosures'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1167 11 1167 51
+let%span sclosures'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1168 11 1168 120
+let%span sclosures'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1169 10 1169 67
+let%span sclosures'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1170 10 1170 84
+let%span sclosures'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1171 10 1171 73
+let%span sclosures'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1172 10 1172 57
+let%span sclosures'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1132 16 1132 61
+let%span sclosures'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1144 8 1145 77
+
+use real.Real
+use real.FromInt
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+function ross_stoute_harmonic_k_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1131 0 1131 64] (k_f: Real.real) (k_c: Real.real) : Real.real
+ = [%#sclosures'9] Real.(/) (Real.(*) (Real.(*) (FromInt.from_int 2) k_f) k_c) (Real.(+) k_f k_c)
+
+function ross_stoute_view_denom_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1137 0 1142 9] (eps_f: Real.real) (eps_c: Real.real) (r_fo: Real.real) (r_ci: Real.real) : Real.real
+ =
+  [%#sclosures'10] Real.(+) (Real.(/) (FromInt.from_int 1) eps_f) (Real.(*) (Real.(/) r_fo r_ci) (Real.(-) (Real.(/) (FromInt.from_int 1) eps_c) (FromInt.from_int 1)))
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant t_fo : Real.real
+
+constant t_ci : Real.real
+
+constant k_f : Real.real
+
+constant k_c : Real.real
+
+constant eps_f : Real.real
+
+constant eps_c : Real.real
+
+constant r_fo : Real.real
+
+constant r_ci : Real.real
+
+constant h_f : Real.real
+
+constant h_s : Real.real
+
+constant h_r : Real.real
+
+constant h_scale : Real.real
+
+function ross_stoute_conductance_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1173 0 1186 1] (t_fo: Real.real) (t_ci: Real.real) (k_f: Real.real) (k_c: Real.real) (eps_f: Real.real) (eps_c: Real.real) (r_fo: Real.real) (r_ci: Real.real) (h_f: Real.real) (h_s: Real.real) (h_r: Real.real) (h_scale: Real.real) : ()
+
+goal vc_ross_stoute_conductance_positive: ([%#sclosures] gt_log_Real t_fo (FromInt.from_int 0)
+    /\ gt_log_Real t_ci (FromInt.from_int 0))
+  -> ([%#sclosures'0] gt_log_Real k_f (FromInt.from_int 0) /\ gt_log_Real k_c (FromInt.from_int 0))
+  -> ([%#sclosures'1] Real.(<) (FromInt.from_int 0) eps_f /\ Real.(<=) eps_f (FromInt.from_int 1))
+  -> ([%#sclosures'2] Real.(<) (FromInt.from_int 0) eps_c /\ Real.(<=) eps_c (FromInt.from_int 1))
+  -> ([%#sclosures'3] Real.(<) (FromInt.from_int 0) r_fo /\ Real.(<=) r_fo r_ci)
+  -> ([%#sclosures'4] gt_log_Real h_f (FromInt.from_int 0)
+    /\ ge_log_Real h_s (FromInt.from_int 0)
+    /\ gt_log_Real h_r (FromInt.from_int 0) /\ gt_log_Real h_scale (FromInt.from_int 0))
+  -> ([@stop_split] [@expl:ross_stoute_conductance_positive ensures] ([@stop_split] [@expl:ross_stoute_conductance_positive ensures #0] [%#sclosures'5] gt_log_Real (ross_stoute_harmonic_k_real k_f k_c) (FromInt.from_int 0))
+  /\ ([@stop_split] [@expl:ross_stoute_conductance_positive ensures #1] [%#sclosures'6] ge_log_Real (ross_stoute_view_denom_real eps_f eps_c r_fo r_ci) (FromInt.from_int 1))
+  /\ ([@stop_split] [@expl:ross_stoute_conductance_positive ensures #2] [%#sclosures'7] gt_log_Real (Real.(*) (Real.(+) (Real.(*) t_fo t_fo) (Real.(*) t_ci t_ci)) (Real.(+) t_fo t_ci)) (FromInt.from_int 0))
+  /\ ([@stop_split] [@expl:ross_stoute_conductance_positive ensures #3] [%#sclosures'8] gt_log_Real (Real.(*) (Real.(+) (Real.(+) h_f h_s) h_r) h_scale) (FromInt.from_int 0)))

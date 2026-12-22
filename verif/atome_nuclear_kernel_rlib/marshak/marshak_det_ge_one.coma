@@ -1,0 +1,87 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 92 0 92 58 *)
+
+let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span smarshak = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 89 11 89 67
+let%span smarshak'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 90 11 90 59
+let%span smarshak'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 91 10 91 64
+let%span smarshak'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 53 8 53 62
+
+use real.Real
+use real.FromInt
+use creusot.int.Int64
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+constant const_B11_NUM: Int64.t = [%#srat'3] (1: Int64.t)
+
+constant const_B11_DEN: Int64.t = [%#srat'4] (2: Int64.t)
+
+constant b11_real: Real.real = [%#srat] Real.(/) (FromInt.from_int (Int64.to_int const_B11_NUM)) (FromInt.from_int (Int64.to_int const_B11_DEN))
+
+constant const_B12_NUM: Int64.t = [%#srat'7] (-3: Int64.t)
+
+constant const_B12_DEN: Int64.t = [%#srat'8] (8: Int64.t)
+
+constant b12_real: Real.real = [%#srat'1] Real.(/) (FromInt.from_int (Int64.to_int const_B12_NUM)) (FromInt.from_int (Int64.to_int const_B12_DEN))
+
+constant const_B21_NUM: Int64.t = [%#srat'9] (-3: Int64.t)
+
+constant const_B21_DEN: Int64.t = [%#srat'10] (40: Int64.t)
+
+constant b21_real: Real.real = [%#srat'2] Real.(/) (FromInt.from_int (Int64.to_int const_B21_NUM)) (FromInt.from_int (Int64.to_int const_B21_DEN))
+
+constant const_B22_NUM: Int64.t = [%#srat'5] (21: Int64.t)
+
+constant const_B22_DEN: Int64.t = [%#srat'6] (40: Int64.t)
+
+constant b22_real: Real.real = [%#srat'0] Real.(/) (FromInt.from_int (Int64.to_int const_B22_NUM)) (FromInt.from_int (Int64.to_int const_B22_DEN))
+
+function marshak_det_k_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 51 0 51 66] (gamma: Real.real) (s0: Real.real) (s2: Real.real) : Real.real
+ =
+  [%#smarshak'2] let k11 = Real.(+) (FromInt.from_int 1) (Real.(*) (Real.(*) gamma b11_real) s0) in let k12 = Real.(*) (Real.(*) gamma b12_real) s2 in let k21 = Real.(*) (Real.(*) gamma b21_real) s0 in let k22 = Real.(+) (FromInt.from_int 1) (Real.(*) (Real.(*) gamma b22_real) s2) in Real.(-) (Real.(*) k11 k22) (Real.(*) k12 k21)
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant gamma : Real.real
+
+constant s0 : Real.real
+
+constant s2 : Real.real
+
+function marshak_det_ge_one [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 92 0 92 58] (gamma: Real.real) (s0: Real.real) (s2: Real.real) : ()
+
+goal vc_marshak_det_ge_one: ([%#smarshak] Real.(<=) (FromInt.from_int 0) gamma /\ Real.(<=) gamma (FromInt.from_int 1))
+  -> ([%#smarshak'0] gt_log_Real s0 (FromInt.from_int 0) /\ gt_log_Real s2 (FromInt.from_int 0))
+  -> (if gt_log_Real b11_real (FromInt.from_int 0) then
+    if gt_log_Real b22_real (FromInt.from_int 0) then
+      gt_log_Real (Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real)) (FromInt.from_int 0)
+      && ([@stop_split] [@expl:marshak_det_ge_one ensures] [%#smarshak'1] ge_log_Real (marshak_det_k_real gamma s0 s2) (FromInt.from_int 1))
+    else
+      false
+      && ([@stop_split] [@expl:marshak_det_ge_one ensures] [%#smarshak'1] ge_log_Real (marshak_det_k_real gamma s0 s2) (FromInt.from_int 1))
+  
+  else
+    false
+    && ([@stop_split] [@expl:marshak_det_ge_one ensures] [%#smarshak'1] ge_log_Real (marshak_det_k_real gamma s0 s2) (FromInt.from_int 1))
+  )

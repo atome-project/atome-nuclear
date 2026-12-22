@@ -1,0 +1,19 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 63 0 63 53 *)
+
+let%span sdamping = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 64 13 64 14
+let%span sdamping'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 61 10 61 33
+
+use creusot.int.UInt8
+use creusot.prelude.Any
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let damping_accepts_convergence [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/damping.rs" 63 0 63 53]
+  (level: UInt8.t) (return (x: bool)) = (! bb0
+  [ bb0 = s0 [ s0 = [ &_ret <- level = ([%#sdamping] (0: UInt8.t)) ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l () | & level: UInt8.t = level ])
+  [ return (result: bool) -> {[@stop_split] [@expl:damping_accepts_convergence ensures] [%#sdamping'0] result
+    = (UInt8.t'int level = 0)}
+    (! return {result}) ]
