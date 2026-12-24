@@ -115,8 +115,33 @@ done < <(find "$CUDA_DIR" -maxdepth 1 -name '*.cu' | sort)
 
 awk "$awk_prog" "${cu_files[@]}"
 
-if command -v clang-format >/dev/null 2>&1; then
-    clang-format --dry-run --Werror "${cu_files[@]}"
+REQUIRED_CLANG_FORMAT_MAJOR="${ATOME_CLANG_FORMAT_MAJOR:-23}"
+CLANG_FORMAT_BIN="${CLANG_FORMAT:-}"
+if [[ -z "$CLANG_FORMAT_BIN" ]]; then
+    if command -v "clang-format-${REQUIRED_CLANG_FORMAT_MAJOR}" >/dev/null 2>&1; then
+        CLANG_FORMAT_BIN="clang-format-${REQUIRED_CLANG_FORMAT_MAJOR}"
+    elif command -v clang-format >/dev/null 2>&1; then
+        CLANG_FORMAT_BIN="clang-format"
+    fi
+fi
+
+if [[ -n "$CLANG_FORMAT_BIN" ]]; then
+    cf_ver="$("$CLANG_FORMAT_BIN" --version 2>/dev/null || true)"
+    cf_major=""
+    if [[ "$cf_ver" =~ version[[:space:]]+([0-9]+)\. ]]; then
+        cf_major="${BASH_REMATCH[1]}"
+    fi
+    if [[ "$cf_major" == "$REQUIRED_CLANG_FORMAT_MAJOR" ]]; then
+        "$CLANG_FORMAT_BIN" --style=file --dry-run --Werror "${cu_files[@]}"
+    elif [[ "${ATOME_REQUIRE_CLANG_FORMAT:-0}" == "1" ]]; then
+        echo "error: ${CLANG_FORMAT_BIN} major '${cf_major:-unknown}' != required ${REQUIRED_CLANG_FORMAT_MAJOR} (${cf_ver})" >&2
+        exit 1
+    else
+        echo "note: ${CLANG_FORMAT_BIN} (${cf_ver:-unknown}) != pinned major ${REQUIRED_CLANG_FORMAT_MAJOR}; skipping clang-format check"
+    fi
+elif [[ "${ATOME_REQUIRE_CLANG_FORMAT:-0}" == "1" ]]; then
+    echo "error: clang-format ${REQUIRED_CLANG_FORMAT_MAJOR} not found and ATOME_REQUIRE_CLANG_FORMAT=1" >&2
+    exit 1
 else
     echo "note: clang-format not found on PATH; skipping clang-format check"
 fi

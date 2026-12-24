@@ -28,6 +28,13 @@ jobs:
       - name: Install system HDF5 and C++20 compiler (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config g++
+      - name: Install pinned clang-format 23.1.0 (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "${RUNNER_TEMP}/clang-format-bin"
+          PIPX_BIN_DIR="${RUNNER_TEMP}/clang-format-bin" pipx install --force clang-format==23.1.0
+          echo "${RUNNER_TEMP}/clang-format-bin" >> "$GITHUB_PATH"
+          "${RUNNER_TEMP}/clang-format-bin/clang-format" --version
       - name: Install system HDF5 (macOS)
         if: runner.os == 'macOS'
         run: brew install hdf5 pkg-config
@@ -48,6 +55,8 @@ jobs:
           atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
           EOF
       - working-directory: atome-nuclear
+        env:
+          ATOME_REQUIRE_CLANG_FORMAT: ${{ runner.os == 'Linux' && '1' || '0' }}
         run: ./scripts/ci.sh
       - working-directory: atome-nuclear
         run: make package-check

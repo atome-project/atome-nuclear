@@ -7,25 +7,34 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 
+static int clear_h5_err(void) {
+    H5Eclear2(H5E_DEFAULT);
+    return -1;
+}
+
 int64_t atome_h5_open_readonly(const char *path) {
     if (!path) return -1;
     /* Suppress libhdf5 stderr stack traces on expected error/probe paths. */
     H5Eset_auto2(H5E_DEFAULT, NULL, NULL);
     hid_t fid = H5Fopen(path, H5F_ACC_RDONLY, H5P_DEFAULT);
-    return (fid < 0) ? -1 : (int64_t)fid;
+    if (fid < 0) {
+        H5Eclear2(H5E_DEFAULT);
+        return -1;
+    }
+    return (int64_t)fid;
 }
 
 int atome_h5_file_stat(int64_t fid, uint64_t *dev_out, uint64_t *ino_out, uint64_t *size_out) {
     if (fid < 0 || !dev_out || !ino_out || !size_out) return -1;
     hid_t fapl = H5Fget_access_plist((hid_t)fid);
-    if (fapl < 0) return -1;
+    if (fapl < 0) return clear_h5_err();
     hid_t drv = H5Pget_driver(fapl);
     H5Pclose(fapl);
-    if (drv != H5FD_SEC2) return -1;
+    if (drv != H5FD_SEC2) return clear_h5_err();
 
     void *os_handle = NULL;
     if (H5Fget_vfd_handle((hid_t)fid, H5P_DEFAULT, &os_handle) < 0 || !os_handle) {
-        return -1;
+        return clear_h5_err();
     }
     int fd = *(int *)os_handle;
 #ifdef _WIN32
@@ -50,7 +59,7 @@ int atome_h5_file_stat(int64_t fid, uint64_t *dev_out, uint64_t *ino_out, uint64
 
 int atome_h5_close(int64_t fid) {
     if (fid < 0) return -1;
-    return (H5Fclose((hid_t)fid) < 0) ? -1 : 0;
+    return (H5Fclose((hid_t)fid) < 0) ? clear_h5_err() : 0;
 }
 
 int atome_h5_path_exists(int64_t fid, const char *path) {
@@ -77,14 +86,14 @@ int atome_h5_path_exists(int64_t fid, const char *path) {
         htri_t ex = H5Lexists((hid_t)fid, buf, H5P_DEFAULT);
         if (ex <= 0) {
             if (buf != stack_buf) free(buf);
-            return (ex < 0) ? -1 : 0;
+            return (ex < 0) ? clear_h5_err() : 0;
         }
         p += seg_len;
         if (slash) p++;
     }
     htri_t obj_ex = H5Oexists_by_name((hid_t)fid, buf, H5P_DEFAULT);
     if (buf != stack_buf) free(buf);
-    if (obj_ex < 0) return -1;
+    if (obj_ex < 0) return clear_h5_err();
     return (obj_ex > 0) ? 1 : 0;
 }
 
@@ -100,17 +109,17 @@ int atome_h5_dataset_info(
         return -1;
     }
     hid_t dset = H5Dopen2((hid_t)fid, path, H5P_DEFAULT);
-    if (dset < 0) return -1;
+    if (dset < 0) return clear_h5_err();
     hid_t space = H5Dget_space(dset);
     if (space < 0) {
         H5Dclose(dset);
-        return -1;
+        return clear_h5_err();
     }
     int ndims = H5Sget_simple_extent_ndims(space);
     if (ndims < 0 || ndims > max_dims) {
         H5Sclose(space);
         H5Dclose(dset);
-        return -1;
+        return clear_h5_err();
     }
     *ndims_out = ndims;
     if (ndims == 0) {
@@ -120,7 +129,7 @@ int atome_h5_dataset_info(
         if (ndims > 16 || H5Sget_simple_extent_dims(space, hdims, NULL) < 0) {
             H5Sclose(space);
             H5Dclose(dset);
-            return -1;
+            return clear_h5_err();
         }
         uint64_t total = 1;
         for (int i = 0; i < ndims; i++) {
@@ -145,7 +154,10 @@ int atome_h5_dataset_info(
 
 static int check_dtype_exact(hid_t dset, hid_t mem_type) {
     hid_t dtype = H5Dget_type(dset);
-    if (dtype < 0) return 0;
+    if (dtype < 0) {
+        H5Eclear2(H5E_DEFAULT);
+        return 0;
+    }
     H5T_class_t dcls = H5Tget_class(dtype);
     H5T_class_t mcls = H5Tget_class(mem_type);
     size_t dsz = H5Tget_size(dtype);
@@ -159,6 +171,9 @@ static int check_dtype_exact(hid_t dset, hid_t mem_type) {
         }
     }
     H5Tclose(dtype);
+    if (!type_ok) {
+        H5Eclear2(H5E_DEFAULT);
+    }
     return type_ok;
 }
 
@@ -171,21 +186,21 @@ static int read_dataset_typed(
 ) {
     if (fid < 0 || !path || (expected_len > 0 && !buf)) return -1;
     hid_t dset = H5Dopen2((hid_t)fid, path, H5P_DEFAULT);
-    if (dset < 0) return -1;
+    if (dset < 0) return clear_h5_err();
     if (!check_dtype_exact(dset, mem_type)) {
         H5Dclose(dset);
-        return -1;
+        return clear_h5_err();
     }
     hid_t space = H5Dget_space(dset);
     if (space < 0) {
         H5Dclose(dset);
-        return -1;
+        return clear_h5_err();
     }
     hssize_t npts = H5Sget_simple_extent_npoints(space);
     if (npts < 0 || (uint64_t)npts != expected_len) {
         H5Sclose(space);
         H5Dclose(dset);
-        return -1;
+        return clear_h5_err();
     }
     herr_t st = 0;
     if (expected_len > 0) {
@@ -193,7 +208,7 @@ static int read_dataset_typed(
     }
     H5Sclose(space);
     H5Dclose(dset);
-    return (st < 0) ? -1 : 0;
+    return (st < 0) ? clear_h5_err() : 0;
 }
 
 /* Single-open shaped read: validates dtype, rank, dims, and npoints in one H5Dopen2. */
@@ -210,34 +225,34 @@ static int read_dataset_shaped(
     if (expected_ndims > 0 && !expected_dims) return -1;
     if (expected_len > 0 && !buf) return -1;
     hid_t dset = H5Dopen2((hid_t)fid, path, H5P_DEFAULT);
-    if (dset < 0) return -1;
+    if (dset < 0) return clear_h5_err();
     if (!check_dtype_exact(dset, mem_type)) {
         H5Dclose(dset);
-        return -1;
+        return clear_h5_err();
     }
     hid_t space = H5Dget_space(dset);
     if (space < 0) {
         H5Dclose(dset);
-        return -1;
+        return clear_h5_err();
     }
     int ndims = H5Sget_simple_extent_ndims(space);
     if (ndims != expected_ndims) {
         H5Sclose(space);
         H5Dclose(dset);
-        return -1;
+        return clear_h5_err();
     }
     if (ndims > 0) {
         hsize_t hdims[16];
         if (H5Sget_simple_extent_dims(space, hdims, NULL) < 0) {
             H5Sclose(space);
             H5Dclose(dset);
-            return -1;
+            return clear_h5_err();
         }
         for (int i = 0; i < ndims; i++) {
             if ((uint64_t)hdims[i] != expected_dims[i]) {
                 H5Sclose(space);
                 H5Dclose(dset);
-                return -1;
+                return clear_h5_err();
             }
         }
     }
@@ -245,7 +260,7 @@ static int read_dataset_shaped(
     if (npts < 0 || (uint64_t)npts != expected_len) {
         H5Sclose(space);
         H5Dclose(dset);
-        return -1;
+        return clear_h5_err();
     }
     herr_t st = 0;
     if (expected_len > 0) {
@@ -253,7 +268,7 @@ static int read_dataset_shaped(
     }
     H5Sclose(space);
     H5Dclose(dset);
-    return (st < 0) ? -1 : 0;
+    return (st < 0) ? clear_h5_err() : 0;
 }
 
 /* Single-open scalar read accepting rank 0 ([]) or rank 1 with dim [1]. */
@@ -265,15 +280,15 @@ static int read_dataset_scalar_typed(
 ) {
     if (fid < 0 || !path || !out) return -1;
     hid_t dset = H5Dopen2((hid_t)fid, path, H5P_DEFAULT);
-    if (dset < 0) return -1;
+    if (dset < 0) return clear_h5_err();
     if (!check_dtype_exact(dset, mem_type)) {
         H5Dclose(dset);
-        return -1;
+        return clear_h5_err();
     }
     hid_t space = H5Dget_space(dset);
     if (space < 0) {
         H5Dclose(dset);
-        return -1;
+        return clear_h5_err();
     }
     int ndims = H5Sget_simple_extent_ndims(space);
     int shape_ok = 0;
@@ -289,12 +304,12 @@ static int read_dataset_scalar_typed(
     if (!shape_ok || npts != 1) {
         H5Sclose(space);
         H5Dclose(dset);
-        return -1;
+        return clear_h5_err();
     }
     herr_t st = H5Dread(dset, mem_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, out);
     H5Sclose(space);
     H5Dclose(dset);
-    return (st < 0) ? -1 : 0;
+    return (st < 0) ? clear_h5_err() : 0;
 }
 
 int atome_h5_read_f64(int64_t fid, const char *path, double *buf, uint64_t expected_len) {
@@ -363,16 +378,16 @@ static int write_dataset_simple(
     hid_t space = (ndims == 0)
         ? H5Screate(H5S_SCALAR)
         : H5Screate_simple(ndims, dims, NULL);
-    if (space < 0) return -1;
+    if (space < 0) return clear_h5_err();
     hid_t dset = H5Dcreate2(parent, name, dtype, space, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
     if (dset < 0) {
         H5Sclose(space);
-        return -1;
+        return clear_h5_err();
     }
     herr_t st = H5Dwrite(dset, dtype, H5S_ALL, H5S_ALL, H5P_DEFAULT, data);
     H5Dclose(dset);
     H5Sclose(space);
-    return (st < 0) ? -1 : 0;
+    return (st < 0) ? clear_h5_err() : 0;
 }
 
 int atome_h5_create_mock_openmc_sp(
@@ -386,20 +401,21 @@ int atome_h5_create_mock_openmc_sp(
     uint64_t n_scores
 ) {
     if (!path) return -1;
+    H5Eset_auto2(H5E_DEFAULT, NULL, NULL);
     hid_t fid = H5Fcreate(path, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
-    if (fid < 0) return -1;
+    if (fid < 0) return clear_h5_err();
 
     double k_pair[2] = { k_mean, k_std };
     hsize_t k_dims[1] = { 2 };
     if (write_dataset_simple(fid, "k_combined", H5T_NATIVE_DOUBLE, 1, k_dims, k_pair) < 0) {
         H5Fclose(fid);
-        return -1;
+        return clear_h5_err();
     }
     if (n_bins > 0 && n_scores > 0 && results) {
         hid_t g_tallies = H5Gcreate2(fid, "/tallies", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
         if (g_tallies < 0) {
             H5Fclose(fid);
-            return -1;
+            return clear_h5_err();
         }
         char tally_name[64];
         snprintf(tally_name, sizeof(tally_name), "tally %u", tally_id);
@@ -407,7 +423,7 @@ int atome_h5_create_mock_openmc_sp(
         if (g_t < 0) {
             H5Gclose(g_tallies);
             H5Fclose(fid);
-            return -1;
+            return clear_h5_err();
         }
         int rc1 = write_dataset_simple(g_t, "n_realizations", H5T_NATIVE_INT32, 0, NULL, &n_realizations);
         hsize_t r_dims[3] = { (hsize_t)n_bins, (hsize_t)n_scores, 2 };
@@ -416,9 +432,9 @@ int atome_h5_create_mock_openmc_sp(
         H5Gclose(g_tallies);
         if (rc1 < 0 || rc2 < 0) {
             H5Fclose(fid);
-            return -1;
+            return clear_h5_err();
         }
     }
-    return (H5Fclose(fid) < 0) ? -1 : 0;
+    return (H5Fclose(fid) < 0) ? clear_h5_err() : 0;
 }
 #endif
