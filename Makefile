@@ -80,11 +80,13 @@ asan-io:
 		echo "==> ASAN atome-io + hdf5_shim.c (target=$${HOST_TRIPLE}, detect_leaks=1)"; \
 		CFLAGS="-fsanitize=address -g -fno-omit-frame-pointer" \
 		RUSTFLAGS="-Zsanitizer=address -Clink-arg=-fsanitize=address" \
+		RUSTDOCFLAGS="-Zsanitizer=address -Clink-arg=-fsanitize=address" \
 		ASAN_OPTIONS="detect_leaks=1:abort_on_error=1" \
 		cargo +nightly test -p atome-io --features test-helpers --target "$${HOST_TRIPLE}" --locked; \
 	else \
 		echo "==> ASAN atome-io Rust boundary (target=$${HOST_TRIPLE}, detect_leaks=0; C shim ASAN runs on Linux CI to avoid Apple Clang ABI mismatch)"; \
 		RUSTFLAGS="-Zsanitizer=address" \
+		RUSTDOCFLAGS="-Zsanitizer=address" \
 		ASAN_OPTIONS="detect_leaks=0:abort_on_error=1" \
 		cargo +nightly test -p atome-io --features test-helpers --target "$${HOST_TRIPLE}" --locked; \
 	fi
