@@ -1,0 +1,113 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 112 9 112 27 *)
+
+(* <SharedXsLease<'t, T> as std::clone::Clone> *)
+
+let%span slib = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 116 4 116 17
+let%span slib'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 118 4 118 19
+let%span slib'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 112 9 112 27
+let%span sinvariant = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/invariant.rs" 90 8 90 18
+let%span sseq = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/seq.rs" 693 20 693 20
+let%span sclone = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/clone.rs" 50 29 50 33
+let%span snum = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/num.rs" 89 26 89 33
+let%span sslice = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 20 20 20 30
+
+use creusot.slice.Slice64
+use creusot.int.UInt64
+use seq.Seq
+use creusot.prelude.Any
+use int.Int
+
+type t_T
+
+type t_SharedXsLease_T = { data: Slice64.slice t_T; generation: UInt64.t }
+
+predicate inv_T (_1: t_T)
+
+predicate invariant_ref_T [@inline:trivial] (self: t_T) = [%#sinvariant] inv_T self
+
+meta "rewrite_def" predicate invariant_ref_T
+
+predicate inv_ref_T [@inline:trivial] (_1: t_T) = invariant_ref_T _1
+
+meta "rewrite_def" predicate inv_ref_T
+
+predicate invariant_Seq_T [@inline:trivial] (self: Seq.seq t_T) =
+  [%#sseq] forall i: int. 0 <= i /\ i < Seq.length self -> inv_ref_T (Seq.get self i)
+
+meta "rewrite_def" predicate invariant_Seq_T
+
+predicate inv_Seq_T [@inline:trivial] (_1: Seq.seq t_T) = invariant_Seq_T _1
+
+meta "rewrite_def" predicate inv_Seq_T
+
+predicate invariant_slice_T (self: Slice64.slice t_T) = [%#sslice] inv_Seq_T (Slice64.view self)
+
+predicate inv_slice_T [@inline:trivial] (_1: Slice64.slice t_T) = invariant_slice_T _1
+
+meta "rewrite_def" predicate inv_slice_T
+
+predicate invariant_ref_slice_T [@inline:trivial] (self: Slice64.slice t_T) = [%#sinvariant] inv_slice_T self
+
+meta "rewrite_def" predicate invariant_ref_slice_T
+
+predicate inv_ref_slice_T [@inline:trivial] (_1: Slice64.slice t_T) = invariant_ref_slice_T _1
+
+meta "rewrite_def" predicate inv_ref_slice_T
+
+predicate invariant_ref_ref_slice_T [@inline:trivial] (self: Slice64.slice t_T) = [%#sinvariant] inv_ref_slice_T self
+
+meta "rewrite_def" predicate invariant_ref_ref_slice_T
+
+predicate inv_ref_ref_slice_T [@inline:trivial] (_1: Slice64.slice t_T) = invariant_ref_ref_slice_T _1
+
+meta "rewrite_def" predicate inv_ref_ref_slice_T
+
+let clone_ref_slice_T (self: Slice64.slice t_T) (return (x: Slice64.slice t_T)) =
+{[@stop_split] [@expl:clone 'self' type invariant] inv_ref_ref_slice_T self}
+  any
+  [ return (result: Slice64.slice t_T) ->
+  {[@stop_split] [@expl:clone_ref_slice_T ensures] ([@stop_split] [@expl:clone result type invariant] inv_ref_slice_T result)
+    /\ ([@stop_split] [@expl:clone ensures] [%#sclone] result = self)}
+    (! return {result}) ]
+
+let clone_u64 (self: UInt64.t) (return (x: UInt64.t)) = any
+  [ return (result: UInt64.t) -> {[@stop_split] [@expl:clone ensures] [%#snum] result = self} (! return {result}) ]
+
+predicate inv_SharedXsLease_T (_1: t_SharedXsLease_T)
+
+axiom inv_axiom [@rewrite]: forall _1: t_SharedXsLease_T [inv_SharedXsLease_T _1]. inv_SharedXsLease_T _1
+    = inv_ref_slice_T _1.data
+
+predicate invariant_ref_SharedXsLease_T [@inline:trivial] (self: t_SharedXsLease_T) =
+  [%#sinvariant] inv_SharedXsLease_T self
+
+meta "rewrite_def" predicate invariant_ref_SharedXsLease_T
+
+predicate inv_ref_SharedXsLease_T [@inline:trivial] (_1: t_SharedXsLease_T) = invariant_ref_SharedXsLease_T _1
+
+meta "rewrite_def" predicate inv_ref_SharedXsLease_T
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let clone_SharedXsLease_T [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 112 9 112 27]
+  (self: t_SharedXsLease_T) (return (x: t_SharedXsLease_T)) =
+{[@stop_split] [@expl:clone 'self' type invariant] [%#slib'1] inv_ref_SharedXsLease_T self}
+  (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_5 <- self.data ] s1
+    | s1 = clone_ref_slice_T [%#slib] {_5} (fun (_x: Slice64.slice t_T) -> [ &_3 <- _x ] s2)
+    | s2 = [ &_8 <- self.generation ] s3
+    | s3 = clone_u64 [%#slib'0] {_8} (fun (_x: UInt64.t) -> [ &_6 <- _x ] s4)
+    | s4 = [ &_ret <- { data = _3; generation = _6 } ] s5
+    | s5 = return {_ret} ] ]
+  [ & _ret: t_SharedXsLease_T = Any.any_l ()
+  | & self: t_SharedXsLease_T = self
+  | & _3: Slice64.slice t_T = Any.any_l ()
+  | & _5: Slice64.slice t_T = Any.any_l ()
+  | & _6: UInt64.t = Any.any_l ()
+  | & _8: UInt64.t = Any.any_l () ])
+  [ return (result: t_SharedXsLease_T) ->
+  {[@stop_split] [@expl:clone result type invariant] [%#slib'1] inv_SharedXsLease_T result}
+    (! return {result}) ]

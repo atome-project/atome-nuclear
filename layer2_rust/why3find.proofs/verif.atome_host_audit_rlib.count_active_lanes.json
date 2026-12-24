@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_count_active_lanes": { "prover": "alt-ergo", "time": 0.043 },
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.011 },
+      "vc_get_bool": { "prover": "alt-ergo", "time": 0.011 },
+      "vc_len_bool": { "prover": "alt-ergo", "time": 0.016 }
+    }
+  }
+}

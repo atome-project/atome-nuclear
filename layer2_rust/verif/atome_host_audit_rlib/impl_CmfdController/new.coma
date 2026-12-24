@@ -1,0 +1,57 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 214 4 214 85 *)
+
+(* CmfdController *)
+
+let%span slib = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 217 19 217 20
+let%span slib'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 219 22 219 23
+let%span slib'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 209 14 209 26
+let%span slib'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 210 14 210 32
+let%span slib'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 211 14 211 35
+let%span slib'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 212 14 212 47
+let%span slib'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 191 12 193 88
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+type t_CmfdPhase = Active | RenewCoarse | FallbackWielandt | Converged | Failed
+
+type t_CmfdController = {
+  phase: t_CmfdPhase;
+  steps: UInt64.t;
+  max_steps: UInt64.t;
+  renewals: UInt64.t;
+  max_renewals: UInt64.t;
+  has_full_storage: bool }
+
+predicate inv [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 189 4 189 29] (self: t_CmfdController) =
+  [%#slib'5] UInt64.t'int self.steps <= UInt64.t'int self.max_steps
+  /\ UInt64.t'int self.renewals <= UInt64.t'int self.max_renewals
+  /\ (self.phase = FallbackWielandt -> self.has_full_storage)
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let new [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 214 4 214 85]
+  (max_steps'0: UInt64.t) (max_renewals'0: UInt64.t) (has_full_storage'0: bool) (return (x: t_CmfdController)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_8 <- Active ] s1
+    | s1 = [ &_ret <- { phase = _8;
+                        steps = ([%#slib] (0: UInt64.t));
+                        max_steps = max_steps'0;
+                        renewals = ([%#slib'0] (0: UInt64.t));
+                        max_renewals = max_renewals'0;
+                        has_full_storage = has_full_storage'0 } ] s2
+    | s2 = return {_ret} ] ]
+  [ & _ret: t_CmfdController = Any.any_l ()
+  | & max_steps'0: UInt64.t = max_steps'0
+  | & max_renewals'0: UInt64.t = max_renewals'0
+  | & has_full_storage'0: bool = has_full_storage'0
+  | & _8: t_CmfdPhase = Any.any_l () ])
+  [ return (result: t_CmfdController) ->
+  {[@stop_split] [@expl:new ensures] ([@stop_split] [@expl:new ensures #0] [%#slib'1] inv result)
+    /\ ([@stop_split] [@expl:new ensures #1] [%#slib'2] UInt64.t'int result.steps = 0)
+    /\ ([@stop_split] [@expl:new ensures #2] [%#slib'3] UInt64.t'int result.renewals = 0)
+    /\ ([@stop_split] [@expl:new ensures #3] [%#slib'4] result.phase = Active)}
+    (! return {result}) ]

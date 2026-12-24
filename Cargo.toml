@@ -19,6 +19,9 @@ members = [
 ]
 exclude = [
   "fuzz",
+  "layer2_rust",
+  "opgraph",
+  "scripts/export_mox_k",
 ]
 
 [workspace.package]

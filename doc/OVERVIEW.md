@@ -27,12 +27,21 @@
 │   ├── atome-sdk/                        # Tier 3: public facade (feature-gated `sfr`, `cuda`)
 │   └── atome-cli/                        # Tier 3: reactor-agnostic inspection CLI
 ├── doc/
+│   ├── ARCHITECTURE-GUIDE.md             # Vertical Mermaid diagram of Layers 1–3
+│   ├── BRIDGE-MAP.md                     # CI-checked 48/48 theorem-to-artifact bijection
 │   ├── LICENSE                           # CC-BY 4.0 License (documentation)
 │   ├── OVERVIEW.md                       # This document
+│   ├── PROBLEM.md                        # Bounded verification scope
+│   ├── PROOF-LAYERS.md                   # Layer 1–3 obligations & module summary
 │   ├── ROADMAP-VALIDATION-THRESHOLDS.md  # Concrete numeric pass/fail gates
 │   ├── ROADMAP.md                        # Upcoming milestones (M11, M20–M35)
+│   ├── TCB-BOUNDARIES.md                 # Trust matrix, non-goals, caveats
+│   ├── TESTING-AND-PROMOTION.md          # Six verification gates
 │   └── specs/                            # ATOME-SPEC-01 (physics) & ATOME-SPEC-02 (numerics) Typst sources
-├── scripts/                              # Rust/CUDA style checkers, CI, and GPU benchmark runners
+├── layer2_rust/                          # Isolated host_audit Creusot/Kani workspace (24 proofs, 3 Kani)
+├── opgraph/                              # Layer 3 symbolic ExprDag harness on live crates/atome-cuda/kernels/
+├── rocq/                                 # Out-of-tree Dune Rocq 9.3.1 AtomeNuclear (9 files, 48 theorems)
+├── scripts/                              # Style, axiom, assumption, switch, bridge, export_mox_k, CI & GPU runners
 ├── verif/                                # Replayed Creusot 0.16.0/Why3 .coma files (115 files)
 └── why3find.proofs/                      # Replayed Creusot 0.16.0/Why3 proof artifacts (115 *.json files)
 ```

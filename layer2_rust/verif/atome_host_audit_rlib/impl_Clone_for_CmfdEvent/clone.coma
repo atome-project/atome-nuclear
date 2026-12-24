@@ -1,0 +1,17 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 65 9 65 27 *)
+
+(* <CmfdEvent as std::clone::Clone> *)
+
+use creusot.prelude.Any
+
+type t_CmfdEvent = Converged | RequestRenew | RequestFallback | Continue
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let clone_CmfdEvent [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 65 9 65 27]
+  (self: t_CmfdEvent) (return (x: t_CmfdEvent)) = (! bb0
+  [ bb0 = s0 [ s0 = [ &_ret <- self ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: t_CmfdEvent = Any.any_l () | & self: t_CmfdEvent = self ])
+  [ return (result: t_CmfdEvent) -> (! return {result}) ]

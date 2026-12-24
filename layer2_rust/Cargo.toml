@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: MIT
+
+
+# - workspace section                                                                  - #
+
+[workspace]
+resolver = "2"
+members = [
+  "host_audit",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+authors = ["atome-project <contact@buzzybis.com>", "BuzzY_ <contact@buzzybis.com>"]
+license = "MIT"
+rust-version = "1.89"
+publish = false
+
+[workspace.metadata.creusot]
+default-members = ["atome-host-audit"]
+
+# - lints section                                                                      - #
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)', 'cfg(kani)'] }
+unsafe_code = "forbid"
+missing_docs = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = 0 }
+unwrap_used = { level = "warn", priority = 1 }
+expect_used = { level = "warn", priority = 1 }
+panic = { level = "warn", priority = 1 }
+todo = { level = "warn", priority = 1 }
+unimplemented = { level = "warn", priority = 1 }
+unreachable = { level = "warn", priority = 1 }
+allow_attributes_without_reason = { level = "warn", priority = 1 }
+many_single_char_names = { level = "allow", priority = 1 }

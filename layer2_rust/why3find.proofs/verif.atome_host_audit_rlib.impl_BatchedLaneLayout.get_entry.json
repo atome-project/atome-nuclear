@@ -1,0 +1,17 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_branch_Option_usize": { "prover": "alt-ergo", "time": 0.017 },
+      "vc_elim_Break": { "prover": "alt-ergo", "time": 0.014 },
+      "vc_elim_Continue": { "prover": "alt-ergo", "time": 0.019 },
+      "vc_from_residual_Option_ref_T": {
+        "prover": "alt-ergo",
+        "time": 0.015
+      },
+      "vc_get_T": { "prover": "alt-ergo", "time": 0.018 },
+      "vc_get_entry_T": { "prover": "alt-ergo", "time": 0.061 },
+      "vc_offset": { "prover": "alt-ergo", "time": 0.016 }
+    }
+  }
+}

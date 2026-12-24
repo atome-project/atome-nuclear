@@ -1,32 +1,44 @@
 # SPDX-License-Identifier: MIT
-.PHONY: help build test test-no-sfr clippy doc-check fmt fmt-check cuda-check package-check check-all creusot kani docs-specs deny machete feature-powerset asan-io cuda-sanitize nextest msrv-check semver-check cov careful fuzz-smoke
+ROCQ_SWITCH ?= atome-rocq
+
+.PHONY: help build test test-no-sfr clippy doc-check fmt fmt-check cuda-check package-check check-all creusot kani layer2 opgraph export-mox-k-check rocq rocq-clean check-axioms check-axioms-strict check-assumptions check-rocq-switch check-bridge-map docs-specs deny machete feature-powerset asan-io cuda-sanitize nextest msrv-check semver-check cov careful fuzz-smoke
 
 help:
 	@echo "atome-nuclear Makefile targets:"
-	@echo "  build             Build the workspace (--locked)"
-	@echo "  test              Run all workspace tests and doc-tests (--locked)"
-	@echo "  test-no-sfr       Test atome-sdk with --no-default-features"
-	@echo "  clippy            Workspace clippy with -D warnings"
-	@echo "  doc-check         Build workspace rustdoc with -D warnings"
-	@echo "  fmt               Format all Rust sources (cargo fmt --all)"
-	@echo "  fmt-check         Check Rust fmt + 90-col Rust + 79-col CUDA style rules"
-	@echo "  cuda-check        Feature-gated CUDA check, clippy, and gate tests"
-	@echo "  deny              Check advisories, bans, licenses, and sources (cargo-deny)"
-	@echo "  machete           Check for unused dependencies (cargo-machete)"
-	@echo "  package-check     Package all 10 workspace crates (--no-verify --allow-dirty)"
-	@echo "  check-all         Run fmt-check, clippy, doc-check, test, test-no-sfr, cuda-check, deny, machete, package-check"
-	@echo "  feature-powerset  Test all feature combinations (cargo-hack)"
-	@echo "  asan-io           AddressSanitizer on atome-io"
-	@echo "  cuda-sanitize     NVIDIA compute-sanitizer (GPU hosts only)"
-	@echo "  nextest           Run tests via cargo-nextest plus doc-tests"
-	@echo "  msrv-check        Verify declared rust-version (cargo-msrv)"
-	@echo "  semver-check      Check public API semver compatibility"
-	@echo "  cov               Generate lcov.info coverage report (cargo-llvm-cov)"
-	@echo "  careful           Run tests with extra nightly stdlib/UB checks"
-	@echo "  fuzz-smoke        60s smoke fuzz of JSON/ATGTT/HDF5 parsers"
-	@echo "  creusot           Replay all 115 Creusot proofs in atome-nuclear-kernel"
-	@echo "  kani              Run all 28 Kani harnesses (nuclear-kernel + data)"
-	@echo "  docs-specs        Compile ATOME-SPEC-01/02 PDFs to export/"
+	@echo "  build                Build the workspace (--locked)"
+	@echo "  test                 Run all workspace tests and doc-tests (--locked)"
+	@echo "  test-no-sfr          Test atome-sdk with --no-default-features"
+	@echo "  clippy               Workspace clippy with -D warnings"
+	@echo "  doc-check            Build workspace rustdoc with -D warnings"
+	@echo "  fmt                  Format Rust (root + layer2_rust + opgraph + export_mox_k) and C++20"
+	@echo "  fmt-check            Check Rust fmt + 90-col Rust + 79-col CUDA/C++20 + 80-col Rocq style rules"
+	@echo "  cuda-check           Feature-gated CUDA check, clippy, and gate tests"
+	@echo "  rocq                 Build rocq/theories/*.v out-of-tree via Dune (rocq/_build/)"
+	@echo "  rocq-clean           Remove compiled Rocq/Dune build output under rocq/"
+	@echo "  check-axioms         Fail closed on uncommented Admitted/admit./Abort./Axiom/Parameter/Conjecture"
+	@echo "  check-axioms-strict  Same as check-axioms, plus require Qed. in every rocq/theories/*.v file"
+	@echo "  check-assumptions    Run Print Assumptions on all 26 headline Layer 1 theorems"
+	@echo "  check-rocq-switch    Verify installed opam packages match rocq/atome-rocq.opam.switch"
+	@echo "  check-bridge-map     Verify doc/BRIDGE-MAP.md matches Rocq theorems and live harnesses"
+	@echo "  export-mox-k-check   Verify rocq/theories/MoxKCoeffs.v matches Carbajo (2001) SHA-256"
+	@echo "  layer2               Test, clippy, Creusot-replay, and Kani-check layer2_rust/ (host_audit)"
+	@echo "  opgraph              Clippy + C++20 <-> Rust symbolic ExprDag tests on live CUDA kernels"
+	@echo "  deny                 Check advisories, bans, licenses, and sources (cargo-deny)"
+	@echo "  machete              Check for unused dependencies (cargo-machete)"
+	@echo "  package-check        Package all 10 workspace crates (--no-verify --allow-dirty)"
+	@echo "  check-all            Run fmt-check, rocq, check-rocq-switch, check-axioms-strict, check-assumptions, check-bridge-map, export-mox-k-check, layer2, clippy, doc-check, test, test-no-sfr, cuda-check, opgraph, deny, machete, package-check"
+	@echo "  feature-powerset     Test all feature combinations (cargo-hack)"
+	@echo "  asan-io              AddressSanitizer on atome-io"
+	@echo "  cuda-sanitize        NVIDIA compute-sanitizer (GPU hosts only)"
+	@echo "  nextest              Run tests via cargo-nextest plus doc-tests"
+	@echo "  msrv-check           Verify declared rust-version (cargo-msrv)"
+	@echo "  semver-check         Check public API semver compatibility"
+	@echo "  cov                  Generate lcov.info coverage report (cargo-llvm-cov)"
+	@echo "  careful              Run tests with extra nightly stdlib/UB checks"
+	@echo "  fuzz-smoke           60s smoke fuzz of JSON/ATGTT/HDF5 parsers"
+	@echo "  creusot              Replay all 115 Creusot proofs in atome-nuclear-kernel"
+	@echo "  kani                 Run all 28 Kani harnesses (nuclear-kernel + data)"
+	@echo "  docs-specs           Compile ATOME-SPEC-01/02 PDFs to export/"
 
 build:
 	cargo build --workspace --locked
@@ -45,11 +57,19 @@ doc-check:
 
 fmt:
 	cargo fmt --all
+	cd layer2_rust && cargo fmt --all
+	cd opgraph && cargo fmt --all
+	cd scripts/export_mox_k && cargo fmt --all
 
 fmt-check:
 	cargo fmt --all -- --check
+	cd layer2_rust && cargo fmt --all -- --check
+	cd opgraph && cargo fmt --all -- --check
+	cd scripts/export_mox_k && cargo fmt --all -- --check
 	./scripts/check_rust_style.sh
 	./scripts/check_cuda_style.sh
+	./scripts/check_cpp_style.sh
+	./scripts/check_rocq_style.sh
 
 cuda-check:
 	cargo check -p atome-cuda --features cuda --locked
@@ -57,6 +77,53 @@ cuda-check:
 	cargo check -p atome-cli --no-default-features --features cuda --locked
 	cargo clippy -p atome-cli --no-default-features --features cuda --all-targets -- -D warnings
 	cargo test -p atome-cli --no-default-features --features cuda cuda_feature_gate --locked
+
+rocq:
+	@if command -v dune >/dev/null 2>&1 && command -v rocq >/dev/null 2>&1; then \
+		cd rocq && dune build; \
+	elif command -v opam >/dev/null 2>&1 && opam switch list --color=never --short 2>/dev/null | grep -qx "$(ROCQ_SWITCH)"; then \
+		cd rocq && opam exec --switch="$(ROCQ_SWITCH)" -- dune build; \
+	else \
+		echo "error: neither 'dune'+'rocq' in PATH nor opam switch '$(ROCQ_SWITCH)' found."; \
+		echo "Provision an isolated opam switch (see rocq/README.md) before running 'make rocq'."; \
+		exit 1; \
+	fi
+
+rocq-clean:
+	rm -rf rocq/_build
+	find rocq -type f \( -name '*.vo' -o -name '*.vok' -o -name '*.vos' -o -name '*.glob' -o -name '.*.aux' -o -name '.*.cache' -o -name 'Makefile.coq*' \) -delete
+
+check-axioms:
+	./scripts/check_rocq_axioms.sh
+
+check-axioms-strict:
+	./scripts/check_rocq_axioms.sh --strict
+
+check-assumptions:
+	ROCQ_SWITCH="$(ROCQ_SWITCH)" ./scripts/check_rocq_assumptions.sh
+
+check-rocq-switch:
+	ROCQ_SWITCH="$(ROCQ_SWITCH)" ./scripts/check_rocq_switch.sh
+
+check-bridge-map:
+	./scripts/check_bridge_map.sh
+
+export-mox-k-check:
+	cargo run --manifest-path scripts/export_mox_k/Cargo.toml -- --check
+
+layer2:
+	cd layer2_rust && cargo test --workspace
+	cd layer2_rust && cargo clippy --workspace --all-targets -- -D warnings
+	cd layer2_rust && cargo creusot --replay
+	@if command -v cargo-kani >/dev/null 2>&1; then \
+		cd layer2_rust && cargo +stable kani --workspace --output-format terse; \
+	else \
+		echo "note: cargo-kani not installed; skipping Kani check"; \
+	fi
+
+opgraph:
+	cargo clippy --manifest-path opgraph/Cargo.toml --all-targets -- -D warnings
+	cargo test --manifest-path opgraph/Cargo.toml -- --nocapture
 
 creusot:
 	cargo creusot --replay -p atome-nuclear-kernel
@@ -128,7 +195,7 @@ fuzz-smoke:
 package-check:
 	cargo package --workspace --no-verify --allow-dirty
 
-check-all: fmt-check clippy doc-check test test-no-sfr cuda-check deny machete package-check
+check-all: fmt-check rocq check-rocq-switch check-axioms-strict check-assumptions check-bridge-map export-mox-k-check layer2 clippy doc-check test test-no-sfr cuda-check opgraph deny machete package-check
 
 docs-specs:
 	mkdir -p export

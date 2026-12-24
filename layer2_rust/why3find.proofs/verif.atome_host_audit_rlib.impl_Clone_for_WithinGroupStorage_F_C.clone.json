@@ -1,0 +1,17 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_clone_C": { "prover": "alt-ergo", "time": 0.017 },
+      "vc_clone_F": { "prover": "alt-ergo", "time": 0.017 },
+      "vc_clone_Vec_C_Global": { "prover": "alt-ergo", "time": 0.012 },
+      "vc_clone_Vec_F_Global": { "prover": "alt-ergo", "time": 0.016 },
+      "vc_clone_WithinGroupStorage_F_C": {
+        "prover": "alt-ergo",
+        "time": 0.044
+      },
+      "vc_elim_Full": { "prover": "alt-ergo", "time": 0.014 },
+      "vc_elim_SteadyCompact": { "prover": "alt-ergo", "time": 0.015 }
+    }
+  }
+}

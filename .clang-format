@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# BDE-inspired formatting for Atome C/C++20 shims (crates/atome-io/c/*.c):
+# BDE-inspired formatting for Atome C/C++20 files (crates/atome-io/c/*.c, opgraph/cpp/*.{h,cpp}):
 # 79-column lines, 4-space indent, left-aligned pointers, brace on newline
 # only for function definitions, and hand-grouped include blocks.
 

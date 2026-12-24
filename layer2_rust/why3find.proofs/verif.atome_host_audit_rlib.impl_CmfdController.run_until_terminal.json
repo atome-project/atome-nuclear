@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_elim_Some": { "prover": "alt-ergo", "time": 0.017 },
+      "vc_get_CmfdEvent": { "prover": "alt-ergo", "time": 0.016 },
+      "vc_len_CmfdEvent": { "prover": "alt-ergo", "time": 0.015 },
+      "vc_run_until_terminal": { "prover": "z3", "time": 0.012 },
+      "vc_step": { "prover": "alt-ergo", "time": 0.017 }
+    }
+  }
+}

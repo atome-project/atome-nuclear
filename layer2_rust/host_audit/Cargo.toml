@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT
+
+
+# - package section                                                                    - #
+
+[package]
+name = "atome-host-audit"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Creusot and Kani verified host-controller typestate and panic-freedom primitives"
+
+# - dependencies section                                                               - #
+
+[dependencies]
+creusot-std = "0.16"
+
+# - lints section                                                                      - #
+
+[lints]
+workspace = true

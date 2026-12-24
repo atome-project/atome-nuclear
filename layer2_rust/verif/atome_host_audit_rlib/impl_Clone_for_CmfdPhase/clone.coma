@@ -1,0 +1,17 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 49 9 49 27 *)
+
+(* <CmfdPhase as std::clone::Clone> *)
+
+use creusot.prelude.Any
+
+type t_CmfdPhase = Active | RenewCoarse | FallbackWielandt | Converged | Failed
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let clone_CmfdPhase [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 49 9 49 27]
+  (self: t_CmfdPhase) (return (x: t_CmfdPhase)) = (! bb0
+  [ bb0 = s0 [ s0 = [ &_ret <- self ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: t_CmfdPhase = Any.any_l () | & self: t_CmfdPhase = self ])
+  [ return (result: t_CmfdPhase) -> (! return {result}) ]

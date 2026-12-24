@@ -1,0 +1,26 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 81 9 81 27 *)
+
+(* <CmfdController as std::clone::Clone> *)
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+
+type t_CmfdPhase = Active | RenewCoarse | FallbackWielandt | Converged | Failed
+
+type t_CmfdController = {
+  phase: t_CmfdPhase;
+  steps: UInt64.t;
+  max_steps: UInt64.t;
+  renewals: UInt64.t;
+  max_renewals: UInt64.t;
+  has_full_storage: bool }
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let clone_CmfdController [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 81 9 81 27]
+  (self: t_CmfdController) (return (x: t_CmfdController)) = (! bb0
+  [ bb0 = s0 [ s0 = [ &_ret <- self ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: t_CmfdController = Any.any_l () | & self: t_CmfdController = self ])
+  [ return (result: t_CmfdController) -> (! return {result}) ]

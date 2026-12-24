@@ -1,0 +1,219 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 178 4 178 50 *)
+
+(* WithinGroupStorage<F, C> *)
+
+let%span slib = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 180 38 180 48
+let%span slib'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 178 21 178 25
+let%span slib'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 178 40 178 50
+let%span slib'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 176 14 176 49
+let%span slib'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 139 12 142 13
+let%span svec = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/vec.rs" 208 18 208 34
+let%span svec'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/vec.rs" 18 14 18 41
+let%span svec'1 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/vec.rs" 89 20 89 30
+let%span sinvariant = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/invariant.rs" 90 8 90 18
+let%span sseq = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/seq.rs" 693 20 693 20
+let%span sslice = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 349 18 349 96
+let%span sslice'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 350 18 350 55
+let%span sslice'1 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 155 20 155 37
+let%span sslice'2 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 160 20 160 37
+let%span sslice'3 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 20 20 20 30
+
+use creusot.slice.Slice64
+use seq.Seq
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+type t_Vec_F_Global
+
+type t_Vec_C_Global
+
+type t_WithinGroupStorage_F_C = Full t_Vec_F_Global t_Vec_C_Global | SteadyCompact t_Vec_C_Global
+
+type t_F
+
+type t_Option_ref_F = None | Some t_F
+
+let elim_Full (_x: t_WithinGroupStorage_F_C) (return (ops: t_Vec_F_Global) (compact: t_Vec_C_Global)) = any
+  [ _k (ops: t_Vec_F_Global) (compact: t_Vec_C_Global) -> {Full ops compact = _x} (! return {ops} {compact})
+  | _chk -> (! {[@expl:elim Full] match _x with
+      | Full _ _ -> true
+      | _ -> false
+      end}
+    any) ]
+
+predicate inv_F (_1: t_F)
+
+predicate invariant_ref_F [@inline:trivial] (self: t_F) = [%#sinvariant] inv_F self
+
+meta "rewrite_def" predicate invariant_ref_F
+
+predicate inv_ref_F [@inline:trivial] (_1: t_F) = invariant_ref_F _1
+
+meta "rewrite_def" predicate inv_ref_F
+
+predicate invariant_Seq_F [@inline:trivial] (self: Seq.seq t_F) =
+  [%#sseq] forall i: int. 0 <= i /\ i < Seq.length self -> inv_ref_F (Seq.get self i)
+
+meta "rewrite_def" predicate invariant_Seq_F
+
+predicate inv_Seq_F [@inline:trivial] (_1: Seq.seq t_F) = invariant_Seq_F _1
+
+meta "rewrite_def" predicate inv_Seq_F
+
+constant const_MAX: UInt64.t = (18446744073709551615: UInt64.t)
+
+function view_Vec_F_Global (self: t_Vec_F_Global) : Seq.seq t_F
+
+axiom view_Vec_F_Global_spec:
+  forall self: t_Vec_F_Global [view_Vec_F_Global self]. [%#svec'0] Seq.length (view_Vec_F_Global self)
+    <= UInt64.t'int const_MAX
+
+predicate invariant_Vec_F_Global (self: t_Vec_F_Global) = [%#svec'1] inv_Seq_F (view_Vec_F_Global self)
+
+predicate inv_Vec_F_Global (_1: t_Vec_F_Global)
+
+axiom inv_axiom: forall _1: t_Vec_F_Global [inv_Vec_F_Global _1]. inv_Vec_F_Global _1 -> invariant_Vec_F_Global _1
+
+predicate invariant_ref_Vec_F_Global [@inline:trivial] (self: t_Vec_F_Global) = [%#sinvariant] inv_Vec_F_Global self
+
+meta "rewrite_def" predicate invariant_ref_Vec_F_Global
+
+predicate inv_ref_Vec_F_Global [@inline:trivial] (_1: t_Vec_F_Global) = invariant_ref_Vec_F_Global _1
+
+meta "rewrite_def" predicate inv_ref_Vec_F_Global
+
+predicate invariant_slice_F (self: Slice64.slice t_F) = [%#sslice'3] inv_Seq_F (Slice64.view self)
+
+predicate inv_slice_F [@inline:trivial] (_1: Slice64.slice t_F) = invariant_slice_F _1
+
+meta "rewrite_def" predicate inv_slice_F
+
+predicate invariant_ref_slice_F [@inline:trivial] (self: Slice64.slice t_F) = [%#sinvariant] inv_slice_F self
+
+meta "rewrite_def" predicate invariant_ref_slice_F
+
+predicate inv_ref_slice_F [@inline:trivial] (_1: Slice64.slice t_F) = invariant_ref_slice_F _1
+
+meta "rewrite_def" predicate inv_ref_slice_F
+
+let deref_Vec_F_Global (self: t_Vec_F_Global) (return (x: Slice64.slice t_F)) =
+{[@stop_split] [@expl:deref 'self' type invariant] inv_ref_Vec_F_Global self}
+  any
+  [ return (result: Slice64.slice t_F) ->
+  {[@stop_split] [@expl:deref_Vec_F_Global ensures] ([@stop_split] [@expl:deref result type invariant] inv_ref_slice_F result)
+    /\ ([@stop_split] [@expl:deref ensures] [%#svec] Slice64.view result = view_Vec_F_Global self)}
+    (! return {result}) ]
+
+predicate inv_Option_ref_F (_1: t_Option_ref_F)
+
+axiom inv_axiom'0 [@rewrite]: forall _1: t_Option_ref_F [inv_Option_ref_F _1]. inv_Option_ref_F _1
+    = match _1 with
+      | None -> true
+      | Some f0 -> inv_ref_F f0
+      end
+
+predicate in_bounds_usize [@inline:trivial] (self: UInt64.t) (seq: Seq.seq t_F) =
+  [%#sslice'1] UInt64.t'int self < Seq.length seq
+
+meta "rewrite_def" predicate in_bounds_usize
+
+predicate has_value_usize [@inline:trivial] (self: UInt64.t) (seq: Seq.seq t_F) (out: t_F) =
+  [%#sslice'2] Seq.get seq (UInt64.t'int self) = out
+
+meta "rewrite_def" predicate has_value_usize
+
+let get_F (self: Slice64.slice t_F) (index: UInt64.t) (return (x: t_Option_ref_F)) =
+{[@stop_split] [@expl:get 'self' type invariant] inv_ref_slice_F self}
+  any
+  [ return (result: t_Option_ref_F) ->
+  {[@stop_split] [@expl:get_F ensures] ([@stop_split] [@expl:get result type invariant] inv_Option_ref_F result)
+    /\ ([@stop_split] [@expl:get ensures #0] [%#sslice] in_bounds_usize index (Slice64.view self)
+      -> (exists r: t_F. result = Some r /\ has_value_usize index (Slice64.view self) r))
+    /\ ([@stop_split] [@expl:get ensures #1] [%#sslice'0] in_bounds_usize index (Slice64.view self) \/ result = None)}
+    (! return {result}) ]
+
+type t_C
+
+predicate inv_C (_1: t_C)
+
+predicate invariant_ref_C [@inline:trivial] (self: t_C) = [%#sinvariant] inv_C self
+
+meta "rewrite_def" predicate invariant_ref_C
+
+predicate inv_ref_C [@inline:trivial] (_1: t_C) = invariant_ref_C _1
+
+meta "rewrite_def" predicate inv_ref_C
+
+predicate invariant_Seq_C [@inline:trivial] (self: Seq.seq t_C) =
+  [%#sseq] forall i: int. 0 <= i /\ i < Seq.length self -> inv_ref_C (Seq.get self i)
+
+meta "rewrite_def" predicate invariant_Seq_C
+
+predicate inv_Seq_C [@inline:trivial] (_1: Seq.seq t_C) = invariant_Seq_C _1
+
+meta "rewrite_def" predicate inv_Seq_C
+
+function view_Vec_C_Global (self: t_Vec_C_Global) : Seq.seq t_C
+
+axiom view_Vec_C_Global_spec:
+  forall self: t_Vec_C_Global [view_Vec_C_Global self]. [%#svec'0] Seq.length (view_Vec_C_Global self)
+    <= UInt64.t'int const_MAX
+
+predicate invariant_Vec_C_Global (self: t_Vec_C_Global) = [%#svec'1] inv_Seq_C (view_Vec_C_Global self)
+
+predicate inv_Vec_C_Global (_1: t_Vec_C_Global)
+
+axiom inv_axiom'1: forall _1: t_Vec_C_Global [inv_Vec_C_Global _1]. inv_Vec_C_Global _1 -> invariant_Vec_C_Global _1
+
+predicate inv_WithinGroupStorage_F_C (_1: t_WithinGroupStorage_F_C)
+
+axiom inv_axiom'2 [@rewrite]:
+  forall _1: t_WithinGroupStorage_F_C [inv_WithinGroupStorage_F_C _1]. inv_WithinGroupStorage_F_C _1
+    = match _1 with
+      | Full ops compact -> inv_Vec_F_Global ops /\ inv_Vec_C_Global compact
+      | SteadyCompact f0 -> inv_Vec_C_Global f0
+      end
+
+predicate invariant_ref_WithinGroupStorage_F_C [@inline:trivial] (self: t_WithinGroupStorage_F_C) =
+  [%#sinvariant] inv_WithinGroupStorage_F_C self
+
+meta "rewrite_def" predicate invariant_ref_WithinGroupStorage_F_C
+
+predicate inv_ref_WithinGroupStorage_F_C [@inline:trivial] (_1: t_WithinGroupStorage_F_C) =
+  invariant_ref_WithinGroupStorage_F_C _1
+
+meta "rewrite_def" predicate inv_ref_WithinGroupStorage_F_C
+
+predicate has_full_F [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 137 4 137 34] (self: t_WithinGroupStorage_F_C) =
+  [%#slib'3] match self with
+    | Full _ _ -> true
+    | SteadyCompact _ -> false
+    end
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let get_full_F [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 178 4 178 50]
+  (self: t_WithinGroupStorage_F_C) (g: UInt64.t) (return (x: t_Option_ref_F)) =
+{[@stop_split] [@expl:get_full 'self' type invariant] [%#slib'0] inv_ref_WithinGroupStorage_F_C self}
+  (! bb0
+  [ bb0 = any
+    [ br0 (x0: t_Vec_F_Global) (x1: t_Vec_C_Global) -> {self = Full x0 x1} (! bb4)
+    | br1 (x0: t_Vec_C_Global) -> {self = SteadyCompact x0} (! bb3) ]
+  | bb3 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ]
+  | bb4 = s0
+    [ s0 = elim_Full {self} (fun (rops: t_Vec_F_Global) (rcompact: t_Vec_C_Global) -> [ &ops <- rops ] s1)
+    | s1 = deref_Vec_F_Global [%#slib] {ops} (fun (_x: Slice64.slice t_F) -> [ &_8 <- _x ] s2)
+    | s2 = get_F [%#slib] {_8} {g} (fun (_x: t_Option_ref_F) -> [ &_ret <- _x ] s3)
+    | s3 = return {_ret} ] ]
+  [ & _ret: t_Option_ref_F = Any.any_l ()
+  | & self: t_WithinGroupStorage_F_C = self
+  | & g: UInt64.t = g
+  | & ops: t_Vec_F_Global = Any.any_l ()
+  | & _8: Slice64.slice t_F = Any.any_l () ])
+  [ return (result: t_Option_ref_F) ->
+  {[@stop_split] [@expl:get_full_F ensures] ([@stop_split] [@expl:get_full result type invariant] [%#slib'1] inv_Option_ref_F result)
+    /\ ([@stop_split] [@expl:get_full ensures] [%#slib'2] not has_full_F self -> result = None)}
+    (! return {result}) ]

@@ -158,5 +158,15 @@ done < <(find "$RUST_ROOT/crates" -name target -prune -o -maxdepth 2 -name 'Carg
 while IFS= read -r f; do
     file_list+=("$f")
 done < <(find "$RUST_ROOT/crates" -name target -prune -o \( -path '*/src/*.rs' -o -path '*/tests/*.rs' -o -name 'build.rs' \) -print | sort)
+for extra in "$RUST_ROOT/layer2_rust" "$RUST_ROOT/opgraph" "$RUST_ROOT/scripts/export_mox_k"; do
+    if [[ -d "$extra" ]]; then
+        while IFS= read -r f; do
+            file_list+=("$f")
+        done < <(find "$extra" -name target -prune -o -name 'Cargo.toml' -print | sort)
+        while IFS= read -r f; do
+            file_list+=("$f")
+        done < <(find "$extra" -name target -prune -o \( -path '*/src/*.rs' -o -path '*/tests/*.rs' \) -print | sort)
+    fi
+done
 
 awk "$awk_prog" "${file_list[@]}"

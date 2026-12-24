@@ -27,7 +27,7 @@ jobs:
           path: atome-core
       - name: Install system HDF5 and C++20 compiler (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config g++
+        run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config g++ clang
       - name: Install pinned clang-format 23.1.0 (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -61,6 +61,82 @@ jobs:
       - working-directory: atome-nuclear
         run: make package-check
 
+  rocq-replay:
+    name: Rocq 9.3.1 / Flocq / Interval Replay & Switch-Lock Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up opam
+        uses: ocaml/setup-ocaml@v3
+        with:
+          opam-pin: false
+          ocaml-compiler: 5.3.0
+      - name: Install system dependencies for Rocq/Flocq opam depexts
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgmp-dev pkg-config clang
+      - name: Check Rocq opam switch cache
+        id: check-rocq-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: _opam
+          key: rocq-opam-${{ runner.os }}-5.3.0-${{ hashFiles('rocq/atome-rocq.opam.switch') }}
+          lookup-only: true
+      - name: Clear base _opam before restoring full Rocq switch cache
+        if: steps.check-rocq-cache.outputs.cache-hit == 'true'
+        run: rm -rf _opam
+      - name: Cache installed Rocq/Flocq/Interval opam switch
+        id: cache-rocq
+        uses: actions/cache@v5
+        with:
+          path: _opam
+          key: rocq-opam-${{ runner.os }}-5.3.0-${{ hashFiles('rocq/atome-rocq.opam.switch') }}
+      - name: Install exact versions parsed from rocq/atome-rocq.opam.switch
+        if: steps.cache-rocq.outputs.cache-hit != 'true'
+        run: |
+          opam repo add --all-switches --set-default coq-released https://rocq-prover.org/opam/released
+          PKGS="$(python3 - <<'PY'
+          import pathlib, re
+          text = pathlib.Path("rocq/atome-rocq.opam.switch").read_text(encoding="utf-8")
+          block = re.search(r"installed:\s*\[(.*?)\]", text, flags=re.DOTALL).group(1)
+          tracked = {
+              "rocq-core", "rocq-runtime", "rocq-prover", "rocq-stdlib",
+              "coq-flocq", "coq-interval", "coq-coquelicot",
+              "rocq-mathcomp-ssreflect", "rocq-bignums", "dune",
+          }
+          out = []
+          for tok in re.findall(r'"([^"]+)"', block):
+              name, ver = tok.split(".", 1)
+              if name in tracked:
+                  out.append(f"{name}.{ver}")
+          print(" ".join(sorted(out)))
+          PY
+          )"
+          echo "Installing locked packages: ${PKGS}"
+          opam install --yes --jobs="$(nproc)" ${PKGS}
+      - name: Verify installed opam versions match rocq/atome-rocq.opam.switch
+        run: opam exec -- make check-rocq-switch
+      - name: Build Rocq proofs out-of-tree (Dune) & audit 48 headline theorems
+        run: |
+          opam exec -- make rocq
+          make check-axioms-strict
+          opam exec -- make check-assumptions
+
+  opgraph-and-export:
+    name: MoxKCoeffs Freshness & ExprDag Op-Graph (Layer 3)
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Install clang++ (C++20)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
+      - name: Verify MoxKCoeffs.v freshness (standalone SHA-256 check)
+        run: make export-mox-k-check
+      - name: Clippy & symbolic ExprDag op-graph equivalence on live CUDA kernels
+        run: make opgraph
+
   hygiene:
     runs-on: ubuntu-latest
     env:
@@ -87,7 +163,7 @@ jobs:
           atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
           EOF
       - working-directory: atome-nuclear
-        run: shellcheck -S error scripts/ci.sh scripts/check_rust_style.sh scripts/check_cuda_style.sh
+        run: shellcheck -S error scripts/*.sh
       - working-directory: atome-nuclear
         run: make deny
       - working-directory: atome-nuclear
@@ -187,7 +263,7 @@ jobs:
         run: cargo check --workspace --all-targets --locked
 
   kani-verify:
-    name: Kani 0.68.0 Bounded Model Checking (28 harnesses)
+    name: Kani 0.68.0 Bounded Model Checking (28 + 3 harnesses)
     runs-on: ubuntu-latest
     env:
       KANI_VERSION: 0.68.0
@@ -228,24 +304,31 @@ jobs:
           EOF
       - working-directory: atome-nuclear
         run: make kani
+      - name: Run Kani harnesses in layer2_rust (atome-host-audit)
+        working-directory: atome-nuclear/layer2_rust
+        run: cargo +stable kani --workspace --output-format terse
 
   # Single required aggregator check for branch protection. (Creusot Why3 replay runs
-  # locally via `make creusot` until the shared Creusot/Why3 GHCR image is published.)
+  # locally via `make creusot` / `make layer2` until the shared GHCR image is published.)
   ci-gate:
     name: Required CI Gate
     if: always()
-    needs: [rust-and-proofs, hygiene, feature-powerset, asan-io, msrv, kani-verify]
+    needs: [rust-and-proofs, rocq-replay, opgraph-and-export, hygiene, feature-powerset, asan-io, msrv, kani-verify]
     runs-on: ubuntu-latest
     steps:
       - name: Require all CI jobs to succeed
         run: |
           echo "rust-and-proofs=${{ needs.rust-and-proofs.result }}"
+          echo "rocq-replay=${{ needs.rocq-replay.result }}"
+          echo "opgraph-and-export=${{ needs.opgraph-and-export.result }}"
           echo "hygiene=${{ needs.hygiene.result }}"
           echo "feature-powerset=${{ needs.feature-powerset.result }}"
           echo "asan-io=${{ needs.asan-io.result }}"
           echo "msrv=${{ needs.msrv.result }}"
           echo "kani-verify=${{ needs.kani-verify.result }}"
           test "${{ needs.rust-and-proofs.result }}" = "success"
+          test "${{ needs.rocq-replay.result }}" = "success"
+          test "${{ needs.opgraph-and-export.result }}" = "success"
           test "${{ needs.hygiene.result }}" = "success"
           test "${{ needs.feature-powerset.result }}" = "success"
           test "${{ needs.asan-io.result }}" = "success"

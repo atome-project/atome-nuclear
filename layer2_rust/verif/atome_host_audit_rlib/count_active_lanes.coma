@@ -1,0 +1,116 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 428 0 428 49 *)
+
+let%span slib = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 429 21 429 28
+let%span slib'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 430 16 430 23
+let%span slib'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 433 14 433 30
+let%span slib'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 434 14 434 24
+let%span slib'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 432 16 432 29
+let%span slib'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 431 16 431 33
+let%span slib'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 435 30 435 41
+let%span slib'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 438 22 438 23
+let%span slib'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 438 12 438 23
+let%span slib'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 440 13 440 14
+let%span slib'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 440 8 440 14
+let%span slib'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 426 10 426 32
+let%span sslice = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 335 18 335 22
+let%span sslice'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 349 18 349 96
+let%span sslice'1 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 350 18 350 55
+let%span sslice'2 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 155 20 155 37
+let%span sslice'3 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 160 20 160 37
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span swell_founded = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/well_founded.rs" 43 8 43 33
+
+use creusot.int.UInt64
+use seq.Seq
+use creusot.slice.Slice64
+use creusot.prelude.Any
+use int.Int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
+  [%#swell_founded] ge_log_Int self 0 /\ gt_log_Int self other
+
+meta "rewrite_def" predicate well_founded_relation_Int
+
+let len_bool (self: Slice64.slice bool) (return (x: UInt64.t)) = any
+  [ return (result: UInt64.t) -> {[@stop_split] [@expl:len ensures] [%#sslice] Seq.length (Slice64.view self)
+    = UInt64.t'int result}
+    (! return {result}) ]
+
+type t_Option_ref_bool = None | Some bool
+
+predicate in_bounds_usize [@inline:trivial] (self: UInt64.t) (seq: Seq.seq bool) =
+  [%#sslice'2] UInt64.t'int self < Seq.length seq
+
+meta "rewrite_def" predicate in_bounds_usize
+
+predicate has_value_usize [@inline:trivial] (self: UInt64.t) (seq: Seq.seq bool) (out: bool) =
+  [%#sslice'3] Seq.get seq (UInt64.t'int self) = out
+
+meta "rewrite_def" predicate has_value_usize
+
+let get_bool (self: Slice64.slice bool) (index: UInt64.t) (return (x: t_Option_ref_bool)) = any
+  [ return (result: t_Option_ref_bool) ->
+  {[@stop_split] [@expl:get_bool ensures] ([@stop_split] [@expl:get ensures #0] [%#sslice'0] in_bounds_usize index (Slice64.view self)
+      -> (exists r: bool. result = Some r /\ has_value_usize index (Slice64.view self) r))
+    /\ ([@stop_split] [@expl:get ensures #1] [%#sslice'1] in_bounds_usize index (Slice64.view self) \/ result = None)}
+    (! return {result}) ]
+
+let elim_Some (_x: t_Option_ref_bool) (return (f0: bool)) = any
+  [ _k (f0: bool) -> {Some f0 = _x} (! return {f0})
+  | _chk -> (! {[@expl:elim Some] match _x with
+      | Some _ -> true
+      | _ -> false
+      end}
+    any) ]
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let count_active_lanes [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 428 0 428 49]
+  (mask: Slice64.slice bool) (return (x: UInt64.t)) = (! bb0
+  [ bb0 = s0 [ s0 = [ &active <- [%#slib] (0: UInt64.t) ] s1 | s1 = [ &i <- [%#slib'0] (0: UInt64.t) ] s2 | s2 = bb1 ]
+  | bb1 = bb1invariant
+    [ bb1 = {[@expl:loop variant] well_founded_relation_Int variant_old_bb1 ([%#slib'1] Seq.length (Slice64.view mask)
+      - UInt64.t'int i)}
+      bb1invariant
+    | bb1invariant = {[@expl:loop invariant #0] [%#slib'4] UInt64.t'int i <= Seq.length (Slice64.view mask)}
+      {[@expl:loop invariant #1] [%#slib'3] UInt64.t'int active <= UInt64.t'int i}
+      (! [ &variant_old_bb1 <- [%#slib'1] Seq.length (Slice64.view mask) - UInt64.t'int i ] s0)
+      [ s0 = len_bool [%#slib'2] {mask} (fun (_x: UInt64.t) -> [ &_20 <- _x ] s1)
+      | s1 = [ &_18 <- UInt64.lt i _20 ] s2
+      | s2 = any [ br0 -> {_18 = false} (! bb12) | br1 -> {_18} (! bb4) ] ]
+      [ bb4 = s0
+        [ s0 = get_bool [%#slib'5] {mask} {i} (fun (_x: t_Option_ref_bool) -> [ &_23 <- _x ] s1)
+        | s1 = any [ br0 -> {_23 = None} (! bb11) | br1 (x0: bool) -> {_23 = Some x0} (! bb7) ] ]
+      | bb7 = s0
+        [ s0 = elim_Some {_23} (fun (r0: bool) -> [ &is_on <- r0 ] s1)
+        | s1 = any [ br0 -> {is_on = false} (! bb11) | br1 -> {is_on} (! bb8) ] ]
+      | bb8 = s0
+        [ s0 = UInt64.add [%#slib'7] {active} {[%#slib'6] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &active <- _x ] s1)
+        | s1 = bb11 ]
+      | bb11 = s0
+        [ s0 = UInt64.add [%#slib'9] {i} {[%#slib'8] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &i <- _x ] s1)
+        | s1 = bb1 ] ] ]
+  | bb12 = s0 [ s0 = [ &_ret <- active ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: UInt64.t = Any.any_l ()
+  | & mask: Slice64.slice bool = mask
+  | & active: UInt64.t = Any.any_l ()
+  | & i: UInt64.t = Any.any_l ()
+  | & _18: bool = Any.any_l ()
+  | & _20: UInt64.t = Any.any_l ()
+  | & _23: t_Option_ref_bool = Any.any_l ()
+  | & is_on: bool = Any.any_l ()
+  | & variant_old_bb1: int = Any.any_l () ])
+  [ return (result: UInt64.t) -> {[@stop_split] [@expl:count_active_lanes ensures] [%#slib'10] UInt64.t'int result
+    <= Seq.length (Slice64.view mask)}
+    (! return {result}) ]

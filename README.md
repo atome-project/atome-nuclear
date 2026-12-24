@@ -12,10 +12,12 @@ It builds directly on the physics-agnostic verified foundation in [`atome-core`]
 
 ## Verified Baseline
 
-- **Creusot deductive proofs:** `115` proved files in `atome-nuclear-kernel` (`make creusot`; `344` combined with `atome-core`'s `229`).
-- **Kani symbolic `f64` harnesses:** `28` harnesses (`26` `atome-nuclear-kernel` + `2` `atome-data`; `39` combined with `atome-core`'s `11`).
+- **Layer 1 Rocq proofs:** `9` modules (`AtomeNuclear`, **`48/48`** audited headline theorems, **`72` total `Qed.`** incl. helpers, `0 Admitted`) in `rocq/theories/` (`make rocq && make check-assumptions`) + SHA-256 `scripts/export_mox_k/`.
+- **Creusot deductive proofs:** `115` proved files in `atome-nuclear-kernel` (`make creusot`) + `24` in isolated `layer2_rust/host_audit/` (`make layer2`).
+- **Kani symbolic `f64` harnesses:** `28` harnesses (`26` `atome-nuclear-kernel` + `2` `atome-data`) + `3` in `layer2_rust/host_audit/`.
+- **Layer 3 live CUDA `ExprDag` equivalence:** `opgraph/` (`3` unit + `7` integration tests, `40` CTA perms, `8/8` negative mutations) compiled directly against `crates/atome-cuda/kernels/{cmfd_resident,cram16_batched,subchannel_th}.cu`.
 - **CUDA launch safety:** `111/111` `CheckedLaunch` sites across 5 header-free C++20 `.cu` kernel files (`79` `KernelSig` entries).
-- **Formatting & lints:** zero warnings under `CARGO_ENCODED_RUSTFLAGS="-Dwarnings"` and `clippy --workspace --all-targets -- -D warnings`, exact 90-column Rust / 79-column CUDA style checkers.
+- **Formatting & lints:** `#![forbid(unsafe_code)]` on `atome-nuclear-kernel` and `layer2_rust/`, zero warnings under `CARGO_ENCODED_RUSTFLAGS="-Dwarnings"` and `clippy --workspace --all-targets -- -D warnings`, exact 90-column Rust / 79-column CUDA & C++20 / 80-column Rocq style checkers.
 
 ## Toolchain, MSRV, HDF5 & Error Strategy
 
@@ -55,9 +57,15 @@ make careful           # Extra nightly stdlib/UB assertions (cargo-careful)
 make fuzz-smoke        # 60s smoke fuzz of JSON/ATGTT/HDF5 parsers (cargo-fuzz)
 make package-check     # Verify crates.io package tarballs (cargo package --workspace)
 make check-all         # Run fmt-check, clippy, doc-check, test, test-no-sfr, cuda-check, deny, machete, package-check
-make creusot           # Replay all 115 Creusot proof files in atome-nuclear-kernel
-make kani              # Run all 28 Kani harnesses (cargo +stable kani)
-make docs-specs        # Compile ATOME-SPEC-01/02 PDFs to export/
+make creusot             # Replay all 115 Creusot proof files in atome-nuclear-kernel
+make kani                # Run all 28 Kani harnesses (cargo +stable kani)
+make rocq                # Build all 9 Rocq Layer 1 modules (AtomeNuclear, Dune out-of-tree)
+make check-assumptions   # Audit all 48 headline Layer 1 theorems
+make check-bridge-map    # Verify 48/48 doc/BRIDGE-MAP.md bijection
+make export-mox-k-check  # Verify MoxKCoeffs.v SHA-256 against Carbajo (2001) generator
+make layer2              # Test, clippy, Creusot, and Kani check layer2_rust/ (host_audit)
+make opgraph             # C++20 <-> Rust ExprDag tests on live crates/atome-cuda/kernels/
+make docs-specs          # Compile ATOME-SPEC-01/02 PDFs to export/
 ```
 
 ---
@@ -70,8 +78,11 @@ make docs-specs        # Compile ATOME-SPEC-01/02 PDFs to export/
 | `verif/` | Replayed Creusot / Why3 `.coma` verification modules (`115` files) |
 | `why3find.proofs/` | Replayed Why3 proof session records (`115` `.json` files) |
 | `deny.toml` | `cargo-deny` v2 policy (licenses, advisories, bans, sources) |
+| `rocq/` | Layer 1 `AtomeNuclear` Rocq `9.3.1` + Flocq + Interval proofs (`9` files, `48/48` headline / `72` `Qed.`) |
+| `layer2_rust/` | Isolated `host_audit` Layer 2 verification workspace (`24` Creusot proofs, `3` Kani) |
+| `opgraph/` | Layer 3 C++20/Rust symbolic `ExprDag` harness compiling live `crates/atome-cuda/kernels/` |
 | `doc/specs/` | Formal specifications (`ATOME-SPEC-01` physics & `ATOME-SPEC-02` numerics) |
-| `doc/` | Overview, roadmap, validation thresholds, and documentation license |
+| `doc/` | Overview, problem spec, proof layers, bridge map, TCB boundaries, gates, architecture guide, roadmap, thresholds, and doc license |
 | `scripts/` | Style checkers (`check_rust_style.sh`, `check_cuda_style.sh`), CI, and GPU benchmark runners |
 | `fuzz/` | Targeted `cargo-fuzz` harnesses (manifest JSON, core-map JSON, `.atgtt`, HDF5 statepoint) |
 | `.github/workflows/` | GitHub Actions CI (`ci.yml`) and weekly verification (`weekly.yml`) |

@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_compact_groups_F": { "prover": "alt-ergo", "time": 0.022 },
+      "vc_elim_Full": { "prover": "alt-ergo", "time": 0.014 },
+      "vc_elim_SteadyCompact": { "prover": "alt-ergo", "time": 0.013 },
+      "vc_len_C": { "prover": "alt-ergo", "time": 0.021 }
+    }
+  }
+}

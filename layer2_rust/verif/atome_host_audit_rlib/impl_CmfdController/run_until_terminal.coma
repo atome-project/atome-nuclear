@@ -1,0 +1,210 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 283 4 283 71 *)
+
+(* CmfdController *)
+
+let%span slib = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 291 52 291 73
+let%span slib'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 292 20 292 27
+let%span slib'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 296 18 296 36
+let%span slib'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 297 18 297 30
+let%span slib'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 295 20 295 58
+let%span slib'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 294 20 294 33
+let%span slib'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 293 20 293 39
+let%span slib'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 301 31 301 44
+let%span slib'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 302 16 302 29
+let%span slib'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 304 17 304 18
+let%span slib'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 304 12 304 18
+let%span slib'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 278 15 278 28
+let%span slib'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 279 14 279 27
+let%span slib'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 280 14 280 66
+let%span slib'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 281 14 281 38
+let%span slib'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 282 14 282 88
+let%span slib'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 191 12 193 88
+let%span slib'16 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 233 15 233 28
+let%span slib'17 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 234 14 234 27
+let%span slib'18 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 235 14 235 52
+let%span slib'19 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 236 14 236 58
+let%span slib'20 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 237 14 237 46
+let%span slib'21 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 238 14 238 52
+let%span slib'22 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 239 14 239 66
+let%span slib'23 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 240 14 240 54
+let%span slib'24 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 241 14 241 97
+let%span slib'25 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 242 14 242 88
+let%span slib'26 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 201 12 204 13
+let%span sslice = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 335 18 335 22
+let%span sslice'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 349 18 349 96
+let%span sslice'1 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 350 18 350 55
+let%span sslice'2 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 155 20 155 37
+let%span sslice'3 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 160 20 160 37
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span swell_founded = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/well_founded.rs" 43 8 43 33
+
+use creusot.int.UInt64
+use creusot.prelude.MutBorrow
+use seq.Seq
+use creusot.slice.Slice64
+use creusot.prelude.Any
+use int.Int
+
+type t_CmfdPhase = Active | RenewCoarse | FallbackWielandt | Converged | Failed
+
+type t_CmfdController = {
+  phase: t_CmfdPhase;
+  steps: UInt64.t;
+  max_steps: UInt64.t;
+  renewals: UInt64.t;
+  max_renewals: UInt64.t;
+  has_full_storage: bool }
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
+  [%#swell_founded] ge_log_Int self 0 /\ gt_log_Int self other
+
+meta "rewrite_def" predicate well_founded_relation_Int
+
+type t_CmfdEvent = Converged'0 | RequestRenew'0 | RequestFallback'0 | Continue'0
+
+let len_CmfdEvent (self: Slice64.slice t_CmfdEvent) (return (x: UInt64.t)) = any
+  [ return (result: UInt64.t) -> {[@stop_split] [@expl:len ensures] [%#sslice] Seq.length (Slice64.view self)
+    = UInt64.t'int result}
+    (! return {result}) ]
+
+predicate inv [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 189 4 189 29] (self: t_CmfdController) =
+  [%#slib'15] UInt64.t'int self.steps <= UInt64.t'int self.max_steps
+  /\ UInt64.t'int self.renewals <= UInt64.t'int self.max_renewals
+  /\ (self.phase = FallbackWielandt -> self.has_full_storage)
+
+type t_Option_ref_CmfdEvent = None | Some t_CmfdEvent
+
+predicate in_bounds_usize [@inline:trivial] (self: UInt64.t) (seq: Seq.seq t_CmfdEvent) =
+  [%#sslice'2] UInt64.t'int self < Seq.length seq
+
+meta "rewrite_def" predicate in_bounds_usize
+
+predicate has_value_usize [@inline:trivial] (self: UInt64.t) (seq: Seq.seq t_CmfdEvent) (out: t_CmfdEvent) =
+  [%#sslice'3] Seq.get seq (UInt64.t'int self) = out
+
+meta "rewrite_def" predicate has_value_usize
+
+let get_CmfdEvent (self: Slice64.slice t_CmfdEvent) (index: UInt64.t) (return (x: t_Option_ref_CmfdEvent)) = any
+  [ return (result: t_Option_ref_CmfdEvent) ->
+  {[@stop_split] [@expl:get_CmfdEvent ensures] ([@stop_split] [@expl:get ensures #0] [%#sslice'0] in_bounds_usize index (Slice64.view self)
+      -> (exists r: t_CmfdEvent. result = Some r /\ has_value_usize index (Slice64.view self) r))
+    /\ ([@stop_split] [@expl:get ensures #1] [%#sslice'1] in_bounds_usize index (Slice64.view self) \/ result = None)}
+    (! return {result}) ]
+
+let elim_Some (_x: t_Option_ref_CmfdEvent) (return (f0: t_CmfdEvent)) = any
+  [ _k (f0: t_CmfdEvent) -> {Some f0 = _x} (! return {f0})
+  | _chk -> (! {[@expl:elim Some] match _x with
+      | Some _ -> true
+      | _ -> false
+      end}
+    any) ]
+
+predicate is_terminal [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 199 4 199 37] (self: t_CmfdController) =
+  [%#slib'26] match self.phase with
+    | Converged | Failed -> true
+    | Active | RenewCoarse | FallbackWielandt -> false
+    end
+
+let step (self: MutBorrow.t t_CmfdController) (event: t_CmfdEvent) (return (x: ())) =
+{[@stop_split] [@expl:step requires] [%#slib'16] inv self.current}
+  any
+  [ return (result: ()) ->
+  {[@stop_split] [@expl:step ensures] ([@stop_split] [@expl:step ensures #0] [%#slib'17] inv self.final)
+    /\ ([@stop_split] [@expl:step ensures #1] [%#slib'18] self.final.max_steps = self.current.max_steps)
+    /\ ([@stop_split] [@expl:step ensures #2] [%#slib'19] self.final.max_renewals = self.current.max_renewals)
+    /\ ([@stop_split] [@expl:step ensures #3] [%#slib'20] ge_log_Int (UInt64.t'int self.final.steps) (UInt64.t'int self.current.steps))
+    /\ ([@stop_split] [@expl:step ensures #4] [%#slib'21] ge_log_Int (UInt64.t'int self.final.renewals) (UInt64.t'int self.current.renewals))
+    /\ ([@stop_split] [@expl:step ensures #5] [%#slib'22] self.final.has_full_storage = self.current.has_full_storage)
+    /\ ([@stop_split] [@expl:step ensures #6] [%#slib'23] is_terminal self.current -> self.final = self.current)
+    /\ ([@stop_split] [@expl:step ensures #7] [%#slib'24] not is_terminal self.current
+      -> gt_log_Int (UInt64.t'int self.final.steps) (UInt64.t'int self.current.steps) \/ is_terminal self.final)
+    /\ ([@stop_split] [@expl:step ensures #8] [%#slib'25] not self.current.has_full_storage
+    -> self.final.phase <> FallbackWielandt)}
+    (! return {result}) ]
+
+predicate resolve_refmut_CmfdController [@inline:trivial] (_1: MutBorrow.t t_CmfdController) = _1.final = _1.current
+
+meta "rewrite_def" predicate resolve_refmut_CmfdController
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let run_until_terminal [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 283 4 283 71]
+  (self: MutBorrow.t t_CmfdController) (events: Slice64.slice t_CmfdEvent) (return (x: UInt64.t)) =
+{[@stop_split] [@expl:run_until_terminal requires] [%#slib'10] inv self.current}
+  (! bb0
+  [ bb0 = s0
+    [ s0 = [ &has_full0 <- [%#slib] self.current.has_full_storage ] s1
+    | s1 = [ &i <- [%#slib'0] (0: UInt64.t) ] s2
+    | s2 = [ &_old <- self.final ] s3
+    | s3 = bb2 ]
+  | bb2 = bb2invariant
+    [ bb2 = {[@expl:loop variant] well_founded_relation_Int variant_old_bb2 ([%#slib'1] Seq.length (Slice64.view events)
+      - UInt64.t'int i)}
+      bb2invariant
+    | bb2invariant = {[@expl:inferred invariant: unchanged value] _old = self.final}
+      {[@expl:loop invariant #0] [%#slib'5] UInt64.t'int i <= Seq.length (Slice64.view events)}
+      {[@expl:loop invariant #1] [%#slib'4] inv self.current}
+      {[@expl:loop invariant #2] [%#slib'3] self.current.has_full_storage = has_full0}
+      (! [ &variant_old_bb2 <- [%#slib'1] Seq.length (Slice64.view events) - UInt64.t'int i ] s0)
+      [ s0 = len_CmfdEvent [%#slib'2] {events} (fun (_x: UInt64.t) -> [ &_33 <- _x ] s1)
+      | s1 = [ &_31 <- UInt64.lt i _33 ] s2
+      | s2 = any [ br0 -> {_31 = false} (! bb18) | br1 -> {_31} (! bb5) ] ]
+      [ bb5 = any
+        [ br0 -> {self.current.phase = Active} (! bb6)
+        | br1 -> {self.current.phase = RenewCoarse} (! bb6)
+        | br2 -> {self.current.phase = FallbackWielandt} (! bb6)
+        | br3 -> {self.current.phase = Converged} (! bb8)
+        | br4 -> {self.current.phase = Failed} (! bb8) ]
+      | bb6 = s0 [ s0 = [ &_36 <- false ] s1 | s1 = bb9 ]
+      | bb8 = s0 [ s0 = [ &_36 <- true ] s1 | s1 = bb9 ]
+      | bb9 = any [ br0 -> {_36 = false} (! bb11) | br1 -> {_36} (! bb10) ]
+      | bb11 = s0
+        [ s0 = get_CmfdEvent [%#slib'6] {events} {i} (fun (_x: t_Option_ref_CmfdEvent) -> [ &_40 <- _x ] s1)
+        | s1 = any [ br0 -> {_40 = None} (! bb17) | br1 (x0: t_CmfdEvent) -> {_40 = Some x0} (! bb14) ] ]
+      | bb14 = s0
+        [ s0 = elim_Some {_40} (fun (r0: t_CmfdEvent) -> [ &ev <- r0 ] s1)
+        | s1 = MutBorrow.borrow_mut <t_CmfdController> {self.current}
+            (fun (_bor: MutBorrow.t t_CmfdController) ->
+              [ &_46 <- _bor ] [ &self <- { self with current = _bor.final } ] s2)
+        | s2 = step [%#slib'7] {_46} {ev} (fun (_x: ()) -> [ &_45 <- _x ] s3)
+        | s3 = bb17 ]
+      | bb17 = s0
+        [ s0 = UInt64.add [%#slib'9] {i} {[%#slib'8] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &i <- _x ] s1)
+        | s1 = bb2 ] ] ]
+  | bb10 = s0 [ s0 = -{resolve_refmut_CmfdController self}- s1 | s1 = bb19 ]
+  | bb18 = s0 [ s0 = -{resolve_refmut_CmfdController self}- s1 | s1 = bb19 ]
+  | bb19 = s0 [ s0 = [ &_ret <- i ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: UInt64.t = Any.any_l ()
+  | & self: MutBorrow.t t_CmfdController = self
+  | & events: Slice64.slice t_CmfdEvent = events
+  | & has_full0: bool = Any.any_l ()
+  | & i: UInt64.t = Any.any_l ()
+  | & _31: bool = Any.any_l ()
+  | & _33: UInt64.t = Any.any_l ()
+  | & _36: bool = Any.any_l ()
+  | & _40: t_Option_ref_CmfdEvent = Any.any_l ()
+  | & ev: t_CmfdEvent = Any.any_l ()
+  | & _45: () = Any.any_l ()
+  | & _46: MutBorrow.t t_CmfdController = Any.any_l ()
+  | & _old: t_CmfdController = Any.any_l ()
+  | & variant_old_bb2: int = Any.any_l () ])
+  [ return (result: UInt64.t) ->
+  {[@stop_split] [@expl:run_until_terminal ensures] ([@stop_split] [@expl:run_until_terminal ensures #0] [%#slib'11] inv self.final)
+    /\ ([@stop_split] [@expl:run_until_terminal ensures #1] [%#slib'12] self.final.has_full_storage
+      = self.current.has_full_storage)
+    /\ ([@stop_split] [@expl:run_until_terminal ensures #2] [%#slib'13] UInt64.t'int result
+      <= Seq.length (Slice64.view events))
+    /\ ([@stop_split] [@expl:run_until_terminal ensures #3] [%#slib'14] not self.current.has_full_storage
+    -> self.final.phase <> FallbackWielandt)}
+    (! return {result}) ]

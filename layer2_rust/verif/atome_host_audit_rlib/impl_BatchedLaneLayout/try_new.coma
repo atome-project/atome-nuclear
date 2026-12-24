@@ -1,0 +1,133 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 351 4 351 67 *)
+
+(* BatchedLaneLayout *)
+
+let%span slib = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 352 21 352 50
+let%span slib'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 352 21 352 51
+let%span slib'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 344 14 349 5
+let%span snum = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/num.rs" 428 20 429 89
+let%span snum'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/num.rs" 432 26 432 26
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sops = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/ops.rs" 690 18 693 9
+let%span sops'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/ops.rs" 704 18 704 32
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+type t_Option_usize = None | Some UInt64.t
+
+constant const_MIN: UInt64.t = (0: UInt64.t)
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+constant const_MAX: UInt64.t = (18446744073709551615: UInt64.t)
+
+let checked_mul (self: UInt64.t) (rhs: UInt64.t) (return (x: t_Option_usize)) = any
+  [ return (result: t_Option_usize) ->
+  {[@stop_split] [@expl:checked_mul ensures] ([@stop_split] [@expl:checked_mul ensures #0] [%#snum] (result = None)
+      = (UInt64.t'int self * UInt64.t'int rhs < UInt64.t'int const_MIN
+      \/ gt_log_Int (UInt64.t'int self * UInt64.t'int rhs) (UInt64.t'int const_MAX)))
+    /\ ([@stop_split] [@expl:checked_mul ensures #1] [%#snum'0] forall r: UInt64.t. result = Some r
+      -> UInt64.t'int r = UInt64.t'int self * UInt64.t'int rhs)}
+    (! return {result}) ]
+
+type t_Option_never = None'0 | Some'0 ()
+
+type t_ControlFlow_Option_never_usize = Continue UInt64.t | Break t_Option_never
+
+predicate inv_never [@inline:trivial] (_1: ()) = false
+
+meta "rewrite_def" predicate inv_never
+
+predicate inv_Option_never (_1: t_Option_never)
+
+axiom inv_axiom [@rewrite]: forall _1: t_Option_never [inv_Option_never _1]. inv_Option_never _1
+    = match _1 with
+      | None'0 -> true
+      | Some'0 f0 -> inv_never f0
+      end
+
+predicate inv_ControlFlow_Option_never_usize (_1: t_ControlFlow_Option_never_usize)
+
+axiom inv_axiom'0 [@rewrite]:
+  forall _1: t_ControlFlow_Option_never_usize [inv_ControlFlow_Option_never_usize _1]. inv_ControlFlow_Option_never_usize _1
+    = match _1 with
+      | Continue f0 -> true
+      | Break f0 -> inv_Option_never f0
+      end
+
+let branch_Option_usize (self: t_Option_usize) (return (x: t_ControlFlow_Option_never_usize)) = any
+  [ return (result: t_ControlFlow_Option_never_usize) ->
+  {[@stop_split] [@expl:branch_Option_usize ensures] ([@stop_split] [@expl:branch result type invariant] inv_ControlFlow_Option_never_usize result)
+    /\ ([@stop_split] [@expl:branch ensures] [%#sops] match self with
+      | Some v -> result = Continue v
+      | None -> result = Break (None'0)
+      end)}
+    (! return {result}) ]
+
+let elim_Break (_x: t_ControlFlow_Option_never_usize) (return (f0: t_Option_never)) = any
+  [ _k (f0: t_Option_never) -> {Break f0 = _x} (! return {f0})
+  | _chk -> (! {[@expl:elim Break] match _x with
+      | Break _ -> true
+      | _ -> false
+      end}
+    any) ]
+
+type t_BatchedLaneLayout = { n_lanes: UInt64.t; n_groups: UInt64.t }
+
+type t_Option_BatchedLaneLayout = None'1 | Some'1 t_BatchedLaneLayout
+
+let from_residual_Option_BatchedLaneLayout (residual: t_Option_never) (return (x: t_Option_BatchedLaneLayout)) =
+{[@stop_split] [@expl:from_residual 'residual' type invariant] inv_Option_never residual}
+  any
+  [ return (result: t_Option_BatchedLaneLayout) -> {[@stop_split] [@expl:from_residual ensures] [%#sops'0] result
+    = None'1}
+    (! return {result}) ]
+
+let elim_Continue (_x: t_ControlFlow_Option_never_usize) (return (f0: UInt64.t)) = any
+  [ _k (f0: UInt64.t) -> {Continue f0 = _x} (! return {f0})
+  | _chk -> (! {[@expl:elim Continue] match _x with
+      | Continue _ -> true
+      | _ -> false
+      end}
+    any) ]
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let try_new [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 351 4 351 67]
+  (n_lanes'0: UInt64.t) (n_groups'0: UInt64.t) (return (x: t_Option_BatchedLaneLayout)) = (! bb0
+  [ bb0 = s0
+    [ s0 = checked_mul [%#slib] {n_lanes'0} {n_groups'0} (fun (_x: t_Option_usize) -> [ &_8 <- _x ] s1)
+    | s1 = branch_Option_usize [%#slib'0] {_8} (fun (_x: t_ControlFlow_Option_never_usize) -> [ &_7 <- _x ] s2)
+    | s2 = any
+      [ br0 (x0: UInt64.t) -> {_7 = Continue x0} (! bb5) | br1 (x0: t_Option_never) -> {_7 = Break x0} (! bb6) ] ]
+  | bb6 = s0
+    [ s0 = elim_Break {_7} (fun (r0: t_Option_never) -> [ &residual <- r0 ] s1)
+    | s1 = from_residual_Option_BatchedLaneLayout [%#slib'0] {residual}
+        (fun (_x: t_Option_BatchedLaneLayout) -> [ &_ret <- _x ] s2)
+    | s2 = return {_ret} ]
+  | bb5 = s0
+    [ s0 = elim_Continue {_7} (fun (r0: UInt64.t) -> [ &val' <- r0 ] s1)
+    | s1 = [ &_16 <- { n_lanes = n_lanes'0; n_groups = n_groups'0 } ] s2
+    | s2 = [ &_ret <- Some'1 _16 ] s3
+    | s3 = return {_ret} ] ]
+  [ & _ret: t_Option_BatchedLaneLayout = Any.any_l ()
+  | & n_lanes'0: UInt64.t = n_lanes'0
+  | & n_groups'0: UInt64.t = n_groups'0
+  | & _7: t_ControlFlow_Option_never_usize = Any.any_l ()
+  | & _8: t_Option_usize = Any.any_l ()
+  | & residual: t_Option_never = Any.any_l ()
+  | & val': UInt64.t = Any.any_l ()
+  | & _16: t_BatchedLaneLayout = Any.any_l () ])
+  [ return (result: t_Option_BatchedLaneLayout) -> {[@stop_split] [@expl:try_new ensures] [%#slib'1] match result with
+      | Some'1 layout -> layout.n_lanes = n_lanes'0
+      /\ layout.n_groups = n_groups'0
+      /\ UInt64.t'int layout.n_lanes * UInt64.t'int layout.n_groups <= UInt64.t'int const_MAX
+      | None'1 -> gt_log_Int (UInt64.t'int n_lanes'0 * UInt64.t'int n_groups'0) (UInt64.t'int const_MAX)
+      end}
+    (! return {result}) ]

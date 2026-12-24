@@ -18,7 +18,36 @@
 //! assert_eq!(zai_encode_checked(92, 238, 0), Some(922_380));
 //! assert_eq!(zai_decode_checked(922_380), Some((92, 238, 0)));
 //! ```
+//!
+//! Split a 5-zone SFR assembly column into symmetric axial layers:
+//!
+//! ```
+//! use atome_nuclear_kernel::axial::axial_zone_layers;
+//!
+//! assert_eq!(axial_zone_layers(40), Some((4, 6, 20, 6, 4)));
+//! ```
+//!
+//! Step the odCMFD prolongation damping ladder and inspect its exact power-of-two weight:
+//!
+//! ```
+//! use atome_nuclear_kernel::damping::{damping_level_next, damping_omega};
+//!
+//! let level = damping_level_next(0, true);
+//! assert_eq!(level, 1);
+//! assert!((damping_omega(level) - 0.5).abs() < f64::EPSILON);
+//! ```
+//!
+//! Compute zero-stable variable-step BDF-2 weights:
+//!
+//! ```
+//! use atome_nuclear_kernel::pcqm_ctrl::bdf2_coeffs_f64;
+//!
+//! let (a0, a1, a2) = bdf2_coeffs_f64(1.0, 1.0)?;
+//! assert!((a0 + a1 + a2).abs() < 1.0e-15);
+//! # Ok::<(), atome_nuclear_kernel::SolverErr>(())
+//! ```
 
+#![forbid(unsafe_code)]
 #![cfg_attr(
     creusot,
     allow(

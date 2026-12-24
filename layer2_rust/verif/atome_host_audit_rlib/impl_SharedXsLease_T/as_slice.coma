@@ -1,0 +1,80 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 411 4 411 37 *)
+
+(* SharedXsLease<'t, T> *)
+
+let%span slib = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 411 21 411 25
+let%span slib'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 411 30 411 37
+let%span sinvariant = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/invariant.rs" 90 8 90 18
+let%span sseq = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/seq.rs" 693 20 693 20
+let%span sslice = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 20 20 20 30
+
+use creusot.slice.Slice64
+use creusot.int.UInt64
+use creusot.prelude.Any
+use seq.Seq
+use int.Int
+
+type t_T
+
+type t_SharedXsLease_T = { data: Slice64.slice t_T; generation: UInt64.t }
+
+predicate inv_T (_1: t_T)
+
+predicate invariant_ref_T [@inline:trivial] (self: t_T) = [%#sinvariant] inv_T self
+
+meta "rewrite_def" predicate invariant_ref_T
+
+predicate inv_ref_T [@inline:trivial] (_1: t_T) = invariant_ref_T _1
+
+meta "rewrite_def" predicate inv_ref_T
+
+predicate invariant_Seq_T [@inline:trivial] (self: Seq.seq t_T) =
+  [%#sseq] forall i: int. 0 <= i /\ i < Seq.length self -> inv_ref_T (Seq.get self i)
+
+meta "rewrite_def" predicate invariant_Seq_T
+
+predicate inv_Seq_T [@inline:trivial] (_1: Seq.seq t_T) = invariant_Seq_T _1
+
+meta "rewrite_def" predicate inv_Seq_T
+
+predicate invariant_slice_T (self: Slice64.slice t_T) = [%#sslice] inv_Seq_T (Slice64.view self)
+
+predicate inv_slice_T [@inline:trivial] (_1: Slice64.slice t_T) = invariant_slice_T _1
+
+meta "rewrite_def" predicate inv_slice_T
+
+predicate invariant_ref_slice_T [@inline:trivial] (self: Slice64.slice t_T) = [%#sinvariant] inv_slice_T self
+
+meta "rewrite_def" predicate invariant_ref_slice_T
+
+predicate inv_ref_slice_T [@inline:trivial] (_1: Slice64.slice t_T) = invariant_ref_slice_T _1
+
+meta "rewrite_def" predicate inv_ref_slice_T
+
+predicate inv_SharedXsLease_T (_1: t_SharedXsLease_T)
+
+axiom inv_axiom [@rewrite]: forall _1: t_SharedXsLease_T [inv_SharedXsLease_T _1]. inv_SharedXsLease_T _1
+    = inv_ref_slice_T _1.data
+
+predicate invariant_ref_SharedXsLease_T [@inline:trivial] (self: t_SharedXsLease_T) =
+  [%#sinvariant] inv_SharedXsLease_T self
+
+meta "rewrite_def" predicate invariant_ref_SharedXsLease_T
+
+predicate inv_ref_SharedXsLease_T [@inline:trivial] (_1: t_SharedXsLease_T) = invariant_ref_SharedXsLease_T _1
+
+meta "rewrite_def" predicate inv_ref_SharedXsLease_T
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let as_slice_T [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/layer2_rust/host_audit/src/lib.rs" 411 4 411 37]
+  (self: t_SharedXsLease_T) (return (x: Slice64.slice t_T)) =
+{[@stop_split] [@expl:as_slice 'self' type invariant] [%#slib] inv_ref_SharedXsLease_T self}
+  (! bb0
+  [ bb0 = s0 [ s0 = [ &_ret <- self.data ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: Slice64.slice t_T = Any.any_l () | & self: t_SharedXsLease_T = self ])
+  [ return (result: Slice64.slice t_T) ->
+  {[@stop_split] [@expl:as_slice result type invariant] [%#slib'0] inv_ref_slice_T result}
+    (! return {result}) ]
