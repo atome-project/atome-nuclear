@@ -1121,7 +1121,7 @@ impl MultiGroupOperator {
         Self::assemble_impl(mode, mesh, xs, precond, pattern, None)
     }
 
-    /// Assembles a steady-state forward `SP3` operator directly into [`CompactSp3`] matrices
+    /// Assembles a steady-state forward `SP3` operator directly into `CompactSp3` matrices
     /// (bypassing full `2x2` BSR allocation) and expands only `nu_sig_f` and `chi`.
     ///
     /// # Errors

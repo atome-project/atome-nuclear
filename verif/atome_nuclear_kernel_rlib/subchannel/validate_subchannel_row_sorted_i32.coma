@@ -1,31 +1,31 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 432 0 436 9 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 439 0 443 9 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span swell_founded = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/well_founded.rs" 43 8 43 33
-let%span ssubchannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 437 16 437 28
-let%span ssubchannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 438 28 438 29
-let%span ssubchannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 438 22 438 29
-let%span ssubchannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 438 14 438 30
-let%span ssubchannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 440 15 440 19
-let%span ssubchannel'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 445 14 445 27
-let%span ssubchannel'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 446 20 446 21
-let%span ssubchannel'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 446 14 446 21
-let%span ssubchannel'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 444 16 444 102
-let%span ssubchannel'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 443 16 443 41
-let%span ssubchannel'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 447 11 447 21
-let%span ssubchannel'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 447 37 447 38
-let%span ssubchannel'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 447 33 447 38
-let%span ssubchannel'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 447 25 447 39
-let%span ssubchannel'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 450 13 450 14
-let%span ssubchannel'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 450 8 450 14
-let%span ssubchannel'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 448 19 448 24
-let%span ssubchannel'16 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 452 4 452 8
-let%span ssubchannel'17 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 422 11 422 36
-let%span ssubchannel'18 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 423 11 423 73
-let%span ssubchannel'19 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 424 11 424 48
-let%span ssubchannel'20 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 425 10 425 76
-let%span ssubchannel'21 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 341 8 343 41
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span swell_founded = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/well_founded.rs" 43 8 43 33
+let%span ssubchannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 444 16 444 28
+let%span ssubchannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 445 28 445 29
+let%span ssubchannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 445 22 445 29
+let%span ssubchannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 445 14 445 30
+let%span ssubchannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 447 15 447 19
+let%span ssubchannel'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 452 14 452 27
+let%span ssubchannel'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 453 20 453 21
+let%span ssubchannel'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 453 14 453 21
+let%span ssubchannel'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 451 16 451 16
+let%span ssubchannel'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 450 16 450 41
+let%span ssubchannel'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 454 11 454 21
+let%span ssubchannel'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 454 37 454 38
+let%span ssubchannel'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 454 33 454 38
+let%span ssubchannel'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 454 25 454 39
+let%span ssubchannel'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 457 13 457 14
+let%span ssubchannel'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 457 8 457 14
+let%span ssubchannel'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 455 19 455 24
+let%span ssubchannel'16 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 459 4 459 8
+let%span ssubchannel'17 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 429 11 429 36
+let%span ssubchannel'18 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 430 11 430 73
+let%span ssubchannel'19 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 431 11 431 48
+let%span ssubchannel'20 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 432 10 432 76
+let%span ssubchannel'21 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 341 8 341 8
 
 use creusot.slice.Slice64
 use creusot.int.UInt64
@@ -56,7 +56,7 @@ meta "compute_max_steps" 1000000
 
 meta "select_lsinst" "all"
 
-let validate_subchannel_row_sorted_i32 [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 432 0 436 9]
+let validate_subchannel_row_sorted_i32 [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 439 0 443 9]
   (row: UInt64.t) (row_ptr: Slice64.slice Int32.t) (col_idx: Slice64.slice Int32.t) (return (x: bool)) =
 {[@stop_split] [@expl:validate_subchannel_row_sorted_i32 requires] ([@stop_split] [@expl:validate_subchannel_row_sorted_i32 requires #0] [%#ssubchannel'17] UInt64.t'int row
       + 1

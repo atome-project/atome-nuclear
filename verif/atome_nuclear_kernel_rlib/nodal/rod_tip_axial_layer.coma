@@ -1,17 +1,17 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 219 0 224 27 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 229 0 234 27 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 225 45 225 55
-let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 228 15 228 36
-let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 228 39 228 40
-let%span snodal'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 228 15 228 40
-let%span snodal'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 232 34 232 35
-let%span snodal'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 232 21 232 36
-let%span snodal'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 232 21 232 49
-let%span snodal'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 234 21 234 22
-let%span snodal'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 234 8 234 22
-let%span snodal'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 209 10 217 1
-let%span snodal'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 197 8 202 37
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 235 45 235 55
+let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 238 15 238 36
+let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 238 39 238 40
+let%span snodal'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 238 15 238 40
+let%span snodal'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 242 34 242 35
+let%span snodal'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 242 21 242 36
+let%span snodal'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 242 21 242 49
+let%span snodal'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 244 21 244 22
+let%span snodal'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 244 8 244 22
+let%span snodal'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 219 10 227 1
+let%span snodal'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 207 8 212 37
 
 use creusot.int.UInt64
 use creusot.prelude.Any
@@ -23,7 +23,7 @@ type tup2_usize_usize = { f0: UInt64.t; f1: UInt64.t }
 
 type t_Option_tup2_usize_usize = None | Some tup2_usize_usize
 
-predicate rod_span_valid [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 190 0 195 9] (active_lo: int) (active_hi: int) (n_active: int) (ins_layers: int) =
+predicate rod_span_valid [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 200 0 205 9] (active_lo: int) (active_hi: int) (n_active: int) (ins_layers: int) =
   [%#snodal'9] 0 <= active_lo
   /\ active_lo <= active_hi
   /\ active_hi < UInt64.t'int const_MAX
@@ -37,7 +37,7 @@ meta "compute_max_steps" 1000000
 
 meta "select_lsinst" "all"
 
-let rod_tip_axial_layer [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 219 0 224 27]
+let rod_tip_axial_layer [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 229 0 234 27]
   (active_lo: UInt64.t) (active_hi: UInt64.t) (n_active: UInt64.t) (ins_layers: UInt64.t)
   (return (x: t_Option_tup2_usize_usize)) = (! bb0
   [ bb0 = s0

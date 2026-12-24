@@ -1,11 +1,11 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 39 0 39 78 *)
 
-let%span sslice = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/std/slice.rs" 331 18 331 22
+let%span sslice = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 335 18 335 22
 let%span scram_lu = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 40 4 40 15
 let%span scram_lu'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 40 24 40 56
 let%span scram_lu'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 40 4 40 56
 let%span scram_lu'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_lu.rs" 37 10 37 72
-let%span sperm = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/perm.rs" 83 10 83 45
+let%span sperm = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/perm.rs" 190 10 190 45
 let%span sperm'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/perm.rs" 23 8 27 60
 
 use creusot.slice.Slice64
@@ -14,8 +14,8 @@ use seq.Seq
 use creusot.prelude.Any
 use int.Int
 
-let len_usize (self_: Slice64.slice UInt64.t) (return (x: UInt64.t)) = any
-  [ return (result: UInt64.t) -> {[@stop_split] [@expl:len ensures] [%#sslice] Seq.length (Slice64.view self_)
+let len_usize (self: Slice64.slice UInt64.t) (return (x: UInt64.t)) = any
+  [ return (result: UInt64.t) -> {[@stop_split] [@expl:len ensures] [%#sslice] Seq.length (Slice64.view self)
     = UInt64.t'int result}
     (! return {result}) ]
 

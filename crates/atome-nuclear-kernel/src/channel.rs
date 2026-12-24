@@ -71,7 +71,7 @@ pub fn select_upwind_source(j: usize, n_z: usize, forward_flow: bool) -> UpwindS
 pub fn seq_diff_sum_real(s: Seq<Real>, k: Int) -> Real {
     pearlite! {
         if k <= 0 {
-            Real::from_int(0)
+            Real::zero()
         } else {
             seq_diff_sum_real(s, k - 1) + (s[k] - s[k - 1])
         }
@@ -104,7 +104,7 @@ pub fn is_boiling_alarm_real(t_na: Real, t_sat: Real, margin: Real) -> bool {
 
 /// Proves that passing the boiling guard with `margin > 0` implies strictly subcooled liquid sodium.
 #[logic]
-#[requires(margin > Real::from_int(0))]
+#[requires(margin > Real::zero())]
 #[requires(!is_boiling_alarm_real(t_na, t_sat, margin))]
 #[ensures(t_na < t_sat && boiling_margin_real(t_na, t_sat) > margin)]
 pub fn boiling_guard_guarantees_subcooled(t_na: Real, t_sat: Real, margin: Real) {}

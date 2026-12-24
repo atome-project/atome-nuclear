@@ -1,16 +1,16 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1379 0 1389 1 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
 let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1366 11 1366 107
 let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1367 11 1367 49
-let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1368 11 1368 66
-let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1369 11 1369 81
+let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1368 11 1368 56
+let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1369 11 1369 71
 let%span sclosures'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1370 10 1370 54
-let%span sclosures'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1371 10 1371 84
-let%span sclosures'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1373 4 1374 73
-let%span sclosures'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1376 10 1376 79
-let%span sclosures'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1377 10 1377 79
-let%span sclosures'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1378 10 1378 99
+let%span sclosures'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1371 10 1371 78
+let%span sclosures'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1373 4 1374 67
+let%span sclosures'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1376 10 1376 74
+let%span sclosures'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1377 10 1377 73
+let%span sclosures'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1378 10 1378 94
 let%span sclosures'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1069 16 1069 70
 let%span sclosures'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1074 16 1074 91
 let%span sclosures'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1079 16 1079 59
@@ -146,11 +146,11 @@ goal vc_cheng_todreas_domain_valid:
   ([%#sclosures] Real.(<=) (Real.(/) (FromInt.from_int 1067) (FromInt.from_int 1000)) r
     /\ Real.(<=) r (Real.(/) (FromInt.from_int 27) (FromInt.from_int 20)))
   -> ([%#sclosures'0] Real.(<) log_re_l log_re /\ Real.(<) log_re log_re_t)
-  -> ([%#sclosures'1] gt_log_Real f_lam (FromInt.from_int 0) /\ gt_log_Real f_turb (FromInt.from_int 0))
-  -> ([%#sclosures'2] gt_log_Real one_minus_psi_cbrt (FromInt.from_int 0) /\ gt_log_Real psi_cbrt (FromInt.from_int 0))
+  -> ([%#sclosures'1] gt_log_Real f_lam Real.zero /\ gt_log_Real f_turb Real.zero)
+  -> ([%#sclosures'2] gt_log_Real one_minus_psi_cbrt Real.zero /\ gt_log_Real psi_cbrt Real.zero)
   -> ([@stop_split] [@expl:cheng_todreas_domain_valid ensures] ([@stop_split] [@expl:cheng_todreas_domain_valid ensures #0] [%#sclosures'3] gt_log_Real (ct_laminar_poly_real r) (FromInt.from_int 30))
-  /\ ([@stop_split] [@expl:cheng_todreas_domain_valid ensures #1] [%#sclosures'4] gt_log_Real (ct_turbulent_log_poly_real log_hw) (Real.(/) (FromInt.from_int 1) (FromInt.from_int 5)))
-  /\ ([@stop_split] [@expl:cheng_todreas_domain_valid ensures #2] [%#sclosures'5] Real.(<) (Real.(+) log10_300_ub_real (Real.(*) ct_slope_l_real (Real.(-) r (FromInt.from_int 1)))) (Real.(+) (FromInt.from_int 4) (Real.(*) ct_slope_t_real (Real.(-) r (FromInt.from_int 1)))))
-  /\ ([@stop_split] [@expl:cheng_todreas_domain_valid ensures #3] [%#sclosures'6] Real.(<) (FromInt.from_int 0) (ct_intermittency_real log_re log_re_l log_re_t))
-  /\ ([@stop_split] [@expl:cheng_todreas_domain_valid ensures #4] [%#sclosures'7] Real.(<) (ct_intermittency_real log_re log_re_l log_re_t) (FromInt.from_int 1))
-  /\ ([@stop_split] [@expl:cheng_todreas_domain_valid ensures #5] [%#sclosures'8] gt_log_Real (ct_transition_blend_real f_lam f_turb one_minus_psi_cbrt psi_cbrt) (FromInt.from_int 0)))
+  /\ ([@stop_split] [@expl:cheng_todreas_domain_valid ensures #1] [%#sclosures'4] gt_log_Real (ct_turbulent_log_poly_real log_hw) (Real.(/) Real.one (FromInt.from_int 5)))
+  /\ ([@stop_split] [@expl:cheng_todreas_domain_valid ensures #2] [%#sclosures'5] Real.(<) (Real.(+) log10_300_ub_real (Real.(*) ct_slope_l_real (Real.(-) r Real.one))) (Real.(+) (FromInt.from_int 4) (Real.(*) ct_slope_t_real (Real.(-) r Real.one))))
+  /\ ([@stop_split] [@expl:cheng_todreas_domain_valid ensures #3] [%#sclosures'6] Real.(<) Real.zero (ct_intermittency_real log_re log_re_l log_re_t))
+  /\ ([@stop_split] [@expl:cheng_todreas_domain_valid ensures #4] [%#sclosures'7] Real.(<) (ct_intermittency_real log_re log_re_l log_re_t) Real.one)
+  /\ ([@stop_split] [@expl:cheng_todreas_domain_valid ensures #5] [%#sclosures'8] gt_log_Real (ct_transition_blend_real f_lam f_turb one_minus_psi_cbrt psi_cbrt) Real.zero))

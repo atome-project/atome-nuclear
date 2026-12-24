@@ -57,27 +57,27 @@ pub fn wielandt_shift_real(k: Real, k_prev: Real, delta_min: Real, c_s: Real) ->
 /// Proves adaptive Wielandt shift clamp prevents shift singularity (`k_s >= k + delta_min > k > 0`)
 /// and preserves a strictly positive RHS prefactor `1/k - 1/k_s > 0`.
 #[logic]
-#[requires(k > Real::from_int(0))]
-#[requires(delta_min > Real::from_int(0))]
-#[requires(c_s >= Real::from_int(0))]
+#[requires(k > Real::zero())]
+#[requires(delta_min > Real::zero())]
+#[requires(c_s >= Real::zero())]
 #[ensures({
     let k_s = wielandt_shift_real(k, k_prev, delta_min, c_s);
     k_s >= k + delta_min
         && k_s > k
-        && k_s > Real::from_int(0)
-        && Real::from_int(1) / k - Real::from_int(1) / k_s > Real::from_int(0)
+        && k_s > Real::zero()
+        && Real::one() / k - Real::one() / k_s > Real::zero()
 })]
 pub fn wielandt_shift_no_singularity(k: Real, k_prev: Real, delta_min: Real, c_s: Real) {}
 
 /// Proves dynamically raising `k_s` by `step > 0` preserves `k_s' > k + delta_min` and `1/k - 1/k_s' > 0`.
 #[logic]
-#[requires(k > Real::from_int(0) && delta_min > Real::from_int(0) && step > Real::from_int(0))]
+#[requires(k > Real::zero() && delta_min > Real::zero() && step > Real::zero())]
 #[requires(k_s >= k + delta_min)]
 #[ensures({
     let k_next = k_s + step;
     k_next > k_s
         && k_next >= k + delta_min
-        && Real::from_int(1) / k - Real::from_int(1) / k_next > Real::from_int(0)
+        && Real::one() / k - Real::one() / k_next > Real::zero()
 })]
 pub fn wielandt_shift_raise_preserves_positivity(
     k: Real,

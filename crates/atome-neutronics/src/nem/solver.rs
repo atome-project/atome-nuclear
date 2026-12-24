@@ -109,6 +109,9 @@ pub struct TrigonalNemSolver {
     pub(super) config: TrigonalNemConfig,
 }
 
+/// Converged nodal eigenvalue stats `(keff, outer_iters, nodal_updates, max_d_hat_residual, residual)`.
+type NodalFinalStats = (f64, usize, usize, f64, f64);
+
 impl TrigonalNemSolver {
     // constructors
     /// Creates a new [`TrigonalNemSolver`] with the specified configuration.
@@ -286,7 +289,7 @@ impl TrigonalNemSolver {
         } else {
             ng
         };
-        let scat_flat = FlatScatter::build(xs)?;
+        let scat_flat = std::sync::Arc::new(FlatScatter::build(xs)?);
 
         let mut dhat = DhatState::new(mesh, xs, &scat_flat);
         let ts3 = prof_setup.then(std::time::Instant::now);
@@ -307,14 +310,14 @@ impl TrigonalNemSolver {
             let copy = fvm_within.clone();
             (fvm_within, copy)
         };
-        let mut nem_op = build_nodal_operator(
+        let nem_op = build_nodal_operator(
             self.config,
             nc,
             ng,
             mesh.cell_volumes().to_vec(),
             nem_init_within,
             preconds,
-            scat_flat.clone(),
+            std::sync::Arc::clone(&scat_flat),
             has_upscatter,
             first_upscatter_group,
             xs,
@@ -387,7 +390,7 @@ impl TrigonalNemSolver {
                 &scat_flat,
                 &fvm_backup,
                 &mut dhat,
-                &mut nem_op,
+                nem_op,
                 &mut cmfd_accel,
                 &mut sweep_ws,
                 &mut dhat_scratch,
@@ -405,7 +408,7 @@ impl TrigonalNemSolver {
                 &scat_flat,
                 &fvm_backup,
                 &mut dhat,
-                &mut nem_op,
+                nem_op,
                 &mut sweep_ws,
                 &mut dhat_scratch,
                 state,
@@ -1018,7 +1021,7 @@ impl TrigonalNemSolver {
         scat_flat: &FlatScatter,
         fvm_within: &[WithinGroupOperator],
         dhat: &mut DhatState,
-        nem_op: &mut NodalOperator,
+        mut nem_op: NodalOperator,
         cmfd: &mut Nem1gCmfdAccel,
         sweep_ws: &mut NemSweepWorkspace,
         dhat_scratch: &mut DhatScratch,
@@ -1108,7 +1111,7 @@ impl TrigonalNemSolver {
                 fvm_within,
                 compact_asm,
                 dhat,
-                nem_op,
+                &mut nem_op,
                 cmfd,
                 sweep_ws,
                 dhat_scratch,
@@ -1182,9 +1185,9 @@ impl TrigonalNemSolver {
                 && dphi < tol.flux_tol
                 && dq < tol.fiss_tol
             {
-                let res = eigen_residual(nem_op, false, *k, phi)?;
+                let res = eigen_residual(&nem_op, false, *k, phi)?;
                 if res <= tol.fiss_tol.min(tol.k_tol).max(1.0e-12) {
-                    sync_full_within(nem_op);
+                    sync_full_within(&mut nem_op);
                     if let Some(p) = timings {
                         p.report("converged", *k, max_d_hat_residual);
                     }
@@ -1223,7 +1226,7 @@ impl TrigonalNemSolver {
                         fvm_within,
                         compact_asm,
                         dhat,
-                        nem_op,
+                        &mut nem_op,
                         sweep_ws,
                         dhat_scratch,
                         &mut rhs_work,
@@ -1255,11 +1258,11 @@ impl TrigonalNemSolver {
             }
         }
 
-        let res = eigen_residual(nem_op, false, *k, phi)?;
+        let res = eigen_residual(&nem_op, false, *k, phi)?;
         if max_d_hat_residual <= dhat_gate.max(1.0e-6)
             && res <= tol.fiss_tol.max(1.0e-11) * 20.0
         {
-            sync_full_within(nem_op);
+            sync_full_within(&mut nem_op);
             if let Some(p) = timings {
                 p.report("converged_tail", *k, max_d_hat_residual);
             }
@@ -1302,7 +1305,7 @@ impl TrigonalNemSolver {
             &mut f64,
             &mut usize,
         ),
-    ) -> Result<Option<NodalEigenSolution>, NeutronicsError> {
+    ) -> Result<Option<NodalFinalStats>, NeutronicsError> {
         let (nodal_updates, max_d_hat_residual) = dhat_stats;
         let (phi, q, k, k_prev, outer_rel, total_outer) = state;
         let dhat_gate = self.config.d_hat_tol;
@@ -1338,11 +1341,12 @@ impl TrigonalNemSolver {
             {
                 let res = eigen_residual(nem_op, false, *k, phi)?;
                 if res <= tol.fiss_tol.max(1.0e-12) * 10.0 {
-                    return Ok(Some(finalize_nodal_solution(
-                        nem_op,
-                        phi,
-                        q,
-                        (*k, *total_outer, nodal_updates, max_d_hat_residual, res),
+                    return Ok(Some((
+                        *k,
+                        *total_outer,
+                        nodal_updates,
+                        max_d_hat_residual,
+                        res,
                     )));
                 }
             }
@@ -1366,7 +1370,7 @@ impl TrigonalNemSolver {
         scat_flat: &FlatScatter,
         fvm_within: &[WithinGroupOperator],
         dhat: &mut DhatState,
-        nem_op: &mut NodalOperator,
+        mut nem_op: NodalOperator,
         sweep_ws: &mut NemSweepWorkspace,
         dhat_scratch: &mut DhatScratch,
         state: (
@@ -1422,15 +1426,15 @@ impl TrigonalNemSolver {
             } else {
                 self.config.nodal_update_every.max(1)
             };
-            if let Some(sol) = self.run_wielandt_substeps(
-                nem_op,
+            if let Some(stats) = self.run_wielandt_substeps(
+                &nem_op,
                 tol,
                 sweep_ws,
                 step_budget,
                 (nodal_updates, max_d_hat_residual),
                 (phi, q, k, k_prev, outer_rel, total_outer),
             )? {
-                return Ok(sol);
+                return Ok(finalize_nodal_solution(nem_op, phi, q, stats));
             }
             if max_d_hat_residual <= dhat_gate && *outer_rel <= dhat_gate.max(1.0e-6) {
                 dhat_frozen = true;
@@ -1440,7 +1444,7 @@ impl TrigonalNemSolver {
             }
         }
 
-        let res = eigen_residual(nem_op, false, *k, phi)?;
+        let res = eigen_residual(&nem_op, false, *k, phi)?;
         if max_d_hat_residual <= dhat_gate.max(1.0e-6)
             && res <= tol.fiss_tol.max(1.0e-11) * 20.0
         {
@@ -1989,13 +1993,13 @@ pub(super) fn eigen_residual(
 
 /// Canonicalizes eigenvector sign and packages the converged fields into [`NodalEigenSolution`].
 pub(super) fn finalize_nodal_solution(
-    nem_op: &NodalOperator,
+    nem_op: NodalOperator,
     phi: &mut [f64],
     q: &mut [f64],
     stats: (f64, usize, usize, f64, f64),
 ) -> NodalEigenSolution {
     let (keff, outer_iters, nodal_updates, max_d_hat_residual, residual) = stats;
-    canonicalize_sign(nem_op, phi, q);
+    canonicalize_sign(&nem_op, phi, q);
     NodalEigenSolution {
         keff,
         flux: FluxVec(phi.to_vec()),
@@ -2003,7 +2007,7 @@ pub(super) fn finalize_nodal_solution(
         nodal_updates,
         max_d_hat_residual,
         residual,
-        nem_operator: nem_op.clone(),
+        nem_operator: nem_op,
     }
 }
 

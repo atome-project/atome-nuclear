@@ -1,14 +1,13 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 85 0 85 40 *)
 
-let%span smarshak = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 83 11 83 67
-let%span smarshak'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 84 10 84 106
-let%span smarshak'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 44 16 44 73
+let%span smarshak = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 83 11 83 56
+let%span smarshak'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 84 10 84 95
+let%span smarshak'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 44 16 44 61
 
 use real.Real
-use real.FromInt
 
 function marshak_gamma_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 43 0 43 46] (alpha: Real.real) : Real.real
- = [%#smarshak'1] Real.(/) (Real.(-) (FromInt.from_int 1) alpha) (Real.(+) (FromInt.from_int 1) alpha)
+ = [%#smarshak'1] Real.(/) (Real.(-) Real.one alpha) (Real.(+) Real.one alpha)
 
 meta "compute_max_steps" 1000000
 
@@ -18,7 +17,6 @@ constant alpha : Real.real
 
 function marshak_gamma_bounds [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 85 0 85 40] (alpha: Real.real) : ()
 
-goal vc_marshak_gamma_bounds: ([%#smarshak] Real.(<=) (FromInt.from_int 0) alpha
-    /\ Real.(<=) alpha (FromInt.from_int 1))
-  -> ([@stop_split] [@expl:marshak_gamma_bounds ensures] [%#smarshak'0] Real.(<=) (FromInt.from_int 0) (marshak_gamma_real alpha)
-  /\ Real.(<=) (marshak_gamma_real alpha) (FromInt.from_int 1))
+goal vc_marshak_gamma_bounds: ([%#smarshak] Real.(<=) Real.zero alpha /\ Real.(<=) alpha Real.one)
+  -> ([@stop_split] [@expl:marshak_gamma_bounds ensures] [%#smarshak'0] Real.(<=) Real.zero (marshak_gamma_real alpha)
+  /\ Real.(<=) (marshak_gamma_real alpha) Real.one)

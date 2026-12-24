@@ -85,12 +85,12 @@ pub fn pcqm_eta_denom_real(eta_psi: Real) -> Real {
 
 /// Proves `max(eta_psi, 1e-8) >= 1e-8 > 0` and `eta_tol / denom > 0` for `eta_tol > 0`.
 #[logic]
-#[requires(eta_psi >= Real::from_int(0) && eta_tol > Real::from_int(0))]
+#[requires(eta_psi >= Real::zero() && eta_tol > Real::zero())]
 #[ensures({
     let denom = pcqm_eta_denom_real(eta_psi);
     denom >= pcqm_eta_floor_real()
-        && denom > Real::from_int(0)
-        && eta_tol / denom > Real::from_int(0)
+        && denom > Real::zero()
+        && eta_tol / denom > Real::zero()
 })]
 pub fn pcqm_eta_denom_positive(eta_psi: Real, eta_tol: Real) {}
 
@@ -105,10 +105,10 @@ pub fn pcqm_clamp_dt_real(dt_cand: Real, dt_min: Real, dt_max: Real) -> Real {
 
 /// Proves clamping guarantees `dt_min <= result <= dt_max && result > 0` when `0 < dt_min <= dt_max`.
 #[logic]
-#[requires(dt_min > Real::from_int(0) && dt_min <= dt_max)]
+#[requires(dt_min > Real::zero() && dt_min <= dt_max)]
 #[ensures({
     let res = pcqm_clamp_dt_real(dt_cand, dt_min, dt_max);
-    res >= dt_min && res <= dt_max && res > Real::from_int(0)
+    res >= dt_min && res <= dt_max && res > Real::zero()
 })]
 pub fn pcqm_clamp_dt_bounds(dt_cand: Real, dt_min: Real, dt_max: Real) {}
 
@@ -130,11 +130,11 @@ pub fn pcqm_accept_next_dt_real(
 
 /// Proves the accepted macro-step controller strictly stays within `[dt_min, dt_max]`.
 #[logic]
-#[requires(dt_shape > Real::from_int(0) && dt_min > Real::from_int(0) && dt_min <= dt_max)]
-#[requires(growth_root >= Real::from_int(0))]
+#[requires(dt_shape > Real::zero() && dt_min > Real::zero() && dt_min <= dt_max)]
+#[requires(growth_root >= Real::zero())]
 #[ensures({
     let res = pcqm_accept_next_dt_real(dt_shape, dt_min, dt_max, growth_root);
-    res >= dt_min && res <= dt_max && res > Real::from_int(0)
+    res >= dt_min && res <= dt_max && res > Real::zero()
 })]
 pub fn pcqm_accept_next_dt_bounds(
     dt_shape: Real,
@@ -146,25 +146,25 @@ pub fn pcqm_accept_next_dt_bounds(
 
 /// Proves rejection halving `0.5 * dt_shape` is strictly positive and strictly smaller than `dt_shape`.
 #[logic]
-#[requires(dt_shape > Real::from_int(0))]
+#[requires(dt_shape > Real::zero())]
 #[ensures({
     let dt_half = pcqm_halve_real() * dt_shape;
-    dt_half > Real::from_int(0) && dt_half < dt_shape
+    dt_half > Real::zero() && dt_half < dt_shape
 })]
 pub fn pcqm_halve_strictly_decreases(dt_shape: Real) {}
 
 /// Proves variable-step BDF-2 coefficients satisfy consistency (`alpha_0 + alpha_1 + alpha_2 == 0`)
 /// and sign/magnitude bounds across zero-stable step ratios `0 < r <= 2`.
 #[logic]
-#[requires(r > Real::from_int(0) && r <= bdf2_max_step_ratio_real())]
+#[requires(r > Real::zero() && r <= bdf2_max_step_ratio_real())]
 #[ensures({
-    let one = Real::from_int(1);
+    let one = Real::one();
     let two = Real::from_int(2);
     let denom = one + r;
     let a0 = (one + two * r) / denom;
     let a1 = -denom;
     let a2 = (r * r) / denom;
-    a0 > one && a1 < -one && a2 > Real::from_int(0) && a0 + a1 + a2 == Real::from_int(0)
+    a0 > one && a1 < -one && a2 > Real::zero() && a0 + a1 + a2 == Real::zero()
 })]
 pub fn bdf2_coeffs_sum_zero(r: Real) {}
 

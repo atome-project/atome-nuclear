@@ -9,28 +9,36 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+rust-version.workspace = true
 repository.workspace = true
-readme.workspace = true
+documentation = "https://docs.rs/atome-depletion"
+readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
 description = "Substepped CRAM-14/16 depletion engine and burnup coupling for Atome"
+exclude = [
+  "why3find.proofs/",
+  "verif/",
+  "export/",
+  "*.proofs",
+]
 
 
 # - dependencies section                                                               - #
 
 # runtime
 [dependencies]
-atome-kernel = { path = "../../../atome-core/crates/atome-kernel" }
-atome-nuclear-kernel = { path = "../atome-nuclear-kernel" }
-atome-data = { path = "../atome-data" }
-atome-neutronics = { path = "../atome-neutronics" }
+atome-kernel.workspace = true
+atome-nuclear-kernel = { path = "../atome-nuclear-kernel", version = "0.1.0" }
+atome-data = { path = "../atome-data", version = "0.1.0" }
+atome-neutronics = { path = "../atome-neutronics", version = "0.1.0" }
 rayon = "1.12"
 thiserror.workspace = true
 tracing.workspace = true
 
 # dev
 [dev-dependencies]
-atome-mesh = { path = "../../../atome-core/crates/atome-mesh" }
+atome-mesh.workspace = true
 
 
 # - lints section                                                                      - #

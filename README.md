@@ -4,7 +4,7 @@
 
 It builds directly on the physics-agnostic verified foundation in [`atome-core`](https://github.com/atome-project/atome-core) (`atome-kernel`, `atome-mesh`, `atome-uq`, `atome-viz`) and follows a **3-tier Rust and CUDA architecture**:
 
-1. **Tier 1 — Nuclear engine crates:** `atome-nuclear-kernel`, `atome-data`, `atome-io`, `atome-neutronics`, `atome-depletion`, `atome-th`, and isolated `atome-cuda`.
+1. **Tier 1 — Nuclear engine crates:** `atome-nuclear-kernel`, `atome-data`, `atome-io`, `atome-neutronics`, `atome-depletion`, `atome-th`, and feature-gated `atome-cuda` (`cudarc` optional behind `--features cuda`).
 2. **Tier 2 — Reactor-family crates:** `atome-sfr` (liquid-sodium fast reactors), with future families (`atome-pwr`, `atome-htgr`, `atome-msr`) added as implemented.
 3. **Tier 3 — Public facade & CLI:** `atome-sdk` (feature-gated `features = ["sfr"]`, `["cuda"]`; works cleanly with `--no-default-features`) and `atome-cli`.
 
@@ -12,10 +12,20 @@ It builds directly on the physics-agnostic verified foundation in [`atome-core`]
 
 ## Verified Baseline
 
-- **Creusot deductive proofs:** `114` proved files in `atome-nuclear-kernel` (`make creusot`; `330` combined with `atome-core`'s `216`).
+- **Creusot deductive proofs:** `115` proved files in `atome-nuclear-kernel` (`make creusot`; `344` combined with `atome-core`'s `229`).
 - **Kani symbolic `f64` harnesses:** `28` harnesses (`26` `atome-nuclear-kernel` + `2` `atome-data`; `39` combined with `atome-core`'s `11`).
 - **CUDA launch safety:** `111/111` `CheckedLaunch` sites across 5 header-free C++20 `.cu` kernel files (`79` `KernelSig` entries).
-- **Formatting & lints:** zero warnings under `clippy --workspace --all-targets -- -D warnings`, exact 90-column Rust / 79-column CUDA style checkers.
+- **Formatting & lints:** zero warnings under `CARGO_ENCODED_RUSTFLAGS="-Dwarnings"` and `clippy --workspace --all-targets -- -D warnings`, exact 90-column Rust / 79-column CUDA style checkers.
+
+## Toolchain, MSRV, HDF5 & Error Strategy
+
+- **MSRV (`rust-version = "1.89"`):** all 10 workspace crates (including `atome-cuda`) compile on **stable Rust `>= 1.89`** (edition `2024`, `resolver = "3"`, zero unstable `#![feature(...)]`). Aligned with `atome-core` `1.89`, `creusot-std-proc 0.16.0` (`let`-chains), locked `uuid 1.29.3`, and `cargo package --workspace`. The pinned `rust-toolchain.toml` (`nightly-2026-10-26`) is strictly for local `Creusot 0.16` verification; CI jobs pin `RUSTUP_TOOLCHAIN` explicitly.
+- **CPU-only default `atome-cuda`:** `cudarc` is strictly optional behind `--features cuda`, so default workspace builds stay pure Rust and automatically execute all **19** C++20 `-ffp-contract=off` kernel emulation tests in CI.
+- **System HDF5 (`atome-io`):** links `libhdf5` via `pkg-config` (`brew install hdf5 pkg-config` on macOS, `apt install libhdf5-dev pkg-config` on Debian/Ubuntu; `docs.rs` skips C compilation under `DOCS_RS`).
+- **Verification `cfg` flags:** `#[cfg(creusot)]` and `#[cfg(kani)]` are inactive during ordinary downstream builds; unit tests in `atome-nuclear-kernel` use `#[cfg(all(test, not(creusot)))]`.
+- **Two-tier error strategy:** Creusot-verified `atome-nuclear-kernel` re-exports `atome_kernel::SolverErr`; all other crates use `thiserror::Error`.
+- **Isolated `unsafe` FFI:** restricted strictly to `atome-io/src/hdf5.rs` (`libhdf5`) and `atome-cuda` (`cudarc`/CUDA), each with a single crate-level `#![allow(unsafe_code, reason = ...)]` and `SAFETY:` banners on every block.
+- **Per-crate READMEs:** each crate ships its own `crates/*/README.md` for crates.io (`readme = "README.md"`).
 
 ---
 
@@ -24,14 +34,30 @@ It builds directly on the physics-agnostic verified foundation in [`atome-core`]
 Both repositories live as siblings (`../atome-core` and `../atome-nuclear`):
 
 ```bash
-make build         # Build the workspace (--locked)
-make test          # Run all workspace tests (incl. atome-sfr and atome-sdk)
-make test-no-sfr   # Verify atome-sdk compiles & passes with --no-default-features
-make clippy        # Workspace clippy with -D warnings
-make fmt-check     # Rustfmt + 90-col Rust + 79-col CUDA style checkers
-make cuda-check    # Feature-gated CUDA check, clippy, and gate tests
-make creusot       # Replay all 114 Creusot proof files in atome-nuclear-kernel
-make docs-specs    # Compile ATOME-SPEC-01/02 PDFs to export/
+make help              # List available targets
+make build             # Build the workspace (--locked)
+make test              # Run all workspace tests + doc-tests (incl. 19 atome-cuda emulation tests)
+make test-no-sfr       # Verify atome-sdk compiles & passes with --no-default-features
+make nextest           # Run tests via cargo-nextest + doctests
+make clippy            # Workspace clippy with -D warnings
+make doc-check         # Build workspace rustdoc with -D warnings
+make fmt-check         # Rustfmt + 90-col Rust + 79-col CUDA style checkers
+make cuda-check        # Feature-gated CUDA check, clippy, and gate tests
+make cuda-sanitize     # NVIDIA compute-sanitizer (memcheck/racecheck/initcheck; GPU hosts)
+make deny              # License, advisory, ban, and source policy (all 10 crates)
+make machete           # Unused dependency check (all 10 crates)
+make feature-powerset  # Test all feature combinations (cargo-hack --feature-powerset)
+make asan-io           # AddressSanitizer on atome-io (Rust + C shim on Linux CI)
+make msrv-check        # Verify rust-version = 1.89 (cargo-msrv)
+make semver-check      # API compatibility check (informational until post-0.1.0)
+make cov               # Generate lcov.info coverage report (cargo-llvm-cov)
+make careful           # Extra nightly stdlib/UB assertions (cargo-careful)
+make fuzz-smoke        # 60s smoke fuzz of JSON/ATGTT/HDF5 parsers (cargo-fuzz)
+make package-check     # Verify crates.io package tarballs (cargo package --workspace)
+make check-all         # Run fmt-check, clippy, doc-check, test, test-no-sfr, cuda-check, deny, machete, package-check
+make creusot           # Replay all 115 Creusot proof files in atome-nuclear-kernel
+make kani              # Run all 28 Kani harnesses (cargo +stable kani)
+make docs-specs        # Compile ATOME-SPEC-01/02 PDFs to export/
 ```
 
 ---
@@ -40,12 +66,15 @@ make docs-specs    # Compile ATOME-SPEC-01/02 PDFs to export/
 
 | Path | Contents |
 | :--- | :--- |
-| `crates/` | `atome-nuclear-kernel`, `atome-data`, `atome-io`, `atome-neutronics`, `atome-depletion`, `atome-th`, `atome-sfr`, `atome-sdk`, `atome-cli`, and isolated `atome-cuda` |
-| `verif/` | Replayed Creusot / Why3 proof session artifacts (`114` files) |
+| `crates/` | `atome-nuclear-kernel`, `atome-data`, `atome-io`, `atome-neutronics`, `atome-depletion`, `atome-th`, `atome-cuda`, `atome-sfr`, `atome-sdk`, and `atome-cli` (each with its own `README.md`) |
+| `verif/` | Replayed Creusot / Why3 `.coma` verification modules (`115` files) |
+| `why3find.proofs/` | Replayed Why3 proof session records (`115` `.json` files) |
+| `deny.toml` | `cargo-deny` v2 policy (licenses, advisories, bans, sources) |
 | `doc/specs/` | Formal specifications (`ATOME-SPEC-01` physics & `ATOME-SPEC-02` numerics) |
 | `doc/` | Overview, roadmap, validation thresholds, and documentation license |
 | `scripts/` | Style checkers (`check_rust_style.sh`, `check_cuda_style.sh`), CI, and GPU benchmark runners |
-| `.github/workflows/` | GitHub Actions CI (`ci.yml`) |
+| `fuzz/` | Targeted `cargo-fuzz` harnesses (manifest JSON, core-map JSON, `.atgtt`, HDF5 statepoint) |
+| `.github/workflows/` | GitHub Actions CI (`ci.yml`) and weekly verification (`weekly.yml`) |
 | `Makefile` | Root build, test, lint, proof, and spec-build commands |
 | `CHANGELOG.md` | Version history and release map (`0.1.0` = `M10` to `1.0.0` = `M35`) |
 

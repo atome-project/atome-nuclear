@@ -1,6 +1,6 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 131 0 131 67 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
 let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
 let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
 let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
@@ -16,11 +16,11 @@ let%span srat'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates
 let%span srat'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
 let%span srat'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
 let%span srat'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
-let%span smarshak = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 116 11 116 67
-let%span smarshak'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 117 11 117 59
+let%span smarshak = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 116 11 116 56
+let%span smarshak'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 117 11 117 49
 let%span smarshak'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 119 4 119 66
-let%span smarshak'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 65 8 65 62
-let%span smarshak'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 53 8 53 62
+let%span smarshak'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 65 8 65 56
+let%span smarshak'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 53 8 53 56
 
 use real.Real
 use real.FromInt
@@ -64,14 +64,14 @@ constant w22_real: Real.real = [%#srat'3] Real.(/) (FromInt.from_int (Int64.to_i
 
 function marshak_wh_num_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 63 0 63 87] (gamma: Real.real) (s0: Real.real) (s2: Real.real) : tup4_Real_Real_Real_Real
  =
-  [%#smarshak'2] let k11 = Real.(+) (FromInt.from_int 1) (Real.(*) (Real.(*) gamma b11_real) s0) in let k12 = Real.(*) (Real.(*) gamma b12_real) s2 in let k21 = Real.(*) (Real.(*) gamma b21_real) s0 in let k22 = Real.(+) (FromInt.from_int 1) (Real.(*) (Real.(*) gamma b22_real) s2) in let gb11 = Real.(*) gamma b11_real in let gb12 = Real.(*) gamma b12_real in let gb21 = Real.(*) gamma b21_real in let gb22 = Real.(*) gamma b22_real in let m11 = Real.(-) (Real.(*) k22 gb11) (Real.(*) k12 gb21) in let m12 = Real.(-) (Real.(*) k22 gb12) (Real.(*) k12 gb22) in let m21 = Real.(+) (Real.(*) (Real.(-_) k21) gb11) (Real.(*) k11 gb21) in let m22 = Real.(+) (Real.(*) (Real.(-_) k21) gb12) (Real.(*) k11 gb22) in { f0 = m11;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       f1 = m12;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       f2 = Real.(*) w22_real m21;
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       f3 = Real.(*) w22_real m22 }
+  [%#smarshak'2] let k11 = Real.(+) Real.one (Real.(*) (Real.(*) gamma b11_real) s0) in let k12 = Real.(*) (Real.(*) gamma b12_real) s2 in let k21 = Real.(*) (Real.(*) gamma b21_real) s0 in let k22 = Real.(+) Real.one (Real.(*) (Real.(*) gamma b22_real) s2) in let gb11 = Real.(*) gamma b11_real in let gb12 = Real.(*) gamma b12_real in let gb21 = Real.(*) gamma b21_real in let gb22 = Real.(*) gamma b22_real in let m11 = Real.(-) (Real.(*) k22 gb11) (Real.(*) k12 gb21) in let m12 = Real.(-) (Real.(*) k22 gb12) (Real.(*) k12 gb22) in let m21 = Real.(+) (Real.(*) (Real.(-_) k21) gb11) (Real.(*) k11 gb21) in let m22 = Real.(+) (Real.(*) (Real.(-_) k21) gb12) (Real.(*) k11 gb22) in { f0 = m11;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               f1 = m12;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               f2 = Real.(*) w22_real m21;
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               f3 = Real.(*) w22_real m22 }
 
 function marshak_det_k_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 51 0 51 66] (gamma: Real.real) (s0: Real.real) (s2: Real.real) : Real.real
  =
-  [%#smarshak'3] let k11 = Real.(+) (FromInt.from_int 1) (Real.(*) (Real.(*) gamma b11_real) s0) in let k12 = Real.(*) (Real.(*) gamma b12_real) s2 in let k21 = Real.(*) (Real.(*) gamma b21_real) s0 in let k22 = Real.(+) (FromInt.from_int 1) (Real.(*) (Real.(*) gamma b22_real) s2) in Real.(-) (Real.(*) k11 k22) (Real.(*) k12 k21)
+  [%#smarshak'3] let k11 = Real.(+) Real.one (Real.(*) (Real.(*) gamma b11_real) s0) in let k12 = Real.(*) (Real.(*) gamma b12_real) s2 in let k21 = Real.(*) (Real.(*) gamma b21_real) s0 in let k22 = Real.(+) Real.one (Real.(*) (Real.(*) gamma b22_real) s2) in Real.(-) (Real.(*) k11 k22) (Real.(*) k12 k21)
 
 meta "compute_max_steps" 1000000
 
@@ -85,10 +85,9 @@ constant s2 : Real.real
 
 function marshak_factored_form_equiv [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 131 0 131 67] (gamma: Real.real) (s0: Real.real) (s2: Real.real) : ()
 
-goal vc_marshak_factored_form_equiv: ([%#smarshak] Real.(<=) (FromInt.from_int 0) gamma
-    /\ Real.(<=) gamma (FromInt.from_int 1))
-  -> ([%#smarshak'0] gt_log_Real s0 (FromInt.from_int 0) /\ gt_log_Real s2 (FromInt.from_int 0))
-  -> ([@stop_split] [@expl:marshak_factored_form_equiv ensures] [%#smarshak'1] let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let g2_det_b = Real.(*) (Real.(*) gamma gamma) det_b in let det_factored = Real.(+) (Real.(+) (FromInt.from_int 1) (Real.(*) gamma (Real.(+) (Real.(*) b11_real s0) (Real.(*) b22_real s2)))) (Real.(*) (Real.(*) g2_det_b s0) s2) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in marshak_det_k_real gamma s0 s2
+goal vc_marshak_factored_form_equiv: ([%#smarshak] Real.(<=) Real.zero gamma /\ Real.(<=) gamma Real.one)
+  -> ([%#smarshak'0] gt_log_Real s0 Real.zero /\ gt_log_Real s2 Real.zero)
+  -> ([@stop_split] [@expl:marshak_factored_form_equiv ensures] [%#smarshak'1] let det_b = Real.(-) (Real.(*) b11_real b22_real) (Real.(*) b12_real b21_real) in let g2_det_b = Real.(*) (Real.(*) gamma gamma) det_b in let det_factored = Real.(+) (Real.(+) Real.one (Real.(*) gamma (Real.(+) (Real.(*) b11_real s0) (Real.(*) b22_real s2)))) (Real.(*) (Real.(*) g2_det_b s0) s2) in let {f0 = wh11; f1 = wh12; f2 = wh21; f3 = wh22} = marshak_wh_num_real gamma s0 s2 in marshak_det_k_real gamma s0 s2
     = det_factored
   /\ wh11 = Real.(+) (Real.(*) gamma b11_real) (Real.(*) g2_det_b s2)
   /\ wh12 = Real.(*) gamma b12_real

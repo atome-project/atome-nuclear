@@ -1,17 +1,17 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 641 0 641 71 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 664 0 664 71 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span ssubchannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 642 21 642 22
-let%span ssubchannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 645 18 645 19
-let%span ssubchannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 646 20 646 21
-let%span ssubchannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 649 28 649 29
-let%span ssubchannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 649 17 649 30
-let%span ssubchannel'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 649 17 649 35
-let%span ssubchannel'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 649 38 649 39
-let%span ssubchannel'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 649 17 649 39
-let%span ssubchannel'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 650 16 650 24
-let%span ssubchannel'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 627 10 634 1
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span ssubchannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 665 21 665 22
+let%span ssubchannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 668 18 668 19
+let%span ssubchannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 669 20 669 21
+let%span ssubchannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 672 28 672 29
+let%span ssubchannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 672 17 672 30
+let%span ssubchannel'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 672 17 672 35
+let%span ssubchannel'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 672 38 672 39
+let%span ssubchannel'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 672 17 672 39
+let%span ssubchannel'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 673 16 673 24
+let%span ssubchannel'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 650 10 657 1
 
 use creusot.int.UInt32
 use creusot.int.UInt64
@@ -35,7 +35,7 @@ meta "compute_max_steps" 1000000
 
 meta "select_lsinst" "all"
 
-let cuda_grid_dim_1d [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 641 0 641 71]
+let cuda_grid_dim_1d [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/subchannel.rs" 664 0 664 71]
   (n_items: UInt64.t) (block_size: UInt32.t) (return (x: t_Option_u32)) = (! bb0
   [ bb0 = s0
     [ s0 = [ &_7 <- block_size = ([%#ssubchannel] (0: UInt32.t)) ] s1

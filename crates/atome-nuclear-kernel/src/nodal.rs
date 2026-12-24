@@ -172,15 +172,25 @@ pub fn validate_coarse_group_map(fine_to_coarse: &[usize], n_coarse: usize) -> b
         let cur = fine_to_coarse[g];
         let nxt = fine_to_coarse[g + 1];
         if nxt < cur || nxt - cur > 1 {
-            let _ = snapshot! {
+            let _s = snapshot! {
                 if is_coarse_group_map(fine_to_coarse@, n_coarse@) {
                     coarse_map_no_gaps(fine_to_coarse@, n_coarse@, g@);
                 }
             };
+            proof_assert! { !is_coarse_group_map(fine_to_coarse@, n_coarse@) };
             return false;
         }
+        proof_assert! {
+            forall<c: Int> 0 <= c && c <= nxt@ ==>
+                (c <= cur@ || c == fine_to_coarse@[g@ + 1]@)
+                && exists<k: Int> 0 <= k && k <= g@ + 1 && fine_to_coarse@[k]@ == c
+        };
         g += 1;
     }
+    proof_assert! {
+        fine_to_coarse@[n@ - 1]@ != n_coarse@ - 1 ==>
+            !is_coarse_group_map(fine_to_coarse@, n_coarse@)
+    };
     fine_to_coarse[n - 1] == n_coarse - 1
 }
 
@@ -260,22 +270,22 @@ pub fn sp3_helmholtz_matrix(
 /// `A` has `trace(A) > 0`, `det(A) = (sig_r * sig_t2) / (d0 * d2) > 0`, and strictly positive
 /// discriminant `(A11 - A22)^2 + 4*A12*A21 > 0` (two distinct positive real eigenvalues `lambda_0^2, lambda_2^2 > 0`).
 #[logic]
-#[requires(d0 > Real::from_int(0) && d2 > Real::from_int(0))]
-#[requires(sig_r > Real::from_int(0) && sig_t2 > Real::from_int(0))]
+#[requires(d0 > Real::zero() && d2 > Real::zero())]
+#[requires(sig_r > Real::zero() && sig_t2 > Real::zero())]
 #[ensures({
     let (a11, a12, a21, a22) = sp3_helmholtz_matrix(d0, d2, sig_r, sig_t2);
     let tr = a11 + a22;
     let det = a11 * a22 - a12 * a21;
     let disc = (a11 - a22) * (a11 - a22) + Real::from_int(4) * a12 * a21;
-    tr > Real::from_int(0)
-        && det > Real::from_int(0)
+    tr > Real::zero()
+        && det > Real::zero()
         && det == (sig_r * sig_t2) / (d0 * d2)
-        && disc > Real::from_int(0)
+        && disc > Real::zero()
 })]
 pub fn sp3_helmholtz_roots_positive(d0: Real, d2: Real, sig_r: Real, sig_t2: Real) {
     let (a11, a12, a21, a22) = sp3_helmholtz_matrix(d0, d2, sig_r, sig_t2);
-    proof_assert! { a11 > Real::from_int(0) && a22 > Real::from_int(0) };
-    proof_assert! { (a11 - a22) * (a11 - a22) >= Real::from_int(0) };
+    proof_assert! { a11 > Real::zero() && a22 > Real::zero() };
+    proof_assert! { (a11 - a22) * (a11 - a22) >= Real::zero() };
     proof_assert! {
         a12 * a21 == (Real::from_int(4) * sig_r * sig_r) / (Real::from_int(5) * d0 * d2)
     };
@@ -284,15 +294,15 @@ pub fn sp3_helmholtz_roots_positive(d0: Real, d2: Real, sig_r: Real, sig_t2: Rea
 /// Proves that CMFD/NEM `D_hat` clamping `-r * tau <= d_hat <= r * tau` with `0 < r < 1` and
 /// `tau > 0` preserves strict M-matrix off-diagonal sign (`tau + d_hat > 0` and `tau - d_hat > 0`).
 #[logic]
-#[requires(tau > Real::from_int(0))]
-#[requires(Real::from_int(0) < r && r < Real::from_int(1))]
+#[requires(tau > Real::zero())]
+#[requires(Real::zero() < r && r < Real::one())]
 #[requires(-r * tau <= d_hat && d_hat <= r * tau)]
-#[ensures(tau + d_hat > Real::from_int(0) && tau - d_hat > Real::from_int(0))]
-#[ensures(tau + d_hat >= (Real::from_int(1) - r) * tau)]
-#[ensures(tau - d_hat >= (Real::from_int(1) - r) * tau)]
+#[ensures(tau + d_hat > Real::zero() && tau - d_hat > Real::zero())]
+#[ensures(tau + d_hat >= (Real::one() - r) * tau)]
+#[ensures(tau - d_hat >= (Real::one() - r) * tau)]
 pub fn cmfd_d_hat_m_matrix_bound(tau: Real, r: Real, d_hat: Real) {
-    proof_assert! { (Real::from_int(1) - r) * tau > Real::from_int(0) };
-    proof_assert! { tau - r * tau == (Real::from_int(1) - r) * tau };
+    proof_assert! { (Real::one() - r) * tau > Real::zero() };
+    proof_assert! { tau - r * tau == (Real::one() - r) * tau };
 }
 
 /// Exact `Real` bilinear forward-adjoint rod-cusping blending weight
@@ -301,7 +311,7 @@ pub fn cmfd_d_hat_m_matrix_bound(tau: Real, r: Real, d_hat: Real) {
 pub fn bilinear_rod_weight_real(eta: Real, w_rod: Real, w_unrod: Real) -> Real {
     pearlite! {
         let num = eta * w_rod;
-        let den = num + (Real::from_int(1) - eta) * w_unrod;
+        let den = num + (Real::one() - eta) * w_unrod;
         num / den
     }
 }
@@ -310,32 +320,32 @@ pub fn bilinear_rod_weight_real(eta: Real, w_rod: Real, w_unrod: Real) -> Real {
 /// `f_eff` satisfies `0 <= f_eff <= 1`, exact endpoint identities (`0` at `eta = 0`, `1` at `eta = 1`),
 /// and monotonicity (`eta1 <= eta2 ==> f_eff(eta1) <= f_eff(eta2)`).
 #[logic]
-#[requires(Real::from_int(0) <= eta1 && eta1 <= Real::from_int(1))]
-#[requires(Real::from_int(0) <= eta2 && eta2 <= Real::from_int(1))]
-#[requires(w_rod > Real::from_int(0) && w_unrod > Real::from_int(0))]
+#[requires(Real::zero() <= eta1 && eta1 <= Real::one())]
+#[requires(Real::zero() <= eta2 && eta2 <= Real::one())]
+#[requires(w_rod > Real::zero() && w_unrod > Real::zero())]
 #[ensures({
     let f1 = bilinear_rod_weight_real(eta1, w_rod, w_unrod);
     let f2 = bilinear_rod_weight_real(eta2, w_rod, w_unrod);
-    Real::from_int(0) <= f1 && f1 <= Real::from_int(1)
-        && Real::from_int(0) <= f2 && f2 <= Real::from_int(1)
-        && bilinear_rod_weight_real(Real::from_int(0), w_rod, w_unrod) == Real::from_int(0)
-        && bilinear_rod_weight_real(Real::from_int(1), w_rod, w_unrod) == Real::from_int(1)
+    Real::zero() <= f1 && f1 <= Real::one()
+        && Real::zero() <= f2 && f2 <= Real::one()
+        && bilinear_rod_weight_real(Real::zero(), w_rod, w_unrod) == Real::zero()
+        && bilinear_rod_weight_real(Real::one(), w_rod, w_unrod) == Real::one()
         && (eta1 <= eta2 ==> f1 <= f2)
 })]
 pub fn bilinear_rod_weight_bounds(eta1: Real, eta2: Real, w_rod: Real, w_unrod: Real) {
     let n1 = eta1 * w_rod;
-    let u1 = (Real::from_int(1) - eta1) * w_unrod;
+    let u1 = (Real::one() - eta1) * w_unrod;
     let d1 = n1 + u1;
     let n2 = eta2 * w_rod;
-    let u2 = (Real::from_int(1) - eta2) * w_unrod;
+    let u2 = (Real::one() - eta2) * w_unrod;
     let d2 = n2 + u2;
-    proof_assert! { n1 >= Real::from_int(0) && u1 >= Real::from_int(0) && d1 > Real::from_int(0) };
-    proof_assert! { n2 >= Real::from_int(0) && u2 >= Real::from_int(0) && d2 > Real::from_int(0) };
+    proof_assert! { n1 >= Real::zero() && u1 >= Real::zero() && d1 > Real::zero() };
+    proof_assert! { n2 >= Real::zero() && u2 >= Real::zero() && d2 > Real::zero() };
     proof_assert! {
         eta1 <= eta2 ==> n2 * d1 - n1 * d2 == w_rod * w_unrod * (eta2 - eta1)
     };
     proof_assert! {
-        eta1 <= eta2 ==> n2 * d1 - n1 * d2 >= Real::from_int(0)
+        eta1 <= eta2 ==> n2 * d1 - n1 * d2 >= Real::zero()
     };
     proof_assert! {
         eta1 <= eta2 ==> n2 / d2 - n1 / d1 == (n2 * d1 - n1 * d2) / (d1 * d2)
@@ -345,14 +355,14 @@ pub fn bilinear_rod_weight_bounds(eta1: Real, eta2: Real, w_rod: Real, w_unrod: 
 /// Proves that damped CMFD prolongation `1 + omega * (r - 1)` for `0 < omega <= 1` and
 /// `0 < r_min <= r <= r_max` is strictly positive and bounded by `[min(1, r_min), max(1, r_max)]`.
 #[logic]
-#[requires(Real::from_int(0) < omega && omega <= Real::from_int(1))]
-#[requires(Real::from_int(0) < r_min && r_min <= r && r <= r_max)]
+#[requires(Real::zero() < omega && omega <= Real::one())]
+#[requires(Real::zero() < r_min && r_min <= r && r <= r_max)]
 #[ensures({
-    let one = Real::from_int(1);
+    let one = Real::one();
     let lo = if one <= r_min { one } else { r_min };
     let hi = if one >= r_max { one } else { r_max };
     let ratio = one + omega * (r - one);
-    ratio > Real::from_int(0) && lo <= ratio && ratio <= hi
+    ratio > Real::zero() && lo <= ratio && ratio <= hi
 })]
 pub fn prolongation_ratio_positive_and_bounded(
     omega: Real,
@@ -360,16 +370,16 @@ pub fn prolongation_ratio_positive_and_bounded(
     r: Real,
     r_max: Real,
 ) {
-    let one = Real::from_int(1);
+    let one = Real::one();
     let lo = if one <= r_min { one } else { r_min };
     let hi = if one >= r_max { one } else { r_max };
     let ratio = one + omega * (r - one);
-    proof_assert! { lo > Real::from_int(0) };
+    proof_assert! { lo > Real::zero() };
     proof_assert! { ratio - lo == (one - omega) * (one - lo) + omega * (r - lo) };
     proof_assert! { hi - ratio == (one - omega) * (hi - one) + omega * (hi - r) };
-    proof_assert! { one - omega >= Real::from_int(0) };
-    proof_assert! { one - lo >= Real::from_int(0) && r - lo >= Real::from_int(0) };
-    proof_assert! { hi - one >= Real::from_int(0) && hi - r >= Real::from_int(0) };
+    proof_assert! { one - omega >= Real::zero() };
+    proof_assert! { one - lo >= Real::zero() && r - lo >= Real::zero() };
+    proof_assert! { hi - one >= Real::zero() && hi - r >= Real::zero() };
 }
 
 // - constants section                                                                - //

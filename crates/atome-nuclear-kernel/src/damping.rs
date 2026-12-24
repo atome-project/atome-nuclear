@@ -80,7 +80,7 @@ pub fn damping_omega(level: u8) -> f64 {
 // - tests section                                                                    - //
 // ------------------------------------------------------------------------------------ //
 
-#[cfg(test)]
+#[cfg(all(test, not(creusot)))]
 #[allow(
     clippy::float_cmp,
     reason = "the ladder values are exact powers of two"

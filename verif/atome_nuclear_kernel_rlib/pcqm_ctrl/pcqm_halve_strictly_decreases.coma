@@ -1,10 +1,10 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 154 0 154 52 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
 let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
 let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
 let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
-let%span spcqm_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 149 11 149 39
+let%span spcqm_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 149 11 149 34
 let%span spcqm_ctrl'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 151 4 151 47
 
 use real.Real
@@ -29,6 +29,6 @@ constant dt_shape : Real.real
 
 function pcqm_halve_strictly_decreases [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 154 0 154 52] (dt_shape: Real.real) : ()
 
-goal vc_pcqm_halve_strictly_decreases: ([%#spcqm_ctrl] gt_log_Real dt_shape (FromInt.from_int 0))
-  -> ([@stop_split] [@expl:pcqm_halve_strictly_decreases ensures] [%#spcqm_ctrl'0] let dt_half = Real.(*) pcqm_halve_real dt_shape in gt_log_Real dt_half (FromInt.from_int 0)
+goal vc_pcqm_halve_strictly_decreases: ([%#spcqm_ctrl] gt_log_Real dt_shape Real.zero)
+  -> ([@stop_split] [@expl:pcqm_halve_strictly_decreases ensures] [%#spcqm_ctrl'0] let dt_half = Real.(*) pcqm_halve_real dt_shape in gt_log_Real dt_half Real.zero
   /\ Real.(<) dt_half dt_shape)

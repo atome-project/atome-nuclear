@@ -469,14 +469,14 @@ impl AggPlan {
             n_faces: n_cif + boundary_faces.len(),
             n_groups: gc,
             mode: TransportMode::DiffusionP1,
-            cell_volumes: vol,
+            cell_volumes: std::sync::Arc::from(vol),
             bz2: fine.bz2,
-            indptr,
-            indices,
-            diag_slots,
-            ilu_plan: Some(ilu_plan),
-            interior_faces,
-            boundary_faces,
+            indptr: std::sync::Arc::from(indptr),
+            indices: std::sync::Arc::from(indices),
+            diag_slots: std::sync::Arc::from(diag_slots),
+            ilu_plan: Some(std::sync::Arc::new(ilu_plan)),
+            interior_faces: std::sync::Arc::from(interior_faces),
+            boundary_faces: std::sync::Arc::from(boundary_faces),
             fine_tau0_fm: Vec::new(),
             fine_bnd_h_fm: Vec::new(),
             scat_col: Vec::new(),
@@ -627,7 +627,7 @@ impl AggState {
         for (i, (&ds, &vol)) in coarse
             .diag_slots
             .iter()
-            .zip(&coarse.cell_volumes)
+            .zip(&*coarse.cell_volumes)
             .enumerate()
         {
             ab.sys_diag[i] = values[ds];
@@ -685,11 +685,12 @@ fn aggregate_cells(
     cb.has_upscatter = fb.has_upscatter;
     for a in 0..n_agg {
         let cells = plan.agg.node_range(a);
+        let (c_lo, c_hi) = (cells.start, cells.end);
         let mut fiss = 0.0_f64;
         for c in 0..gc {
             let (mut s_raw, mut w, mut s_r, mut s_bz, mut s_d, mut s_f) =
                 (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-            for i in cells.clone() {
+            for i in c_lo..c_hi {
                 let v = fine.cell_volumes[i];
                 let wi = v * fb.phi_c_pos[c * nc + i];
                 let idx = i * gc + c;
@@ -726,7 +727,8 @@ fn aggregate_scatter_chi(
 ) {
     let nc = fine.n_cells;
     let cells = plan.agg.node_range(a);
-    let first_cell = cells.start;
+    let (c_lo, c_hi) = (cells.start, cells.end);
+    let first_cell = c_lo;
     if gc > 1 {
         for dst in 0..gc {
             for src in 0..gc {
@@ -734,7 +736,7 @@ fn aggregate_scatter_chi(
                     continue;
                 }
                 let (mut num, mut den) = (0.0_f64, 0.0_f64);
-                for i in cells.clone() {
+                for i in c_lo..c_hi {
                     let wi = fine.cell_volumes[i] * fb.phi_c_pos[src * nc + i];
                     num += wi * fb.sig_s_offdiag[i * gc * gc + dst * gc + src];
                     den += wi;
@@ -745,7 +747,7 @@ fn aggregate_scatter_chi(
     }
     for c in 0..gc {
         let (mut num, mut den) = (0.0_f64, 0.0_f64);
-        for i in cells.clone() {
+        for i in c_lo..c_hi {
             let mut f_i = 0.0_f64;
             for cp in 0..gc {
                 f_i += fb.nu_sig_f[i * gc + cp] * fb.phi_c_pos[cp * nc + i];

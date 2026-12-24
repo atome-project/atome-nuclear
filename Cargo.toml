@@ -4,7 +4,7 @@
 # - workspace section                                                                  - #
 
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
   "crates/atome-nuclear-kernel",
   "crates/atome-data",
@@ -12,21 +12,22 @@ members = [
   "crates/atome-neutronics",
   "crates/atome-depletion",
   "crates/atome-th",
+  "crates/atome-cuda",
   "crates/atome-sfr",
   "crates/atome-sdk",
   "crates/atome-cli",
 ]
 exclude = [
-  "crates/atome-cuda",
+  "fuzz",
 ]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-authors = ["BuzzY_ <contact@buzzybis.com>"]
+authors = ["atome-project <contact@buzzybis.com>", "BuzzY_ <contact@buzzybis.com>"]
 license = "MIT"
+rust-version = "1.89"
 repository = "https://github.com/atome-project/atome-nuclear"
-readme = "README.md"
 keywords = ["nuclear", "physics", "simulation", "neutronics", "verification"]
 categories = ["science", "simulation"]
 
@@ -34,9 +35,12 @@ categories = ["science", "simulation"]
 default-members = ["atome-nuclear-kernel"]
 
 [workspace.dependencies]
+atome-kernel = "0.1.0"
+atome-mesh = "0.1.0"
+atome-uq = "0.1.0"
+atome-viz = "0.1.0"
 thiserror = "2"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 
 
 # - lints section                                                                      - #

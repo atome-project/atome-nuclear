@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_mox_lucuta_factors_valid": { "prover": "z3", "time": 0.099 }
+    }
+  }
+}

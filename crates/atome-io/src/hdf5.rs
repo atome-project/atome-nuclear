@@ -39,6 +39,7 @@ static HDF5_LOCK: Mutex<()> = Mutex::new(());
 // - structures section                                                               - //
 
 /// Owned read-only HDF5 file handle closed automatically on `Drop` (`!Send`, `!Sync`).
+#[must_use = "Hdf5File holds an open HDF5 handle and should be used before closing"]
 pub(crate) struct Hdf5File {
     fid: i64,
     /// Opt out of `Send` and `Sync` because `libhdf5` handles are not thread-safe.

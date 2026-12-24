@@ -6,12 +6,12 @@ This roadmap tracks nuclear solver and reactor-family development (`M10` to `M35
 
 ## Milestones
 
-### M15 (`v0.2.0`) — Nuclear Engine Split & `atome-sfr` *(Status: Complete)*
+### M15 (`v0.1.0`) — Nuclear Engine Split & `atome-sfr` *(Status: Complete)*
 - Extracted `atome-nuclear` (`atome-nuclear-kernel`, `atome-data`, `atome-io`, `atome-neutronics`, `atome-depletion`, `atome-th`, `atome-sfr`, `atome-sdk`, `atome-cli`, `atome-cuda`) from `atome-core`.
 - Kept `atome-sdk` family-agnostic behind feature flags (`sfr`, `cuda`).
 - Moved plant-specific study models and benchmark runners into `atome-results`.
 
-### M11 (`v0.3.0`) — Layered Formal Verification *(Status: Next — in [`atome-proof-layering`](https://github.com/atome-project/atome-proof-layering))*
+### M11 (`v0.2.0`) — Layered Formal Verification *(Status: Next — in [`atome-proof-layering`](https://github.com/atome-project/atome-proof-layering))*
 - Discharge `Rocq` Layer 1 theorems (`L1_5_F32Precond.v`, `L1_6_ChebyshevClosures.v`, `L1_7_GpuReductions.v`).
 - Prove data-race freedom (`Faial`) across all 5 `.cu` kernel files and validate CUDA ↔ Rust mirror op-graph equivalence.
 

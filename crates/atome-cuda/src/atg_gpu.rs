@@ -12,7 +12,7 @@ use atome_neutronics::atg::{AtgDyadicCertifier, PackedOzakiMatrix, rel_l2_err};
 
 // - enumerations section                                                             - //
 
-/// Production dispatch policy for [`GpuAtgInt8Engine::gemm_batched_f64`].
+/// Production dispatch policy for `GpuAtgInt8Engine::gemm_batched_f64`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AtgGemmMode {
     /// Selects `OzakiTiled` / `OzakiDp4a` on `1:64`-FP64 GPUs (`sm_120`, `sm_89`, `sm_75`)
@@ -28,7 +28,7 @@ pub enum AtgGemmMode {
 
 // - structures section                                                               - //
 
-/// Certification metadata returned alongside [`GpuAtgInt8Engine::gemm_batched_f64`] results.
+/// Certification metadata returned alongside `GpuAtgInt8Engine::gemm_batched_f64` results.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AtgGemmCert {
     /// Resolved execution path used for this call.
@@ -535,8 +535,8 @@ impl<'a> GpuAtgInt8Engine<'a> {
                 })?;
                 let budget = AtgDyadicCertifier::certify_slices(n_slices, k)
                     .map_err(|e| CudaError::InvalidInput(e.to_string()))?;
-                let (d_a_cur, d_b_cur) = if n_slices == MAX_S {
-                    (d_a_p.clone(), d_b_p.clone())
+                let sliced_bufs = if n_slices == MAX_S {
+                    None
                 } else {
                     let mut ap_s = Vec::with_capacity(batch * n_slices * m * k_words);
                     let mut bp_s = Vec::with_capacity(batch * n_slices * n * k_words);
@@ -556,7 +556,11 @@ impl<'a> GpuAtgInt8Engine<'a> {
                     let db = stream
                         .clone_htod(&bp_s)
                         .map_err(|e| CudaError::Device(format!("htod bp_s: {e:?}")))?;
-                    (da, db)
+                    Some((da, db))
+                };
+                let (d_a_cur, d_b_cur) = match &sliced_bufs {
+                    Some((a, b)) => (a, b),
+                    None => (&d_a_p, &d_b_p),
                 };
 
                 for &(tag, use_tiled) in modes {
@@ -584,8 +588,8 @@ impl<'a> GpuAtgInt8Engine<'a> {
                                 .int(&n_i32)
                                 .int(&kw_i32)
                                 .int(&s_i32)
-                                .src_i32(&d_a_cur, batch * n_slices * m * k_words)
-                                .src_i32(&d_b_cur, batch * n_slices * n * k_words)
+                                .src_i32(d_a_cur, batch * n_slices * m * k_words)
+                                .src_i32(d_b_cur, batch * n_slices * n * k_words)
                                 .src_i32(&d_ea, batch * m)
                                 .src_i32(&d_eb, batch * n)
                                 .dst_f64(&mut d_c_s8, total_out)

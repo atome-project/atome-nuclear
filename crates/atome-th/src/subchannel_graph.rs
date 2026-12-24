@@ -779,12 +779,17 @@ fn pack_weighted_csr(
     require_unit_row_sum: bool,
     label: &str,
 ) -> Result<WeightedCsr, ThError> {
-    let mut row_ptr = Vec::with_capacity(n_rows + 1);
-    let mut col_idx = Vec::new();
-    let mut weights = Vec::new();
+    let (mut sorted_buf, mut row_ptr, mut col_idx, mut weights) = (
+        Vec::<(usize, f64)>::new(),
+        Vec::with_capacity(n_rows + 1),
+        Vec::new(),
+        Vec::new(),
+    );
     row_ptr.push(0_i32);
     for (r_idx, links) in rows.iter().enumerate() {
-        let mut sorted = links.clone();
+        sorted_buf.clear();
+        sorted_buf.extend_from_slice(links);
+        let sorted = &mut sorted_buf;
         sorted.sort_by_key(|x| x.0);
         if require_unit_row_sum {
             let w_sum: f64 = sorted.iter().map(|x| x.1).sum();
@@ -794,7 +799,7 @@ fn pack_weighted_csr(
                 )));
             }
         }
-        for &(c, w) in &sorted {
+        for &(c, w) in sorted.iter() {
             col_idx.push(
                 i32::try_from(c).map_err(|_| {
                     ThError::InvalidInput(format!("{label} col overflow"))

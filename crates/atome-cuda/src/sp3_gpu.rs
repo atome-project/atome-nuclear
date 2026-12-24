@@ -2,7 +2,7 @@
 
 //! GPU `SP3` `2x2` BSR solver using cached device-resident `i32` BSR buffers (`<= 6 GiB` VRAM),
 //! fused grid-stride PCG kernels with narrowed `f32` block-Jacobi preconditioning, GPU-accelerated
-//! `1G`/`2G` `odCMFD` via [`GpuCmfdSweeper`] and [`GpuResidentCmfd`], strict `f64` outer
+//! `1G`/`2G` `odCMFD` via `GpuCmfdSweeper` and `GpuResidentCmfd`, strict `f64` outer
 //! Krylov/CMFD, and full `117,493`-pin reconstruction.
 
 #[cfg(feature = "cuda")]

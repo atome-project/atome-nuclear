@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: MIT
 
 //! Radial MOX fuel-pin `TDMA` conduction, conservative liquid-sodium channels,
-//! and Anderson-accelerated multiphysics coupling (Milestone 5).
+//! and Anderson-accelerated multiphysics coupling.
 //!
 //! Layers the thermal-hydraulics stack from verified `atome_nuclear_kernel::closures`:
 //! `eos` and `materials` supply sodium/MOX/cladding/gap closures, `pin` solves
 //! 1D radial conduction, `channel` and `subchannel`/`subchannel_graph` march
 //! axial enthalpy and pressure drop, `feedback` computes thermal-mechanical
 //! strains, and `coupling` drives steady/implicit coupled solves.
+//!
+//! # Examples
+//!
+//! ```
+//! assert!(atome_th::NA_T_MELT_K < atome_th::NA_T_CP_MAX_K);
+//! assert!(atome_th::NA_T_CP_MAX_K < atome_th::NA_T_CRIT_K);
+//! ```
 
 pub use atome_data::ThermalHydraulicsModel;
 use atome_data::{JPerKg, Kelvin, Pascal};

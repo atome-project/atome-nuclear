@@ -3,6 +3,9 @@
 //! Build script compiling the C `libhdf5` FFI shim for `atome-io`.
 
 fn main() {
+    if std::env::var_os("DOCS_RS").is_some() {
+        return;
+    }
     println!("cargo:rerun-if-changed=c/hdf5_shim.c");
     println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
     println!("cargo:rerun-if-env-changed=HDF5_DIR");

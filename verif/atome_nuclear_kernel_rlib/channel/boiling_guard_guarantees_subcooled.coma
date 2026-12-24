@@ -1,15 +1,14 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 110 0 110 80 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span schannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 107 11 107 37
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span schannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 107 11 107 32
 let%span schannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 108 11 108 54
 let%span schannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 109 10 109 67
 let%span schannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 102 16 102 38
 let%span schannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 96 16 96 28
 
 use real.Real
-use real.FromInt
 
 predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
 
@@ -37,7 +36,7 @@ constant margin : Real.real
 
 function boiling_guard_guarantees_subcooled [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 110 0 110 80] (t_na: Real.real) (t_sat: Real.real) (margin: Real.real) : ()
 
-goal vc_boiling_guard_guarantees_subcooled: ([%#schannel] gt_log_Real margin (FromInt.from_int 0))
+goal vc_boiling_guard_guarantees_subcooled: ([%#schannel] gt_log_Real margin Real.zero)
   -> ([%#schannel'0] not is_boiling_alarm_real t_na t_sat margin)
   -> ([@stop_split] [@expl:boiling_guard_guarantees_subcooled ensures] [%#schannel'1] Real.(<) t_na t_sat
   /\ gt_log_Real (boiling_margin_real t_na t_sat) margin)

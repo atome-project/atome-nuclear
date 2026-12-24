@@ -717,7 +717,12 @@ pub(super) fn assemble_coarse_group_within_into(
     let c_cell_off = c * nc;
     let c_face_off = c * nf;
 
-    for (i, (&vol, &ds)) in cache.cell_volumes.iter().zip(&cache.diag_slots).enumerate() {
+    for (i, (&vol, &ds)) in cache
+        .cell_volumes
+        .iter()
+        .zip(&*cache.diag_slots)
+        .enumerate()
+    {
         let idx = i * gc + c;
         // `C31`: a negative collapsed removal (the fine scalar flux can still have negative
         // entries early in the iteration) is clamped to zero so the coarse diagonal stays
@@ -800,7 +805,7 @@ pub(super) fn assemble_coarse_group_within_into(
         values[iface.k_ji] -= tau_c - d_hat;
     }
 
-    for bface in &cache.boundary_faces {
+    for bface in &*cache.boundary_faces {
         let aj = compute_boundary_aj(cache, bufs, phi, bface, gs, ge, face_j0);
         let phi_i = bufs.phi_c_pos[c_cell_off + bface.owner];
         let ah_b = if phi_i < safe_phi_floor {
@@ -892,8 +897,8 @@ pub(super) fn condense_with_cache(
         within_group.push(CsrMatrixF64 {
             n_rows: nc_u32,
             n_cols: nc_u32,
-            indptr: cache.indptr.clone(),
-            indices: cache.indices.clone(),
+            indptr: cache.indptr.to_vec(),
+            indices: cache.indices.to_vec(),
             values,
         });
     }
@@ -901,9 +906,9 @@ pub(super) fn condense_with_cache(
     Ok(CoarseCmfdOperator {
         n_cells: nc,
         n_coarse: gc,
-        cell_volumes: cache.cell_volumes.clone(),
+        cell_volumes: cache.cell_volumes.to_vec(),
         within_group,
-        diag_slots: cache.diag_slots.clone(),
+        diag_slots: cache.diag_slots.to_vec(),
         sig_r_coarse: bufs.sig_r_coarse,
         d_coarse: bufs.d_coarse,
         sig_s_offdiag: bufs.sig_s_offdiag,

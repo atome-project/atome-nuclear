@@ -57,10 +57,10 @@ pub fn cram_total_solves(half_order: usize, m_sub: usize) -> Option<usize> {
 /// Proves `m_sub >= 1` and `dt > 0` imply strictly positive substep `h = dt / m_sub > 0` and
 /// exact macro-step reconstruction `m_sub * h == dt` in `Real`.
 #[logic]
-#[requires(dt > Real::from_int(0) && m_sub >= 1)]
+#[requires(dt > Real::zero() && m_sub >= 1)]
 #[ensures({
     let h = dt / Real::from_int(m_sub);
-    h > Real::from_int(0) && Real::from_int(m_sub) * h == dt
+    h > Real::zero() && Real::from_int(m_sub) * h == dt
 })]
 pub fn cram_substep_positive(dt: Real, m_sub: Int) {}
 

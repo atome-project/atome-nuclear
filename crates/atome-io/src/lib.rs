@@ -10,6 +10,53 @@
 //! - canonical JSON serialization for core maps and validation scorecards;
 //! - `OpenMC` statepoint `/k_combined` and tally readers;
 //! - [`oracle`]: SHA-256-sealed CPU-vs-GPU parity fixture suites.
+//!
+//! # Examples
+//!
+//! ## Safety limits
+//!
+//! ```
+//! assert_eq!(atome_io::MAX_MANIFEST_BYTES, 64 * 1024);
+//! assert_eq!(atome_io::MAX_LEGENDRE_ORDER, 16);
+//! ```
+//!
+//! ## Canonical [`CoreMap`] JSON round-trip
+//!
+//! ```
+//! use atome_data::{AssemblyEntry, AssemblyZone, ControlRodBank, CoreMap};
+//!
+//! let map = CoreMap {
+//!     name: "single".to_string(),
+//!     outer_ring: 0,
+//!     pitch_cold_cm: 15.0,
+//!     sector_120: false,
+//!     assemblies: vec![AssemblyEntry {
+//!         index: 0,
+//!         q: 0,
+//!         r: 0,
+//!         ring: 0,
+//!         zone: AssemblyZone::InnerCoreMox,
+//!         region_id: "ic_mox".to_string(),
+//!         orifice_zone: 0,
+//!         cr_bank: ControlRodBank::None,
+//!         n_pins: 271,
+//!     }],
+//! };
+//! let json = atome_io::core_map_json_string(&map)?;
+//! let roundtrip = atome_io::parse_core_map_bytes(json.as_bytes())?;
+//! assert_eq!(roundtrip, map);
+//! assert_eq!(roundtrip.validate()?.n_total, 1);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! ## Fail-closed manifest parsing and SHA-256 sealing
+//!
+//! ```
+//! assert!(atome_io::parse_manifest_bytes(b"").is_err());
+//! assert!(atome_io::parse_manifest_bytes(b"{not json").is_err());
+//! let digest = atome_io::oracle::sha256_hex_bytes(b"atome-io");
+//! assert_eq!(digest.len(), 64);
+//! ```
 
 pub mod error;
 mod hdf5;
@@ -210,7 +257,7 @@ fn flip_s0_axis(
 
 /// Validates schema version, bounds, path-safe region IDs, and precomputes total-order
 /// `sqrt(T)` and strictly ascending `ln(sigma_0)` lookup keys.
-fn normalize_manifest(raw: ManifestJson) -> Result<Manifest, IoError> {
+fn normalize_manifest(raw: ManifestJson) -> Result<(Manifest, Vec<u32>), IoError> {
     if !matches!(raw.schema_version.as_str(), "1.0.0" | "1.5.0" | "2.0.0") {
         return Err(IoError::InvalidInput(format!(
             "unsupported NuclearDataBundle schema_version '{}' (expected '1.0.0', '1.5.0' or '2.0.0')",
@@ -288,33 +335,59 @@ fn normalize_manifest(raw: ManifestJson) -> Result<Manifest, IoError> {
         }
     }
 
-    Ok(Manifest {
-        schema_version: raw.schema_version,
-        library_id: raw.library_id,
-        sha256_provenance: raw.sha256_provenance,
-        bundle_sha256: raw.bundle_sha256,
-        njoy_version: raw.njoy_version,
-        openmc_version: raw.openmc_version,
-        hdf5_version: raw.hdf5_version,
-        energy_bounds_ev: raw.energy_bounds_ev,
-        num_groups: raw.num_groups,
-        delayed_group_count: raw.delayed_group_count,
-        delayed_lambda_s_inv: raw.delayed_lambda_s_inv,
-        legendre_order_max: raw.legendre_order_max,
-        allow_upscatter: raw.allow_upscatter,
-        temperature_grid_k: raw.temperature_grid_k,
-        sqrt_t_grid,
-        sqrt_t_keys,
-        sigma0_grid_b_raw: raw.sigma0_grid_b,
-        sigma0_grid_b_asc,
-        ln_sigma0_grid_asc,
-        ln_sigma0_keys,
-        sigma0_was_reversed,
-        region_ids: raw.region_ids,
-        rx_names: raw.rx_names,
-        rx_ss_names: raw.rx_ss_names,
-        nuclide_zais: raw.nuclide_zais,
-    })
+    let cov_zais = raw.uq_covariance_zais;
+    Ok((
+        Manifest {
+            schema_version: raw.schema_version,
+            library_id: raw.library_id,
+            sha256_provenance: raw.sha256_provenance,
+            bundle_sha256: raw.bundle_sha256,
+            njoy_version: raw.njoy_version,
+            openmc_version: raw.openmc_version,
+            hdf5_version: raw.hdf5_version,
+            energy_bounds_ev: raw.energy_bounds_ev,
+            num_groups: raw.num_groups,
+            delayed_group_count: raw.delayed_group_count,
+            delayed_lambda_s_inv: raw.delayed_lambda_s_inv,
+            legendre_order_max: raw.legendre_order_max,
+            allow_upscatter: raw.allow_upscatter,
+            temperature_grid_k: raw.temperature_grid_k,
+            sqrt_t_grid,
+            sqrt_t_keys,
+            sigma0_grid_b_raw: raw.sigma0_grid_b,
+            sigma0_grid_b_asc,
+            ln_sigma0_grid_asc,
+            ln_sigma0_keys,
+            sigma0_was_reversed,
+            region_ids: raw.region_ids,
+            rx_names: raw.rx_names,
+            rx_ss_names: raw.rx_ss_names,
+            nuclide_zais: raw.nuclide_zais,
+        },
+        cov_zais,
+    ))
+}
+
+/// Parses and validates `manifest.json` bytes, enforcing [`MAX_MANIFEST_BYTES`].
+///
+/// # Errors
+/// Returns [`IoError::InvalidInput`] or [`IoError::Json`] if `bytes` exceed the cap, fail JSON
+/// decoding, or violate manifest schema invariants.
+pub fn parse_manifest_bytes(bytes: &[u8]) -> Result<Manifest, IoError> {
+    let (manifest, _) = parse_manifest_bytes_with_cov(bytes)?;
+    Ok(manifest)
+}
+
+/// Parses and validates `manifest.json` bytes, returning the normalized [`Manifest`] and optional
+/// schema `2.0.0` covariance `ZAI` keys.
+fn parse_manifest_bytes_with_cov(bytes: &[u8]) -> Result<(Manifest, Vec<u32>), IoError> {
+    if bytes.len() > MAX_MANIFEST_BYTES {
+        return Err(IoError::InvalidInput(format!(
+            "manifest.json (> {MAX_MANIFEST_BYTES} bytes) exceeds lightweight metadata cap"
+        )));
+    }
+    let raw_manifest: ManifestJson = serde_json::from_slice(bytes)?;
+    normalize_manifest(raw_manifest)
 }
 
 /// Reads `manifest.json` capped at [`MAX_MANIFEST_BYTES`] and returns the normalized
@@ -328,14 +401,7 @@ fn load_and_verify_manifest(
     manifest_file
         .take(max_bytes_u64 + 1)
         .read_to_end(&mut manifest_bytes)?;
-    if manifest_bytes.len() > MAX_MANIFEST_BYTES {
-        return Err(IoError::InvalidInput(format!(
-            "manifest.json (> {MAX_MANIFEST_BYTES} bytes) exceeds lightweight metadata cap"
-        )));
-    }
-    let raw_manifest: ManifestJson = serde_json::from_slice(&manifest_bytes)?;
-    let cov_zais = raw_manifest.uq_covariance_zais.clone();
-    Ok((normalize_manifest(raw_manifest)?, cov_zais))
+    parse_manifest_bytes_with_cov(&manifest_bytes)
 }
 
 /// Reads one schema `2.0.0` nuclide covariance (`/uq/covariances/{Z}_{A}_{M}/...` or
@@ -824,24 +890,19 @@ struct CoreMapJson {
     assemblies: Vec<AssemblyJson>,
 }
 
-/// Loads and validates a serialized hexagonal core map JSON file,
-/// enforcing [`MAX_CORE_MAP_BYTES`] and supported `schema_version` (`1.0.0`, `1.5.0`, `2.0.0`).
+/// Parses and validates serialized hexagonal core map JSON bytes, enforcing [`MAX_CORE_MAP_BYTES`]
+/// and supported `schema_version` (`1.0.0`, `1.5.0`, `2.0.0`).
 ///
 /// # Errors
-/// Returns `IoError::StdIo`, `IoError::Json`, `IoError::InvalidInput`, or `IoError::Data`
-/// on file I/O, size-cap violation, JSON syntax, unsupported schema version, or inventory mismatch.
-pub fn load_core_map(path: &Path) -> Result<CoreMap, IoError> {
-    let mut bytes = Vec::new();
-    let file = File::open(path)?;
-    let max_bytes_u64 = usize_to_u64(MAX_CORE_MAP_BYTES)?;
-    file.take(max_bytes_u64 + 1).read_to_end(&mut bytes)?;
+/// Returns `IoError::Json`, `IoError::InvalidInput`, or `IoError::Data` on size-cap violation,
+/// JSON syntax, unsupported schema version, or inventory mismatch.
+pub fn parse_core_map_bytes(bytes: &[u8]) -> Result<CoreMap, IoError> {
     if bytes.len() > MAX_CORE_MAP_BYTES {
         return Err(IoError::InvalidInput(format!(
-            "core map '{}' (> {MAX_CORE_MAP_BYTES} bytes) exceeds size cap",
-            path.display()
+            "core map (> {MAX_CORE_MAP_BYTES} bytes) exceeds size cap"
         )));
     }
-    let dto: CoreMapJson = serde_json::from_slice(&bytes)?;
+    let dto: CoreMapJson = serde_json::from_slice(bytes)?;
     if !matches!(dto.schema_version.as_str(), "1.0.0" | "1.5.0" | "2.0.0") {
         return Err(IoError::InvalidInput(format!(
             "unsupported CoreMap schema_version '{}' (expected '1.0.0', '1.5.0', or '2.0.0')",
@@ -873,6 +934,45 @@ pub fn load_core_map(path: &Path) -> Result<CoreMap, IoError> {
     Ok(map)
 }
 
+/// Loads and validates a serialized hexagonal core map JSON file,
+/// enforcing [`MAX_CORE_MAP_BYTES`] and supported `schema_version` (`1.0.0`, `1.5.0`, `2.0.0`).
+///
+/// # Errors
+/// Returns `IoError::StdIo`, `IoError::Json`, `IoError::InvalidInput`, or `IoError::Data`
+/// on file I/O, size-cap violation, JSON syntax, unsupported schema version, or inventory mismatch.
+pub fn load_core_map(path: &Path) -> Result<CoreMap, IoError> {
+    let mut bytes = Vec::new();
+    let file = File::open(path)?;
+    let max_bytes_u64 = usize_to_u64(MAX_CORE_MAP_BYTES)?;
+    file.take(max_bytes_u64 + 1).read_to_end(&mut bytes)?;
+    parse_core_map_bytes(&bytes)
+}
+
+/// Borrowed DTO avoiding string cloning during [`core_map_json_string`] serialization.
+#[derive(Serialize)]
+struct AssemblyJsonRef<'a> {
+    index: usize,
+    q: i32,
+    r: i32,
+    ring: usize,
+    zone: &'static str,
+    region_id: &'a str,
+    orifice_zone: usize,
+    cr_bank: &'static str,
+    n_pins: usize,
+}
+
+/// Borrowed DTO avoiding string cloning during [`core_map_json_string`] serialization.
+#[derive(Serialize)]
+struct CoreMapJsonRef<'a> {
+    schema_version: &'static str,
+    name: &'a str,
+    outer_ring: usize,
+    pitch_cold_cm: f64,
+    sector_120: bool,
+    assemblies: Vec<AssemblyJsonRef<'a>>,
+}
+
 /// Canonical JSON text of a validated [`CoreMap`] (exactly what [`write_core_map_json`] writes,
 /// trailing newline included), e.g. for a content digest that does not depend on where the map
 /// came from.
@@ -881,24 +981,24 @@ pub fn load_core_map(path: &Path) -> Result<CoreMap, IoError> {
 /// Returns `IoError::InvalidInput` if validation or serialization fails.
 pub fn core_map_json_string(map: &CoreMap) -> Result<String, IoError> {
     let _ = map.validate()?;
-    let dto = CoreMapJson {
-        schema_version: "1.5.0".to_string(),
-        name: map.name.clone(),
+    let dto = CoreMapJsonRef {
+        schema_version: "1.5.0",
+        name: &map.name,
         outer_ring: map.outer_ring,
         pitch_cold_cm: map.pitch_cold_cm,
         sector_120: map.sector_120,
         assemblies: map
             .assemblies
             .iter()
-            .map(|a| AssemblyJson {
+            .map(|a| AssemblyJsonRef {
                 index: a.index,
                 q: a.q,
                 r: a.r,
                 ring: a.ring,
-                zone: a.zone.as_str().to_string(),
-                region_id: a.region_id.clone(),
+                zone: a.zone.as_str(),
+                region_id: &a.region_id,
                 orifice_zone: a.orifice_zone,
-                cr_bank: a.cr_bank.as_str().to_string(),
+                cr_bank: a.cr_bank.as_str(),
                 n_pins: a.n_pins,
             })
             .collect(),
@@ -1177,7 +1277,7 @@ mod tests {
 
     #[test]
     fn normalize_manifest_reverses_descending_sigma0_and_rejects_non_monotonic() {
-        let m =
+        let (m, _) =
             normalize_manifest(sample_manifest_json(vec![1.0e4, 1.0e2, 1.0])).unwrap();
         assert!(m.sigma0_was_reversed);
         assert_eq!(m.sigma0_grid_b_asc, vec![1.0, 1.0e2, 1.0e4]);
@@ -1416,5 +1516,24 @@ mod tests {
     fn lfp_covariance_group_matches_service_a() {
         assert_eq!(nuclide_hdf5_group(9_900_001).unwrap(), "lfp/9900001");
         assert_eq!(nuclide_hdf5_group(942_390).unwrap(), "94_239_0");
+    }
+
+    #[test]
+    fn byte_parsers_reject_empty_oversized_and_malformed_inputs() {
+        assert!(parse_manifest_bytes(b"").is_err());
+        assert!(parse_manifest_bytes(b"{not json").is_err());
+        let too_big_manifest = vec![b' '; MAX_MANIFEST_BYTES + 1];
+        assert!(matches!(
+            parse_manifest_bytes(&too_big_manifest),
+            Err(IoError::InvalidInput(_))
+        ));
+
+        assert!(parse_core_map_bytes(b"").is_err());
+        assert!(parse_core_map_bytes(b"{\"schema_version\":\"1.5.0\"").is_err());
+        let too_big_map = vec![b' '; MAX_CORE_MAP_BYTES + 1];
+        assert!(matches!(
+            parse_core_map_bytes(&too_big_map),
+            Err(IoError::InvalidInput(_))
+        ));
     }
 }

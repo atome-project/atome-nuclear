@@ -9,19 +9,27 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+rust-version.workspace = true
 repository.workspace = true
-readme.workspace = true
+documentation = "https://docs.rs/atome-nuclear-kernel"
+readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
 description = "Creusot-verified pure nuclear physics and solver control kernels for Atome"
+exclude = [
+  "why3find.proofs/",
+  "verif/",
+  "export/",
+  "*.proofs",
+]
 
 
 # - dependencies section                                                               - #
 
 # runtime
 [dependencies]
-atome-kernel = { path = "../../../atome-core/crates/atome-kernel" }
-creusot-std = { git = "https://github.com/creusot-rs/creusot", rev = "c2dea58cfa425ad22c7382872720216c6093ae61" }
+atome-kernel.workspace = true
+creusot-std = "0.16"
 
 
 # - lints section                                                                      - #

@@ -4,9 +4,9 @@
 //! 3-stage 5th-order Radau IIA Point Reactor Kinetics (`PRK`), 23-group `ANSI/ANS-5.1` decay heat,
 //! and verification `DirectImplicit` `BDF-1`/`BDF-2` fallback (`ATOME-SPEC-02` Ch. 3).
 
-pub mod kinetics;
-pub mod solver;
-pub mod state;
+mod kinetics;
+mod solver;
+mod state;
 
 pub use kinetics::{
     ExpDiffWeights, IrradiationHistory, PrkParams, PrkState,

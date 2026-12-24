@@ -1,10 +1,10 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1361 0 1361 55 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
 let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1356 11 1356 101
 let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1357 11 1357 42
-let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1358 10 1358 74
+let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1358 10 1358 68
 let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1359 10 1359 78
 let%span sclosures'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1360 10 1360 63
 let%span sclosures'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1064 16 1064 79
@@ -73,6 +73,6 @@ function schad_pitch_poly_positive [#"/Users/ugo/Info_projet_perso/atome-project
 goal vc_schad_pitch_poly_positive: ([%#sclosures] Real.(<=) (Real.(/) (FromInt.from_int 11) (FromInt.from_int 10)) r
     /\ Real.(<=) r (Real.(/) (FromInt.from_int 3) (FromInt.from_int 2)))
   -> ([%#sclosures'0] ge_log_Real pe_pow schad_low_pe_real_c)
-  -> ([@stop_split] [@expl:schad_pitch_poly_positive ensures] ([@stop_split] [@expl:schad_pitch_poly_positive ensures #0] [%#sclosures'1] gt_log_Real (schad_pitch_poly_real r) (Real.(/) (FromInt.from_int 1) (FromInt.from_int 2)))
+  -> ([@stop_split] [@expl:schad_pitch_poly_positive ensures] ([@stop_split] [@expl:schad_pitch_poly_positive ensures #0] [%#sclosures'1] gt_log_Real (schad_pitch_poly_real r) (Real.(/) Real.one (FromInt.from_int 2)))
   /\ ([@stop_split] [@expl:schad_pitch_poly_positive ensures #1] [%#sclosures'2] gt_log_Real (Real.(*) schad_low_pe_real_c (schad_pitch_poly_real r)) (FromInt.from_int 2))
   /\ ([@stop_split] [@expl:schad_pitch_poly_positive ensures #2] [%#sclosures'3] gt_log_Real (Real.(*) (schad_pitch_poly_real r) pe_pow) (FromInt.from_int 2)))

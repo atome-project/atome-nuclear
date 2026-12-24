@@ -357,6 +357,18 @@ pub fn subchannel_rows_strictly_sorted(
     }
 }
 
+/// Logic predicate: every neighbor `(r, col)` in row `r` has its reverse edge `(col, r)` (`C29`).
+#[logic(open)]
+pub fn subchannel_row_symmetric(r: Int, row_ptr: Seq<i32>, col_idx: Seq<i32>) -> bool {
+    pearlite! {
+        forall<k: Int> row_ptr[r]@ <= k && k < row_ptr[r + 1]@ ==>
+            exists<k2: Int>
+                row_ptr[col_idx[k]@]@ <= k2
+                && k2 < row_ptr[col_idx[k]@ + 1]@
+                && col_idx[k2]@ == r
+    }
+}
+
 /// Logic predicate: structural symmetry of signed `i32` subchannel cross-flow graph (`(r,c) <=> (c,r)`).
 #[logic(open)]
 pub fn subchannel_csr_symmetric(
@@ -365,12 +377,7 @@ pub fn subchannel_csr_symmetric(
     col_idx: Seq<i32>,
 ) -> bool {
     pearlite! {
-        forall<r: Int, k: Int>
-            0 <= r && r < n_sub && row_ptr[r]@ <= k && k < row_ptr[r + 1]@ ==>
-            exists<k2: Int>
-                row_ptr[col_idx[k]@]@ <= k2
-                && k2 < row_ptr[col_idx[k]@ + 1]@
-                && col_idx[k2]@ == r
+        forall<r: Int> 0 <= r && r < n_sub ==> subchannel_row_symmetric(r, row_ptr, col_idx)
     }
 }
 
@@ -478,19 +485,75 @@ fn validate_subchannel_csr_sorted_i32(
     true
 }
 
-/// Validates structural symmetry `(r, c) <=> (c, r)` on a sorted signed `i32` subchannel CSR (`C29`).
-#[requires(n_sub@ <= i32::MAX@ && n_sub@ < usize::MAX@)]
+/// Validates structural symmetry `(row, col) => (col, row)` for a single CSR row (`C29`).
+#[requires(row@ < n_sub@ && n_sub@ <= i32::MAX@ && n_sub@ < usize::MAX@)]
 #[requires(subchannel_csr_valid(n_sub@, row_ptr@, col_idx@))]
 #[requires(subchannel_rows_strictly_sorted(n_sub@, row_ptr@, col_idx@))]
-#[ensures(result == subchannel_csr_symmetric(n_sub@, row_ptr@, col_idx@))]
+#[requires(0 <= row_ptr@[row@]@ && row_ptr@[row@]@ <= row_ptr@[row@ + 1]@ && row_ptr@[row@ + 1]@ <= col_idx@.len())]
+#[ensures(result == subchannel_row_symmetric(row@, row_ptr@, col_idx@))]
 #[must_use]
 #[allow(
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
-    reason = "Creusot verifies 0 <= r < n_sub <= i32::MAX before i32/usize conversions"
+    reason = "Creusot verifies 0 <= row < n_sub <= i32::MAX before i32/usize conversions"
 )]
+fn validate_subchannel_row_sym_i32(
+    row: usize,
+    n_sub: usize,
+    row_ptr: &[i32],
+    col_idx: &[i32],
+) -> bool {
+    let _ = n_sub;
+    let start = row_ptr[row] as usize;
+    let end = row_ptr[row + 1] as usize;
+    let mut k = start;
+    #[invariant(start@ <= k@ && k@ <= end@ && end@ <= col_idx@.len())]
+    #[invariant(forall<k0: Int> start@ <= k0 && k0 < k@ ==>
+        exists<k2: Int>
+            row_ptr@[col_idx@[k0]@]@ <= k2
+            && k2 < row_ptr@[col_idx@[k0]@ + 1]@
+            && col_idx@[k2]@ == row@)]
+    #[variant(end@ - k@)]
+    while k < end {
+        proof_assert! { subchannel_row_ok(row@, n_sub@, row_ptr@, col_idx@) };
+        proof_assert! { 0 <= col_idx@[k@]@ && col_idx@[k@]@ < n_sub@ };
+        let col = col_idx[k] as usize;
+        let _ = snapshot! { i32_ptr_mono(n_sub@, row_ptr@, col@ + 1, n_sub@) };
+        proof_assert! { subchannel_row_strictly_sorted(col@, row_ptr@, col_idx@) };
+        match find_subchannel_entry_i32(row_ptr, col_idx, col, row as i32) {
+            None => {
+                proof_assert! {
+                    row_ptr@[row@]@ <= k@ && k@ < row_ptr@[row@ + 1]@
+                        && col_idx@[k@]@ == col@
+                        && !(exists<k2: Int>
+                            row_ptr@[col_idx@[k@]@]@ <= k2
+                            && k2 < row_ptr@[col_idx@[k@]@ + 1]@
+                            && col_idx@[k2]@ == row@)
+                };
+                proof_assert! { !subchannel_row_symmetric(row@, row_ptr@, col_idx@) };
+                return false;
+            }
+            Some(_k2) => {
+                proof_assert! {
+                    row_ptr@[col_idx@[k@]@]@ <= _k2@
+                        && _k2@ < row_ptr@[col_idx@[k@]@ + 1]@
+                        && col_idx@[_k2@]@ == row@
+                };
+            }
+        }
+        k += 1;
+    }
+    true
+}
+
+/// Validates structural symmetry `(r, c) <=> (c, r)` on a sorted signed `i32` subchannel CSR (`C29`).
+#[requires(n_sub@ <= i32::MAX@ && n_sub@ < usize::MAX@)]
+#[requires(subchannel_csr_valid(n_sub@, row_ptr@, col_idx@))]
+#[requires(subchannel_rows_strictly_sorted(n_sub@, row_ptr@, col_idx@))]
+#[ensures(result == subchannel_csr_symmetric(n_sub@, row_ptr@, col_idx@))]
+#[must_use]
 fn validate_subchannel_csr_sym_only_i32(
     n_sub: usize,
     row_ptr: &[i32],
@@ -498,54 +561,14 @@ fn validate_subchannel_csr_sym_only_i32(
 ) -> bool {
     let mut row: usize = 0;
     #[invariant(row@ <= n_sub@)]
-    #[invariant(forall<r0: Int, k0: Int>
-        0 <= r0 && r0 < row@ && row_ptr@[r0]@ <= k0 && k0 < row_ptr@[r0 + 1]@ ==>
-        exists<k2: Int>
-            row_ptr@[col_idx@[k0]@]@ <= k2
-            && k2 < row_ptr@[col_idx@[k0]@ + 1]@
-            && col_idx@[k2]@ == r0)]
+    #[invariant(forall<r0: Int> 0 <= r0 && r0 < row@ ==>
+        subchannel_row_symmetric(r0, row_ptr@, col_idx@))]
     #[variant(n_sub@ - row@)]
     while row < n_sub {
         let _ = snapshot! { i32_ptr_mono(n_sub@, row_ptr@, row@ + 1, n_sub@) };
-        let start = row_ptr[row] as usize;
-        let end = row_ptr[row + 1] as usize;
-        let mut k = start;
-        #[invariant(start@ <= k@ && k@ <= end@ && end@ <= col_idx@.len())]
-        #[invariant(forall<k0: Int> start@ <= k0 && k0 < k@ ==>
-            exists<k2: Int>
-                row_ptr@[col_idx@[k0]@]@ <= k2
-                && k2 < row_ptr@[col_idx@[k0]@ + 1]@
-                && col_idx@[k2]@ == row@)]
-        #[variant(end@ - k@)]
-        while k < end {
-            proof_assert! { subchannel_row_ok(row@, n_sub@, row_ptr@, col_idx@) };
-            proof_assert! { 0 <= col_idx@[k@]@ && col_idx@[k@]@ < n_sub@ };
-            let col = col_idx[k] as usize;
-            let _ = snapshot! { i32_ptr_mono(n_sub@, row_ptr@, col@ + 1, n_sub@) };
-            proof_assert! { subchannel_row_strictly_sorted(col@, row_ptr@, col_idx@) };
-            match find_subchannel_entry_i32(row_ptr, col_idx, col, row as i32) {
-                None => {
-                    proof_assert! {
-                        0 <= row@ && row@ < n_sub@
-                            && row_ptr@[row@]@ <= k@ && k@ < row_ptr@[row@ + 1]@
-                            && col_idx@[k@]@ == col@
-                            && !(exists<k2: Int>
-                                row_ptr@[col_idx@[k@]@]@ <= k2
-                                && k2 < row_ptr@[col_idx@[k@]@ + 1]@
-                                && col_idx@[k2]@ == row@)
-                    };
-                    proof_assert! { !subchannel_csr_symmetric(n_sub@, row_ptr@, col_idx@) };
-                    return false;
-                }
-                Some(_k2) => {
-                    proof_assert! {
-                        row_ptr@[col_idx@[k@]@]@ <= _k2@
-                            && _k2@ < row_ptr@[col_idx@[k@]@ + 1]@
-                            && col_idx@[_k2@]@ == row@
-                    };
-                }
-            }
-            k += 1;
+        if !validate_subchannel_row_sym_i32(row, n_sub, row_ptr, col_idx) {
+            proof_assert! { !subchannel_csr_symmetric(n_sub@, row_ptr@, col_idx@) };
+            return false;
         }
         row += 1;
     }

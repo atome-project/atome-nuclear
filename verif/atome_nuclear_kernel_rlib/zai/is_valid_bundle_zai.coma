@@ -9,7 +9,7 @@ let%span szai'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crat
 let%span szai'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 75 10 75 60
 let%span szai'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 37 16 37 80
 let%span szai'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/zai.rs" 31 16 31 49
-let%span soption = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/std/option.rs" 40 18 40 43
+let%span soption = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/option.rs" 40 18 40 43
 
 use creusot.int.UInt32
 use int.ComputerDivision
@@ -36,8 +36,8 @@ let zai_decode_checked (zai: UInt32.t) (return (x: t_Option_tup3_u32_u32_u32)) =
       end}
     (! return {result}) ]
 
-let is_some_tup3_u32_u32_u32 (self_: t_Option_tup3_u32_u32_u32) (return (x: bool)) = any
-  [ return (result: bool) -> {[@stop_split] [@expl:is_some ensures] [%#soption] result = (self_ <> None)}
+let is_some_tup3_u32_u32_u32 (self: t_Option_tup3_u32_u32_u32) (return (x: bool)) = any
+  [ return (result: bool) -> {[@stop_split] [@expl:is_some ensures] [%#soption] result = (self <> None)}
     (! return {result}) ]
 
 let is_lfp_zai (zai: UInt32.t) (return (x: bool)) = any

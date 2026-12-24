@@ -4,11 +4,11 @@
 //! `TT-SVD` with hard `0.85x` anti-bloat gating, Two-Error `(b, q, S)` dyadic certification,
 //! Ozaki multi-slice `INT8` packing, `S_N` `P_3` angular-flux compression, and trajectory packing.
 
-pub mod dyadic;
-pub mod layout;
-pub mod linalg;
-pub mod sn_tt;
-pub mod trajectory;
+mod dyadic;
+mod layout;
+mod linalg;
+mod sn_tt;
+mod trajectory;
 
 pub use dyadic::{
     AtgDyadicCertifier, OZAKI_GUARD_BITS_MIN, OZAKI_MAX_SLICES, OZAKI_SCALE_F64,
@@ -17,16 +17,12 @@ pub use dyadic::{
 };
 pub use layout::{
     ANTI_BLOAT_RATIO_CAP, AtgLayoutDecision, AtgLayoutOptimizer, BipartitionRank,
-    TtTensor, bipartition_eps_rank, mode_mul_nd, total_crofton_price, unfold_nd,
+    TtTensor, bipartition_eps_rank,
 };
-pub use linalg::{
-    ThinSvd, delta_rank, deterministic_orthogonal, eps_rank, jacobi_sym_eigen, l2_norm,
-    rel_l2_err, singular_values_only, svd_thin,
-};
+pub use linalg::{ThinSvd, eps_rank, jacobi_sym_eigen, l2_norm, rel_l2_err, svd_thin};
 pub use sn_tt::{
-    FULL_CORE_ANGLES, FULL_CORE_CELLS, FULL_CORE_GROUPS, SnAtgCompressionRow,
-    SnAtgManifest, SnCompressedAngularFlux, analyze_sn_angular_flux_atg,
-    compress_sn_angular_flux_atg,
+    SnAtgCompressionRow, SnAtgManifest, SnCompressedAngularFlux,
+    analyze_sn_angular_flux_atg, compress_sn_angular_flux_atg,
 };
 pub use trajectory::{
     AtgCompressedTrajectory, AtgTrajectoryManifest, compress_flux_trajectory_atg,
@@ -44,6 +40,8 @@ pub use trajectory::{
 )]
 mod tests {
     use super::*;
+    use layout::{mode_mul_nd, total_crofton_price};
+    use linalg::deterministic_orthogonal;
 
     #[test]
     fn ozaki_multislice_int8_recovers_fp64_parity() {

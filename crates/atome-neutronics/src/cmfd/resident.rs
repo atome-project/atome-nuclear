@@ -25,6 +25,7 @@
 //! - **fission** `q = F phi` (`F^T` for the adjoint) as `MultiGroupOperator::apply_f_into`.
 
 use crate::NeutronicsError;
+use std::borrow::Cow;
 use std::time::Instant;
 
 use atome_data::{EigenTol, FluxVec, MacroXsField};
@@ -150,29 +151,29 @@ pub struct ResidentTables<'a> {
     /// Fission spectrum `chi` of the fine operator, cell-major.
     pub chi: &'a [f64],
     /// CSR offsets of each coarse interior face into its fine members.
-    pub cif_ptr: Vec<u32>,
+    pub cif_ptr: Cow<'a, [u32]>,
     /// Owner cell of each fine member face.
-    pub cif_owner: Vec<u32>,
+    pub cif_owner: Cow<'a, [u32]>,
     /// Neighbour cell of each fine member face.
-    pub cif_neighbor: Vec<u32>,
+    pub cif_neighbor: Cow<'a, [u32]>,
     /// `+1` when the fine owner lies in the coarse owner node, `-1` otherwise.
-    pub cif_sign: Vec<f64>,
+    pub cif_sign: Cow<'a, [f64]>,
     /// Fine harmonic transmissibilities `tau0` of the members, `[member * n_groups + g]`.
-    pub cif_tau: Vec<f64>,
+    pub cif_tau: Cow<'a, [f64]>,
     /// Coarse interior face areas.
-    pub cif_area: Vec<f64>,
+    pub cif_area: Cow<'a, [f64]>,
     /// Owner cell of each fine boundary face.
-    pub bnd_owner: Vec<u32>,
+    pub bnd_owner: Cow<'a, [u32]>,
     /// Fine boundary face areas.
-    pub bnd_area: Vec<f64>,
+    pub bnd_area: Cow<'a, [f64]>,
     /// Marshak `[h00, h02]` of each boundary face and group, `[face * n_groups + g]`.
-    pub bnd_h: Vec<[f64; 2]>,
+    pub bnd_h: Cow<'a, [[f64; 2]]>,
     /// Variable-partition node CSR offsets (`len == n_nodes + 1`, Creusot `C33`), empty when
     /// using uniform `block` aggregation (`C27`).
-    pub node_indptr: Vec<u32>,
+    pub node_indptr: Cow<'a, [u32]>,
     /// Variable-partition inverse `cell_to_node` lookup (`len == n_cells`, Creusot `C33`), empty
     /// when using uniform `block` aggregation (`C27`).
-    pub cell_to_node: Vec<u32>,
+    pub cell_to_node: Cow<'a, [u32]>,
 }
 
 impl ResidentTables<'_> {
@@ -906,7 +907,7 @@ fn build_tables<'a>(
     let mut bnd_owner = Vec::with_capacity(cache.boundary_faces.len());
     let mut bnd_area = Vec::with_capacity(cache.boundary_faces.len());
     let mut bnd_h = Vec::with_capacity(cache.boundary_faces.len() * ng);
-    for bf in &cache.boundary_faces {
+    for bf in &*cache.boundary_faces {
         bnd_owner.push(to_u32(bf.owner)?);
         bnd_area.push(bf.area);
         bnd_h.extend_from_slice(
@@ -948,17 +949,17 @@ fn build_tables<'a>(
         chi_cell: &cache.chi_coarse,
         nu_sig_f: &op.nu_sig_f,
         chi: &op.chi,
-        cif_ptr: ptr,
-        cif_owner: owner,
-        cif_neighbor: neighbor,
-        cif_sign: sign,
-        cif_tau: tau,
-        cif_area,
-        bnd_owner,
-        bnd_area,
-        bnd_h,
-        node_indptr,
-        cell_to_node,
+        cif_ptr: Cow::Owned(ptr),
+        cif_owner: Cow::Owned(owner),
+        cif_neighbor: Cow::Owned(neighbor),
+        cif_sign: Cow::Owned(sign),
+        cif_tau: Cow::Owned(tau),
+        cif_area: Cow::Owned(cif_area),
+        bnd_owner: Cow::Owned(bnd_owner),
+        bnd_area: Cow::Owned(bnd_area),
+        bnd_h: Cow::Owned(bnd_h),
+        node_indptr: Cow::Owned(node_indptr),
+        cell_to_node: Cow::Owned(cell_to_node),
     })
 }
 

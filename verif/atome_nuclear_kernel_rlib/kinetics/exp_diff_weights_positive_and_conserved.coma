@@ -1,26 +1,25 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 123 0 123 76 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span skinetics = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 112 11 112 34
-let%span skinetics'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 113 11 113 77
-let%span skinetics'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 114 11 114 48
-let%span skinetics'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 115 11 115 70
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span skinetics = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 112 11 112 29
+let%span skinetics'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 113 11 113 66
+let%span skinetics'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 114 11 114 42
+let%span skinetics'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 115 11 115 58
 let%span skinetics'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 117 4 117 48
-let%span skinetics'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 73 16 73 69
-let%span skinetics'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 79 16 79 75
+let%span skinetics'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 73 16 73 63
+let%span skinetics'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 79 16 79 63
 
 use real.Real
-use real.FromInt
 
 predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
 
 meta "rewrite_def" predicate gt_log_Real
 
 function exp_diff_w0_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 72 0 72 61] (tau: Real.real) (exp_neg_tau: Real.real) : Real.real
- = [%#skinetics'4] Real.(-) (Real.(/) (Real.(-) (FromInt.from_int 1) exp_neg_tau) tau) exp_neg_tau
+ = [%#skinetics'4] Real.(-) (Real.(/) (Real.(-) Real.one exp_neg_tau) tau) exp_neg_tau
 
 function exp_diff_w1_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 78 0 78 61] (tau: Real.real) (exp_neg_tau: Real.real) : Real.real
- = [%#skinetics'5] Real.(-) (FromInt.from_int 1) (Real.(/) (Real.(-) (FromInt.from_int 1) exp_neg_tau) tau)
+ = [%#skinetics'5] Real.(-) Real.one (Real.(/) (Real.(-) Real.one exp_neg_tau) tau)
 
 meta "compute_max_steps" 1000000
 
@@ -32,13 +31,13 @@ constant exp_neg_tau : Real.real
 
 function exp_diff_weights_positive_and_conserved [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/kinetics.rs" 123 0 123 76] (tau: Real.real) (exp_neg_tau: Real.real) : ()
 
-goal vc_exp_diff_weights_positive_and_conserved: ([%#skinetics] gt_log_Real tau (FromInt.from_int 0))
-  -> ([%#skinetics'0] Real.(<) (FromInt.from_int 0) exp_neg_tau /\ Real.(<) exp_neg_tau (FromInt.from_int 1))
-  -> ([%#skinetics'1] Real.(<) (Real.(-) (FromInt.from_int 1) tau) exp_neg_tau)
-  -> ([%#skinetics'2] Real.(<) (Real.(*) (Real.(+) (FromInt.from_int 1) tau) exp_neg_tau) (FromInt.from_int 1))
-  -> (let one = FromInt.from_int 1 in Real.(<) (Real.(/) (Real.(-) one exp_neg_tau) tau) one
+goal vc_exp_diff_weights_positive_and_conserved: ([%#skinetics] gt_log_Real tau Real.zero)
+  -> ([%#skinetics'0] Real.(<) Real.zero exp_neg_tau /\ Real.(<) exp_neg_tau Real.one)
+  -> ([%#skinetics'1] Real.(<) (Real.(-) Real.one tau) exp_neg_tau)
+  -> ([%#skinetics'2] Real.(<) (Real.(*) (Real.(+) Real.one tau) exp_neg_tau) Real.one)
+  -> (let one = Real.one in Real.(<) (Real.(/) (Real.(-) one exp_neg_tau) tau) one
   && gt_log_Real (Real.(-) one exp_neg_tau) (Real.(*) tau exp_neg_tau)
   && gt_log_Real (Real.(/) (Real.(-) one exp_neg_tau) tau) exp_neg_tau
   && ([@stop_split] [@expl:exp_diff_weights_positive_and_conserved ensures] [%#skinetics'3] let w0 = exp_diff_w0_real tau exp_neg_tau in let w1 = exp_diff_w1_real tau exp_neg_tau in Real.(+) (Real.(+) exp_neg_tau w0) w1
-    = FromInt.from_int 1
-  /\ gt_log_Real w0 (FromInt.from_int 0) /\ gt_log_Real w1 (FromInt.from_int 0)))
+    = Real.one
+  /\ gt_log_Real w0 Real.zero /\ gt_log_Real w1 Real.zero))

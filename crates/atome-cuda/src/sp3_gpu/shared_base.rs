@@ -285,8 +285,8 @@ pub fn extract_shared_base_overlay(
                 inv.extend_from_slice(&invert_diag_2x2_f32(d, c)?);
                 let s = usize::try_from(v.off_ptr[c]).unwrap_or(0);
                 let e = usize::try_from(v.off_ptr[c + 1]).unwrap_or(0);
-                for k in s..e {
-                    off.extend_from_slice(&v.off_vals[k]);
+                for block in v.off_vals.iter().take(e).skip(s) {
+                    off.extend_from_slice(block);
                 }
             }
             gd.push(diag);
@@ -491,8 +491,8 @@ pub fn extract_shared_base_overlay_from_xs(
                     inv.extend_from_slice(&invert_diag_2x2_f32(d, c)?);
                     let s = usize::try_from(off_ptr[c]).unwrap_or(0);
                     let e = usize::try_from(off_ptr[c + 1]).unwrap_or(0);
-                    for k in s..e {
-                        off.extend_from_slice(&v.off_vals[k]);
+                    for block in v.off_vals.iter().take(e).skip(s) {
+                        off.extend_from_slice(block);
                     }
                 }
                 ld.push(diag);
@@ -569,10 +569,10 @@ pub fn extract_shared_base_overlay_from_xs(
     let mut pert_off = vec![Vec::with_capacity(n_lanes); ng];
     let mut pert_inv_f32 = vec![Vec::with_capacity(n_lanes); ng];
     for (ld, lo, li) in per_lane {
-        for g in 0..ng {
-            pert_diag[g].push(ld[g].clone());
-            pert_off[g].push(lo[g].clone());
-            pert_inv_f32[g].push(li[g].clone());
+        for (g, ((d, o), i)) in ld.into_iter().zip(lo).zip(li).enumerate() {
+            pert_diag[g].push(d);
+            pert_off[g].push(o);
+            pert_inv_f32[g].push(i);
         }
     }
     Ok(SharedBaseOverlay {

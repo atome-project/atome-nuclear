@@ -2,7 +2,7 @@
 
 //! Precomputed per-mesh CMFD geometry, sparsity pattern, slab `ILU(0)` plan, and face conductances.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use atome_data::MacroXsField;
 use atome_kernel::cast::{u32_to_usize, usize_to_u32};
@@ -24,14 +24,14 @@ use crate::sp3::{MeshSparsityPattern, TransportMode};
 pub(super) struct CmfdMeshTopology {
     pub(super) n_cells: usize,
     pub(super) n_faces: usize,
-    pub(super) cell_volumes: Vec<f64>,
+    pub(super) cell_volumes: Arc<[f64]>,
     pub(super) bz2: f64,
-    indptr: Vec<u32>,
-    indices: Vec<u32>,
-    diag_slots: Vec<usize>,
-    ilu_plan: Option<SlabIluPlan>,
-    pub(super) interior_faces: Vec<InteriorFaceSlot>,
-    pub(super) boundary_faces: Vec<BoundaryFaceSlot>,
+    indptr: Arc<[u32]>,
+    indices: Arc<[u32]>,
+    diag_slots: Arc<[usize]>,
+    ilu_plan: Option<Arc<SlabIluPlan>>,
+    pub(super) interior_faces: Arc<[InteriorFaceSlot]>,
+    pub(super) boundary_faces: Arc<[BoundaryFaceSlot]>,
     /// `(owner, d_owner_cm, face_index)` for boundary faces (avoids borrowing `mesh`).
     pub(super) bnd_meta: Vec<(usize, f64, usize)>,
 }
@@ -126,14 +126,14 @@ impl CmfdMeshTopology {
         Ok(Self {
             n_cells: nc,
             n_faces,
-            cell_volumes: mesh.cell_volumes().to_vec(),
+            cell_volumes: Arc::from(mesh.cell_volumes()),
             bz2: mesh.axial_buckling_sq().unwrap_or(0.0),
-            indptr,
-            indices,
-            diag_slots,
-            ilu_plan,
-            interior_faces,
-            boundary_faces,
+            indptr: Arc::from(indptr),
+            indices: Arc::from(indices),
+            diag_slots: Arc::from(diag_slots),
+            ilu_plan: ilu_plan.map(Arc::new),
+            interior_faces: Arc::from(interior_faces),
+            boundary_faces: Arc::from(boundary_faces),
             bnd_meta,
         })
     }
@@ -147,7 +147,7 @@ impl CmfdMeshTopology {
     ) -> bool {
         n_cells == self.n_cells
             && op_pattern.is_some_and(|(ip, ix)| {
-                ip == self.indptr.as_slice() && ix == self.indices.as_slice()
+                ip == self.indptr.as_ref() && ix == self.indices.as_ref()
             })
     }
 }
@@ -199,16 +199,16 @@ pub(super) struct CmfdMeshCache {
     pub(super) n_faces: usize,
     pub(super) n_groups: usize,
     pub(super) mode: TransportMode,
-    pub(super) cell_volumes: Vec<f64>,
+    pub(super) cell_volumes: Arc<[f64]>,
     pub(super) bz2: f64,
-    pub(super) indptr: Vec<u32>,
-    pub(super) indices: Vec<u32>,
-    pub(super) diag_slots: Vec<usize>,
+    pub(super) indptr: Arc<[u32]>,
+    pub(super) indices: Arc<[u32]>,
+    pub(super) diag_slots: Arc<[usize]>,
     /// Slab partition and in-slab row windows of the coarse pattern (`C26`).
     /// `None` on device-resident fine caches that never run the CPU fine `ILU(0)` solver.
-    pub(super) ilu_plan: Option<SlabIluPlan>,
-    pub(super) interior_faces: Vec<InteriorFaceSlot>,
-    pub(super) boundary_faces: Vec<BoundaryFaceSlot>,
+    pub(super) ilu_plan: Option<Arc<SlabIluPlan>>,
+    pub(super) interior_faces: Arc<[InteriorFaceSlot]>,
+    pub(super) boundary_faces: Arc<[BoundaryFaceSlot]>,
     /// Face-major `[int_idx * n_groups + g]` interior harmonic transmissibilities.
     pub(super) fine_tau0_fm: Vec<f64>,
     /// Boundary-major `[bnd_idx * n_groups + g]` boundary Marshak `[h00, h02]` entries.
@@ -617,14 +617,14 @@ impl CmfdMeshCache {
             n_faces: topo.n_faces,
             n_groups,
             mode,
-            cell_volumes: topo.cell_volumes.clone(),
+            cell_volumes: Arc::clone(&topo.cell_volumes),
             bz2: topo.bz2,
-            indptr: topo.indptr.clone(),
-            indices: topo.indices.clone(),
-            diag_slots: topo.diag_slots.clone(),
-            ilu_plan: topo.ilu_plan.clone(),
-            interior_faces: topo.interior_faces.clone(),
-            boundary_faces: topo.boundary_faces.clone(),
+            indptr: Arc::clone(&topo.indptr),
+            indices: Arc::clone(&topo.indices),
+            diag_slots: Arc::clone(&topo.diag_slots),
+            ilu_plan: topo.ilu_plan.as_ref().map(Arc::clone),
+            interior_faces: Arc::clone(&topo.interior_faces),
+            boundary_faces: Arc::clone(&topo.boundary_faces),
             fine_tau0_fm: Vec::new(),
             fine_bnd_h_fm: Vec::new(),
             scat_col: Vec::new(),
@@ -676,14 +676,14 @@ impl CmfdMeshCache {
             n_faces: topo.n_faces,
             n_groups: xs.n_groups,
             mode,
-            cell_volumes: topo.cell_volumes.clone(),
+            cell_volumes: Arc::clone(&topo.cell_volumes),
             bz2: topo.bz2,
-            indptr: topo.indptr.clone(),
-            indices: topo.indices.clone(),
-            diag_slots: topo.diag_slots.clone(),
-            ilu_plan: topo.ilu_plan.clone(),
-            interior_faces: topo.interior_faces.clone(),
-            boundary_faces: topo.boundary_faces.clone(),
+            indptr: Arc::clone(&topo.indptr),
+            indices: Arc::clone(&topo.indices),
+            diag_slots: Arc::clone(&topo.diag_slots),
+            ilu_plan: topo.ilu_plan.as_ref().map(Arc::clone),
+            interior_faces: Arc::clone(&topo.interior_faces),
+            boundary_faces: Arc::clone(&topo.boundary_faces),
             fine_tau0_fm,
             fine_bnd_h_fm,
             scat_col,

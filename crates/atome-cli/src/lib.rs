@@ -4,6 +4,18 @@
 //!
 //! Provides lightweight diagnostics (`info`, `inspect-bundle`, `inspect-core-map`, and
 //! optional `check-gpu` under `--features cuda`) without embedding plant-specific models.
+//!
+//! # Examples
+//!
+//! ```
+//! use atome_cli::{CliError, Command, parse_args};
+//!
+//! # fn main() -> Result<(), CliError> {
+//! let cmd = parse_args(&["info".to_owned()])?;
+//! assert_eq!(cmd, Command::Info);
+//! # Ok(())
+//! # }
+//! ```
 
 #![allow(
     clippy::print_stdout,
@@ -85,19 +97,11 @@ pub fn parse_args(args: &[String]) -> Result<Command> {
 /// Returns [`CliError`] if loading a bundle, core map, or CUDA device fails.
 pub fn run_command(cmd: &Command) -> Result<()> {
     match cmd {
-        Command::Info => {
-            print!("{}", format_info_report());
-            Ok(())
-        }
-        Command::InspectBundle(dir) => {
-            let report = inspect_bundle_report(dir)?;
-            print!("{report}");
-            Ok(())
-        }
+        Command::Info => print!("{}", format_info_report()),
+        Command::InspectBundle(dir) => print!("{}", inspect_bundle_report(dir)?),
         Command::InspectCoreMap(path) => {
             let map = load_core_map(path)?;
             print!("{}", format_core_map_report(&map));
-            Ok(())
         }
         #[cfg(feature = "cuda")]
         Command::CheckGpu => {
@@ -109,9 +113,9 @@ pub fn run_command(cmd: &Command) -> Result<()> {
                 "CUDA device 0: {} (cc {}.{}, total_vram={vram_gib:.2} GiB, ecc={})",
                 rt.info.name, rt.info.arch.major, rt.info.arch.minor, rt.info.ecc_enabled,
             );
-            Ok(())
         }
     }
+    Ok(())
 }
 
 /// Formats the static engine and feature summary for `atome-cli info`.

@@ -1,13 +1,13 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 318 0 318 46 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
 let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
 let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
 let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
-let%span smarshak = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 311 11 311 67
-let%span smarshak'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 312 11 312 33
-let%span smarshak'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 314 4 314 58
+let%span smarshak = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 311 11 311 56
+let%span smarshak'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 312 11 312 28
+let%span smarshak'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 314 4 314 52
 
 use real.Real
 use real.FromInt
@@ -37,7 +37,7 @@ constant s0 : Real.real
 
 function marshak_p1_limit [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 318 0 318 46] (gamma: Real.real) (s0: Real.real) : ()
 
-goal vc_marshak_p1_limit: ([%#smarshak] Real.(<=) (FromInt.from_int 0) gamma /\ Real.(<=) gamma (FromInt.from_int 1))
-  -> ([%#smarshak'0] gt_log_Real s0 (FromInt.from_int 0))
-  -> ([@stop_split] [@expl:marshak_p1_limit ensures] [%#smarshak'1] let k11 = Real.(+) (FromInt.from_int 1) (Real.(*) (Real.(*) gamma b11_real) s0) in let h00 = Real.(/) (Real.(*) gamma b11_real) k11 in ge_log_Real k11 (FromInt.from_int 1)
-  /\ ge_log_Real h00 (FromInt.from_int 0) /\ Real.(<=) h00 b11_real)
+goal vc_marshak_p1_limit: ([%#smarshak] Real.(<=) Real.zero gamma /\ Real.(<=) gamma Real.one)
+  -> ([%#smarshak'0] gt_log_Real s0 Real.zero)
+  -> ([@stop_split] [@expl:marshak_p1_limit ensures] [%#smarshak'1] let k11 = Real.(+) Real.one (Real.(*) (Real.(*) gamma b11_real) s0) in let h00 = Real.(/) (Real.(*) gamma b11_real) k11 in ge_log_Real k11 Real.one
+  /\ ge_log_Real h00 Real.zero /\ Real.(<=) h00 b11_real)

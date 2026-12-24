@@ -1,18 +1,17 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 120 0 120 51 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span swell_founded = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/well_founded.rs" 43 8 43 33
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span swell_founded = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/well_founded.rs" 43 8 43 33
 let%span stransport = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 119 10 119 11
 let%span stransport'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 116 11 116 33
-let%span stransport'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 117 11 117 70
-let%span stransport'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 118 10 118 54
+let%span stransport'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 117 11 117 11
+let%span stransport'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 118 10 118 49
 let%span stransport'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 102 10 102 11
 let%span stransport'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 105 8 109 9
 
 use real.Real
 use seq.Seq
-use real.FromInt
 use int.Int
 
 predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
@@ -22,11 +21,7 @@ meta "rewrite_def" predicate gt_log_Real
 function sn_weight_sum_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 103 0 103 55] (w: Seq.seq Real.real) (k: int) : Real.real
 
 axiom sn_weight_sum_real_def: forall w: Seq.seq Real.real, k: int [sn_weight_sum_real w k]. sn_weight_sum_real w k
-    = ([%#stransport'4] if k <= 0 then
-      FromInt.from_int 0
-    else
-      Real.(+) (sn_weight_sum_real w (k - 1)) (Seq.get w (k - 1))
-    )
+    = ([%#stransport'4] if k <= 0 then Real.zero else Real.(+) (sn_weight_sum_real w (k - 1)) (Seq.get w (k - 1)))
 
 predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other < self
 
@@ -52,18 +47,17 @@ constant k : int
 function sn_weight_sum_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 120 0 120 51] (w: Seq.seq Real.real) (k: int) : ()
 
 goal vc_sn_weight_sum_positive: ([%#stransport'0] 1 <= k /\ k <= Seq.length w)
-  -> ([%#stransport'1] forall i: int. 0 <= i /\ i < k -> gt_log_Real (Seq.get w i) (FromInt.from_int 0))
+  -> ([%#stransport'1] forall i: int. 0 <= i /\ i < k -> gt_log_Real (Seq.get w i) Real.zero)
   -> (if gt_log_Int k 1 then
     (([@stop_split] [@expl:sn_weight_sum_positive requires] ([@stop_split] [@expl:sn_weight_sum_positive requires #0] [%#stransport'0] 1
             <= k - 1
           /\ k - 1 <= Seq.length w)
         /\ ([@stop_split] [@expl:sn_weight_sum_positive requires #1] [%#stransport'1] forall i: int. 0 <= i /\ i < k - 1
-          -> gt_log_Real (Seq.get w i) (FromInt.from_int 0)))
+          -> gt_log_Real (Seq.get w i) Real.zero))
       /\ ([@expl:variant decreases] well_founded_relation_Int ([%#stransport] k) ([%#stransport] k - 1)))
     /\ (([@stop_split] [@expl:sn_weight_sum_positive ensures] [%#stransport'2] gt_log_Real (sn_weight_sum_real w (k
-      - 1)) (FromInt.from_int 0))
-    -> (let _ = sn_weight_sum_positive w (k
-    - 1) in [@stop_split] [@expl:sn_weight_sum_positive ensures] [%#stransport'2] gt_log_Real (sn_weight_sum_real w k) (FromInt.from_int 0)))
+      - 1)) Real.zero)
+    -> ([@stop_split] [@expl:sn_weight_sum_positive ensures] [%#stransport'2] gt_log_Real (sn_weight_sum_real w k) Real.zero))
   else
-    [@stop_split] [@expl:sn_weight_sum_positive ensures] [%#stransport'2] gt_log_Real (sn_weight_sum_real w k) (FromInt.from_int 0)
+    [@stop_split] [@expl:sn_weight_sum_positive ensures] [%#stransport'2] gt_log_Real (sn_weight_sum_real w k) Real.zero
   )

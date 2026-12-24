@@ -1,12 +1,12 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1233 0 1233 50 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1227 11 1227 80
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1227 11 1227 69
 let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1228 11 1228 86
-let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1229 10 1229 43
+let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1229 10 1229 38
 let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1230 10 1230 79
-let%span sclosures'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1231 10 1231 57
-let%span sclosures'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1232 10 1232 56
+let%span sclosures'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1231 10 1231 51
+let%span sclosures'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1232 10 1232 50
 let%span sclosures'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 946 16 946 49
 let%span sclosures'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 951 16 951 49
 let%span sclosures'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 956 16 956 72
@@ -87,11 +87,11 @@ constant t : Real.real
 
 function mox_phonon_denom_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1233 0 1233 50] (x: Real.real) (t: Real.real) : ()
 
-goal vc_mox_phonon_denom_positive: ([%#sclosures] Real.(<=) (FromInt.from_int 0) x
-    /\ Real.(<=) x (Real.(/) (FromInt.from_int 1) (FromInt.from_int 20)))
+goal vc_mox_phonon_denom_positive: ([%#sclosures] Real.(<=) Real.zero x
+    /\ Real.(<=) x (Real.(/) Real.one (FromInt.from_int 20)))
   -> ([%#sclosures'0] Real.(<=) (Real.(/) (FromInt.from_int 5963) (FromInt.from_int 20)) t
     /\ Real.(<=) t (FromInt.from_int 3100))
-  -> ([@stop_split] [@expl:mox_phonon_denom_positive ensures] ([@stop_split] [@expl:mox_phonon_denom_positive ensures #0] [%#sclosures'1] gt_log_Real (mox_c_real x) (FromInt.from_int 0))
+  -> ([@stop_split] [@expl:mox_phonon_denom_positive ensures] ([@stop_split] [@expl:mox_phonon_denom_positive ensures #0] [%#sclosures'1] gt_log_Real (mox_c_real x) Real.zero)
   /\ ([@stop_split] [@expl:mox_phonon_denom_positive ensures #1] [%#sclosures'2] gt_log_Real (mox_phonon_denom_real x t) (Real.(/) (FromInt.from_int 3) (FromInt.from_int 100)))
-  /\ ([@stop_split] [@expl:mox_phonon_denom_positive ensures #2] [%#sclosures'3] Real.(<) (mox_phonon_denom_real x t) (FromInt.from_int 1))
-  /\ ([@stop_split] [@expl:mox_phonon_denom_positive ensures #3] [%#sclosures'4] gt_log_Real (mox_k100_phonon_real x t) (FromInt.from_int 1)))
+  /\ ([@stop_split] [@expl:mox_phonon_denom_positive ensures #2] [%#sclosures'3] Real.(<) (mox_phonon_denom_real x t) Real.one)
+  /\ ([@stop_split] [@expl:mox_phonon_denom_positive ensures #3] [%#sclosures'4] gt_log_Real (mox_k100_phonon_real x t) Real.one))

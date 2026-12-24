@@ -933,7 +933,7 @@ define_rat_const!(
 
 #[logic(open)]
 pub fn f_por_real(p: Real) -> Real {
-    pearlite! { (Real::from_int(1) - p) / (Real::from_int(1) + fpor_den_c_real() * p) }
+    pearlite! { (Real::one() - p) / (Real::one() + fpor_den_c_real() * p) }
 }
 
 #[logic(open)]
@@ -958,7 +958,7 @@ pub fn mox_k100_phonon_real(x: Real, t: Real) -> Real {
 
 #[logic(open)]
 pub fn lucuta_fd_asympt_poly_real(omega: Real) -> Real {
-    pearlite! { Real::from_int(1) - lucuta_fd_asympt_real() / (omega * omega) }
+    pearlite! { Real::one() - lucuta_fd_asympt_real() / (omega * omega) }
 }
 
 #[logic(open)]
@@ -966,13 +966,13 @@ pub fn lucuta_pfp_real(bu: Real, sig: Real) -> Real {
     pearlite! {
         let b = bu / mox_bu_at_pct_div_real();
         let coeff = lucuta_pfp_c_real() * b;
-        Real::from_int(1) + (coeff / (lucuta_pfp_lim_real() - coeff)) * sig
+        Real::one() + (coeff / (lucuta_pfp_lim_real() - coeff)) * sig
     }
 }
 
 #[logic(open)]
 pub fn lucuta_fr_real(sig: Real) -> Real {
-    pearlite! { Real::from_int(1) - lucuta_fr_amp_real() * sig }
+    pearlite! { Real::one() - lucuta_fr_amp_real() * sig }
 }
 
 #[logic(open)]
@@ -1002,13 +1002,13 @@ pub fn puo2_cp_algebraic_real(t: Real, einstein_fac: Real) -> Real {
 
 #[logic(open)]
 pub fn mox_molar_mass_real(y: Real) -> Real {
-    pearlite! { (Real::from_int(1) - y) * uo2_molar_mass_real() + y * puo2_molar_mass_real() }
+    pearlite! { (Real::one() - y) * uo2_molar_mass_real() + y * puo2_molar_mass_real() }
 }
 
 #[logic(open)]
 pub fn mox_cp_neumann_kopp_real(y: Real, cp_uo2_mol: Real, cp_puo2_kg: Real) -> Real {
     pearlite! {
-        ((Real::from_int(1) - y) * cp_uo2_mol + y * (puo2_molar_mass_real() * cp_puo2_kg))
+        ((Real::one() - y) * cp_uo2_mol + y * (puo2_molar_mass_real() * cp_puo2_kg))
             / mox_molar_mass_real(y)
     }
 }
@@ -1091,7 +1091,7 @@ pub fn ct_transition_blend_real(
 
 #[logic(open)]
 pub fn mikityuk_nusselt_real(exp_neg: Real, pe_pow: Real) -> Real {
-    pearlite! { mik_coeff_real() * (Real::from_int(1) - exp_neg) * (pe_pow + mik_pe_offset_real()) }
+    pearlite! { mik_coeff_real() * (Real::one() - exp_neg) * (pe_pow + mik_pe_offset_real()) }
 }
 
 #[logic(open)]
@@ -1141,8 +1141,8 @@ pub fn ross_stoute_view_denom_real(
     r_ci: Real,
 ) -> Real {
     pearlite! {
-        Real::from_int(1) / eps_f
-            + (r_fo / r_ci) * (Real::from_int(1) / eps_c - Real::from_int(1))
+        Real::one() / eps_f
+            + (r_fo / r_ci) * (Real::one() / eps_c - Real::one())
     }
 }
 
@@ -1160,16 +1160,16 @@ pub fn clad_316ti_props_positive(t1: Real, t2: Real) {}
 /// radiative view denominator `>= 1`, factored radiation polynomial `(T_fo^2 + T_ci^2)(T_fo + T_ci) > 0`,
 /// and scaled total conductance `(h_f + h_s + h_r) * h_scale > 0`.
 #[logic]
-#[requires(t_fo > Real::from_int(0) && t_ci > Real::from_int(0))]
-#[requires(k_f > Real::from_int(0) && k_c > Real::from_int(0))]
-#[requires(Real::from_int(0) < eps_f && eps_f <= Real::from_int(1))]
-#[requires(Real::from_int(0) < eps_c && eps_c <= Real::from_int(1))]
-#[requires(Real::from_int(0) < r_fo && r_fo <= r_ci)]
-#[requires(h_f > Real::from_int(0) && h_s >= Real::from_int(0) && h_r > Real::from_int(0) && h_scale > Real::from_int(0))]
-#[ensures(ross_stoute_harmonic_k_real(k_f, k_c) > Real::from_int(0))]
-#[ensures(ross_stoute_view_denom_real(eps_f, eps_c, r_fo, r_ci) >= Real::from_int(1))]
-#[ensures((t_fo * t_fo + t_ci * t_ci) * (t_fo + t_ci) > Real::from_int(0))]
-#[ensures((h_f + h_s + h_r) * h_scale > Real::from_int(0))]
+#[requires(t_fo > Real::zero() && t_ci > Real::zero())]
+#[requires(k_f > Real::zero() && k_c > Real::zero())]
+#[requires(Real::zero() < eps_f && eps_f <= Real::one())]
+#[requires(Real::zero() < eps_c && eps_c <= Real::one())]
+#[requires(Real::zero() < r_fo && r_fo <= r_ci)]
+#[requires(h_f > Real::zero() && h_s >= Real::zero() && h_r > Real::zero() && h_scale > Real::zero())]
+#[ensures(ross_stoute_harmonic_k_real(k_f, k_c) > Real::zero())]
+#[ensures(ross_stoute_view_denom_real(eps_f, eps_c, r_fo, r_ci) >= Real::one())]
+#[ensures((t_fo * t_fo + t_ci * t_ci) * (t_fo + t_ci) > Real::zero())]
+#[ensures((h_f + h_s + h_r) * h_scale > Real::zero())]
 pub fn ross_stoute_conductance_positive(
     t_fo: Real,
     t_ci: Real,
@@ -1189,16 +1189,16 @@ pub fn ross_stoute_conductance_positive(
 /// Proves Cheng-Todreas wire-wrap mixing linear interpolants (`c_m`, `c_s`) stay strictly positive
 /// for intermittency `psi in [0, 1]` and positive geometry ratios (`C40`).
 #[logic]
-#[requires(Real::from_int(0) <= psi && psi <= Real::from_int(1))]
-#[requires(gap_pow > Real::from_int(0) && hw_pow > Real::from_int(0))]
-#[requires(tan_theta > Real::from_int(0) && area_fac > Real::from_int(0))]
+#[requires(Real::zero() <= psi && psi <= Real::one())]
+#[requires(gap_pow > Real::zero() && hw_pow > Real::zero())]
+#[requires(tan_theta > Real::zero() && area_fac > Real::zero())]
 #[ensures({
     let cm_base = ct_mix_cm_lam_real() + (ct_mix_cm_turb_real() - ct_mix_cm_lam_real()) * psi;
     let cs_base = ct_mix_cs_lam_real() + (ct_mix_cs_turb_real() - ct_mix_cs_lam_real()) * psi;
     cm_base >= ct_mix_cm_lam_real()
         && cs_base >= ct_mix_cs_lam_real()
-        && cm_base * gap_pow * area_fac * tan_theta > Real::from_int(0)
-        && cs_base * hw_pow * area_fac * tan_theta > Real::from_int(0)
+        && cm_base * gap_pow * area_fac * tan_theta > Real::zero()
+        && cs_base * hw_pow * area_fac * tan_theta > Real::zero()
 })]
 pub fn ct_wire_mixing_positive(
     psi: Real,
@@ -1213,8 +1213,8 @@ pub fn ct_wire_mixing_positive(
 
 /// Proves `F_por(p) > 0.6` and strict monotonic decrease on `p in [0, 0.15]`.
 #[logic]
-#[requires(Real::from_int(0) <= p1 && p1 <= Real::from_int(3) / Real::from_int(20))]
-#[requires(Real::from_int(0) <= p2 && p2 <= Real::from_int(3) / Real::from_int(20))]
+#[requires(Real::zero() <= p1 && p1 <= Real::from_int(3) / Real::from_int(20))]
+#[requires(Real::zero() <= p2 && p2 <= Real::from_int(3) / Real::from_int(20))]
 #[requires(p1 < p2)]
 #[ensures(f_por_real(p1) > Real::from_int(3) / Real::from_int(5))]
 #[ensures(f_por_real(p2) > Real::from_int(3) / Real::from_int(5))]
@@ -1224,27 +1224,27 @@ pub fn mox_f_por_positive_and_decreasing(p1: Real, p2: Real) {}
 /// Proves `C(x) > 0`, `A(x) + C(x)*T in (0.03, 1)`, and phonon `k_100` component `> 1` on
 /// `x in [0, 0.05]`, `T in [298.15, 3100]`.
 #[logic]
-#[requires(Real::from_int(0) <= x && x <= Real::from_int(1) / Real::from_int(20))]
+#[requires(Real::zero() <= x && x <= Real::one() / Real::from_int(20))]
 #[requires(Real::from_int(5963) / Real::from_int(20) <= t && t <= Real::from_int(3100))]
-#[ensures(mox_c_real(x) > Real::from_int(0))]
+#[ensures(mox_c_real(x) > Real::zero())]
 #[ensures(mox_phonon_denom_real(x, t) > Real::from_int(3) / Real::from_int(100))]
-#[ensures(mox_phonon_denom_real(x, t) < Real::from_int(1))]
-#[ensures(mox_k100_phonon_real(x, t) > Real::from_int(1))]
+#[ensures(mox_phonon_denom_real(x, t) < Real::one())]
+#[ensures(mox_k100_phonon_real(x, t) > Real::one())]
 pub fn mox_phonon_denom_positive(x: Real, t: Real) {}
 
 /// Proves Lucuta `F_D` asymptotic limit `1 - 1/(3*omega^2) in (0.99, 1)` for `omega > 1e8`,
 /// `F_PFP >= 1` for `Bu in [0, 80]`, `F_R in (0.8, 1)` for `sig in (0, 1)`, and product positivity.
 #[logic]
 #[requires(omega > Real::from_int(100_000_000))]
-#[requires(Real::from_int(0) <= bu && bu <= Real::from_int(80))]
-#[requires(Real::from_int(0) < sig_pfp && sig_pfp < Real::from_int(1))]
-#[requires(Real::from_int(0) < sig_r && sig_r < Real::from_int(1))]
-#[requires(k100 > Real::from_int(1) && f_por > Real::from_int(3) / Real::from_int(5))]
+#[requires(Real::zero() <= bu && bu <= Real::from_int(80))]
+#[requires(Real::zero() < sig_pfp && sig_pfp < Real::one())]
+#[requires(Real::zero() < sig_r && sig_r < Real::one())]
+#[requires(k100 > Real::one() && f_por > Real::from_int(3) / Real::from_int(5))]
 #[ensures(lucuta_fd_asympt_poly_real(omega) > Real::from_int(99) / Real::from_int(100))]
-#[ensures(lucuta_fd_asympt_poly_real(omega) < Real::from_int(1))]
-#[ensures(lucuta_pfp_real(bu, sig_pfp) >= Real::from_int(1))]
+#[ensures(lucuta_fd_asympt_poly_real(omega) < Real::one())]
+#[ensures(lucuta_pfp_real(bu, sig_pfp) >= Real::one())]
 #[ensures(lucuta_fr_real(sig_r) > Real::from_int(4) / Real::from_int(5))]
-#[ensures(lucuta_fr_real(sig_r) < Real::from_int(1))]
+#[ensures(lucuta_fr_real(sig_r) < Real::one())]
 #[ensures(
     k100 * f_por * lucuta_fd_asympt_poly_real(omega) * lucuta_pfp_real(bu, sig_pfp) * lucuta_fr_real(sig_r)
         > Real::from_int(2) / Real::from_int(5)
@@ -1269,19 +1269,19 @@ pub fn uo2_cp_strictly_positive(t_s: Real) {
         let t2 = t_s * t_s;
         let t3 = t2 * t_s;
         let t5 = t2 * t3;
-        t_s <= Real::from_int(1) ==>
+        t_s <= Real::one() ==>
             (uo2_cp_c0_real() - Real::from_int(50)) * t2 + uo2_cp_cm2_real()
                 + t3 * (uo2_cp_c1_real() + uo2_cp_c2_real() * t_s)
                 + t5 * (uo2_cp_c3_real() + uo2_cp_c4_real() * t_s)
-                > Real::from_int(0)
+                > Real::zero()
     };
     proof_assert! {
         let t2 = t_s * t_s;
         let t3 = t2 * t_s;
-        t_s >= Real::from_int(1) ==>
-            (uo2_cp_c0_real() - Real::from_int(50)) * t2 + uo2_cp_cm2_real() > Real::from_int(0)
+        t_s >= Real::one() ==>
+            (uo2_cp_c0_real() - Real::from_int(50)) * t2 + uo2_cp_cm2_real() > Real::zero()
                 && uo2_cp_c1_real() + uo2_cp_c2_real() * t_s + uo2_cp_c3_real() * t2
-                    + uo2_cp_c4_real() * t3 > Real::from_int(0)
+                    + uo2_cp_c4_real() * t3 > Real::zero()
     };
 }
 
@@ -1289,11 +1289,11 @@ pub fn uo2_cp_strictly_positive(t_s: Real) {
 /// Neumann-Kopp `cp_MOX(T, y) > 150 J/(kg*K)` for `y in [0, 1]`.
 #[logic]
 #[requires(Real::from_int(5963) / Real::from_int(20) <= t1 && t1 < t2 && t2 <= Real::from_int(2701))]
-#[requires(e1 > Real::from_int(0) && e2 > Real::from_int(0))]
-#[requires(Real::from_int(0) <= y && y <= Real::from_int(1))]
+#[requires(e1 > Real::zero() && e2 > Real::zero())]
+#[requires(Real::zero() <= y && y <= Real::one())]
 #[requires(cp_uo2_mol > Real::from_int(50) && cp_puo2_kg > Real::from_int(150))]
-#[ensures(puo2_cp_algebraic_real(t1, e1) > Real::from_int(0))]
-#[ensures(puo2_cp_algebraic_real(t2, e2) > Real::from_int(0))]
+#[ensures(puo2_cp_algebraic_real(t1, e1) > Real::zero())]
+#[ensures(puo2_cp_algebraic_real(t2, e2) > Real::zero())]
 #[ensures(Real::from_int(2) * puo2_cp_c2_real() * t1 < Real::from_int(2) * puo2_cp_c2_real() * t2)]
 #[ensures(mox_molar_mass_real(y) >= uo2_molar_mass_real())]
 #[ensures(mox_cp_neumann_kopp_real(y, cp_uo2_mol, cp_puo2_kg) > Real::from_int(150))]
@@ -1310,14 +1310,14 @@ pub fn puo2_and_mox_cp_positive(
 
 /// Proves `T_solidus(y, Bu) > 2500 K` on `y in [0, 0.30]`, `Bu in [0, 80]`.
 #[logic]
-#[requires(Real::from_int(0) <= y && y <= Real::from_int(3) / Real::from_int(10))]
-#[requires(Real::from_int(0) <= bu && bu <= Real::from_int(80))]
+#[requires(Real::zero() <= y && y <= Real::from_int(3) / Real::from_int(10))]
+#[requires(Real::zero() <= bu && bu <= Real::from_int(80))]
 #[ensures(mox_solidus_real(y, bu) > Real::from_int(2500))]
 pub fn mox_solidus_above_2500(y: Real, bu: Real) {}
 
 /// Proves Fink-Leibowitz `rho_Na >= 219 kg/m^3` and strictly decreasing in `T` (increasing in `u = sqrt(1 - T/Tc)`).
 #[logic]
-#[requires(Real::from_int(0) <= u2 && u2 < u1 && u1 <= Real::from_int(1))]
+#[requires(Real::zero() <= u2 && u2 < u1 && u1 <= Real::one())]
 #[ensures(na_rho_u_real(u1) >= Real::from_int(219))]
 #[ensures(na_rho_u_real(u2) >= Real::from_int(219))]
 #[ensures(na_rho_u_real(u1) > na_rho_u_real(u2))]
@@ -1355,7 +1355,7 @@ pub fn sodium_psat_increasing_to_tc(t1: Real, t2: Real, ln_t1: Real, ln_t2: Real
 #[logic]
 #[requires(Real::from_int(11) / Real::from_int(10) <= r && r <= Real::from_int(3) / Real::from_int(2))]
 #[requires(pe_pow >= schad_low_pe_real_c())]
-#[ensures(schad_pitch_poly_real(r) > Real::from_int(1) / Real::from_int(2))]
+#[ensures(schad_pitch_poly_real(r) > Real::one() / Real::from_int(2))]
 #[ensures(schad_low_pe_real_c() * schad_pitch_poly_real(r) > Real::from_int(2))]
 #[ensures(schad_pitch_poly_real(r) * pe_pow > Real::from_int(2))]
 pub fn schad_pitch_poly_positive(r: Real, pe_pow: Real) {}
@@ -1365,17 +1365,17 @@ pub fn schad_pitch_poly_positive(r: Real, pe_pow: Real) {}
 #[logic]
 #[requires(Real::from_int(1067) / Real::from_int(1000) <= r && r <= Real::from_int(27) / Real::from_int(20))]
 #[requires(log_re_l < log_re && log_re < log_re_t)]
-#[requires(f_lam > Real::from_int(0) && f_turb > Real::from_int(0))]
-#[requires(one_minus_psi_cbrt > Real::from_int(0) && psi_cbrt > Real::from_int(0))]
+#[requires(f_lam > Real::zero() && f_turb > Real::zero())]
+#[requires(one_minus_psi_cbrt > Real::zero() && psi_cbrt > Real::zero())]
 #[ensures(ct_laminar_poly_real(r) > Real::from_int(30))]
-#[ensures(ct_turbulent_log_poly_real(log_hw) > Real::from_int(1) / Real::from_int(5))]
+#[ensures(ct_turbulent_log_poly_real(log_hw) > Real::one() / Real::from_int(5))]
 #[ensures(
-    log10_300_ub_real() + ct_slope_l_real() * (r - Real::from_int(1))
-        < Real::from_int(4) + ct_slope_t_real() * (r - Real::from_int(1))
+    log10_300_ub_real() + ct_slope_l_real() * (r - Real::one())
+        < Real::from_int(4) + ct_slope_t_real() * (r - Real::one())
 )]
-#[ensures(Real::from_int(0) < ct_intermittency_real(log_re, log_re_l, log_re_t))]
-#[ensures(ct_intermittency_real(log_re, log_re_l, log_re_t) < Real::from_int(1))]
-#[ensures(ct_transition_blend_real(f_lam, f_turb, one_minus_psi_cbrt, psi_cbrt) > Real::from_int(0))]
+#[ensures(Real::zero() < ct_intermittency_real(log_re, log_re_l, log_re_t))]
+#[ensures(ct_intermittency_real(log_re, log_re_l, log_re_t) < Real::one())]
+#[ensures(ct_transition_blend_real(f_lam, f_turb, one_minus_psi_cbrt, psi_cbrt) > Real::zero())]
 pub fn cheng_todreas_domain_valid(
     r: Real,
     log_hw: Real,
@@ -1392,14 +1392,14 @@ pub fn cheng_todreas_domain_valid(
 /// Proves algebraic positivity of Mikityuk, Ushakov/Subbotin, and Lyon-Martinelli Nusselt laws.
 #[logic]
 #[requires(Real::from_int(11) / Real::from_int(10) <= r_mik && r_mik <= Real::from_int(39) / Real::from_int(20))]
-#[requires(Real::from_int(0) < exp_neg && exp_neg <= Real::from_int(3) / Real::from_int(4))]
+#[requires(Real::zero() < exp_neg && exp_neg <= Real::from_int(3) / Real::from_int(4))]
 #[requires(Real::from_int(6) / Real::from_int(5) <= r_ush && r_ush <= Real::from_int(2))]
 #[requires(r13 >= Real::from_int(10))]
-#[requires(pe_pow > Real::from_int(0))]
-#[ensures(mik_exp_coeff_real() * (r_mik - Real::from_int(1)) > Real::from_int(0))]
+#[requires(pe_pow > Real::zero())]
+#[ensures(mik_exp_coeff_real() * (r_mik - Real::one()) > Real::zero())]
 #[ensures(mikityuk_nusselt_real(exp_neg, pe_pow) > Real::from_int(29) / Real::from_int(10))]
 #[ensures(ushakov_base_real(r_ush, r13) > Real::from_int(7))]
-#[ensures(ushakov_pe_coeff_real(r_ush) > Real::from_int(0))]
+#[ensures(ushakov_pe_coeff_real(r_ush) > Real::zero())]
 #[ensures(ushakov_pe_exp_real(r_ush) > Real::from_int(3) / Real::from_int(4))]
 #[ensures(ushakov_base_real(r_ush, r13) + ushakov_pe_coeff_real(r_ush) * pe_pow > Real::from_int(7))]
 #[ensures(lyon_nusselt_real(pe_pow) > Real::from_int(7))]

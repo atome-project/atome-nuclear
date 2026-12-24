@@ -1,6 +1,6 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 146 0 146 65 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
 let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 143 11 143 45
 let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 144 11 144 38
 let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 145 10 145 36
@@ -44,8 +44,6 @@ goal vc_coarse_map_no_gaps: ([%#snodal] is_coarse_group_map map n_coarse)
       <= UInt64.t'int (Seq.get map g) + 1)
     else
       false
-      && ([@stop_split] [@expl:coarse_map_no_gaps ensures] [%#snodal'1] UInt64.t'int (Seq.get map (g + 1))
-      <= UInt64.t'int (Seq.get map g) + 1)
   
   else
     [@stop_split] [@expl:coarse_map_no_gaps ensures] [%#snodal'1] UInt64.t'int (Seq.get map (g + 1))

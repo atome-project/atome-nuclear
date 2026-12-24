@@ -125,7 +125,7 @@ pub fn find_bateman_entry(
 #[logic(open)]
 pub fn clamp_nonneg_real(x: Real) -> Real {
     pearlite! {
-        if x >= Real::from_int(0) { x } else { Real::from_int(0) }
+        if x >= Real::zero() { x } else { Real::zero() }
     }
 }
 
@@ -133,15 +133,15 @@ pub fn clamp_nonneg_real(x: Real) -> Real {
 #[logic(open)]
 pub fn clamped_loss_real(x: Real) -> Real {
     pearlite! {
-        if x >= Real::from_int(0) { Real::from_int(0) } else { -x }
+        if x >= Real::zero() { Real::zero() } else { -x }
     }
 }
 
 /// Proves elementwise non-negativity and exact accounting `clamp(x) - loss(x) == x` in `Real`.
 #[logic]
 #[ensures(
-    clamp_nonneg_real(x) >= Real::from_int(0)
-        && clamped_loss_real(x) >= Real::from_int(0)
+    clamp_nonneg_real(x) >= Real::zero()
+        && clamped_loss_real(x) >= Real::zero()
         && clamp_nonneg_real(x) - clamped_loss_real(x) == x
 )]
 pub fn clamp_nonneg_exact_accounting(x: Real) {}
@@ -152,7 +152,7 @@ pub fn clamp_nonneg_exact_accounting(x: Real) {}
 pub fn seq_sum_real(s: Seq<Real>) -> Real {
     pearlite! {
         if s.len() <= 0 {
-            Real::from_int(0)
+            Real::zero()
         } else {
             seq_sum_real(s.subsequence(0, s.len() - 1)) + s[s.len() - 1]
         }
@@ -165,7 +165,7 @@ pub fn seq_sum_real(s: Seq<Real>) -> Real {
 pub fn seq_clamped_sum_real(s: Seq<Real>) -> Real {
     pearlite! {
         if s.len() <= 0 {
-            Real::from_int(0)
+            Real::zero()
         } else {
             seq_clamped_sum_real(s.subsequence(0, s.len() - 1))
                 + clamp_nonneg_real(s[s.len() - 1])
@@ -179,7 +179,7 @@ pub fn seq_clamped_sum_real(s: Seq<Real>) -> Real {
 pub fn seq_clamped_loss_real(s: Seq<Real>) -> Real {
     pearlite! {
         if s.len() <= 0 {
-            Real::from_int(0)
+            Real::zero()
         } else {
             seq_clamped_loss_real(s.subsequence(0, s.len() - 1))
                 + clamped_loss_real(s[s.len() - 1])
@@ -191,8 +191,8 @@ pub fn seq_clamped_loss_real(s: Seq<Real>) -> Real {
 /// `seq_clamped_sum_real(s) - seq_clamped_loss_real(s) == seq_sum_real(s)`.
 #[logic]
 #[ensures(
-    seq_clamped_sum_real(s) >= Real::from_int(0)
-        && seq_clamped_loss_real(s) >= Real::from_int(0)
+    seq_clamped_sum_real(s) >= Real::zero()
+        && seq_clamped_loss_real(s) >= Real::zero()
         && seq_clamped_sum_real(s) - seq_clamped_loss_real(s) == seq_sum_real(s)
 )]
 #[variant(s.len())]
@@ -206,7 +206,7 @@ pub fn clamp_vector_accounting(s: Seq<Real>) {
 /// Proves every clamped element `i in [0, s.len())` satisfies `clamp_nonneg_real(s[i]) >= 0`.
 #[logic]
 #[requires(0 <= i && i < s.len())]
-#[ensures(clamp_nonneg_real(s[i]) >= Real::from_int(0))]
+#[ensures(clamp_nonneg_real(s[i]) >= Real::zero())]
 pub fn clamp_vector_entrywise_nonneg(s: Seq<Real>, i: Int) {
     clamp_nonneg_exact_accounting(s[i]);
 }

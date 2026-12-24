@@ -192,15 +192,15 @@ fn cell_scatter_eq(
     let base_a = cell_a * ng;
     let base_b = cell_b * ng;
     for g in 0..ng {
-        let ra = atome_kernel::cast::u32_to_usize(indptr[base_a + g])
-            ..atome_kernel::cast::u32_to_usize(indptr[base_a + g + 1]);
-        let rb = atome_kernel::cast::u32_to_usize(indptr[base_b + g])
-            ..atome_kernel::cast::u32_to_usize(indptr[base_b + g + 1]);
-        if other[ra.clone()] != other[rb.clone()] {
+        let sa = atome_kernel::cast::u32_to_usize(indptr[base_a + g]);
+        let ea = atome_kernel::cast::u32_to_usize(indptr[base_a + g + 1]);
+        let sb = atome_kernel::cast::u32_to_usize(indptr[base_b + g]);
+        let eb = atome_kernel::cast::u32_to_usize(indptr[base_b + g + 1]);
+        if other[sa..ea] != other[sb..eb] {
             return false;
         }
-        let va = &values[ra];
-        let vb = &values[rb];
+        let va = &values[sa..ea];
+        let vb = &values[sb..eb];
         if va.len() != vb.len()
             || va.iter().zip(vb).any(|(x, y)| x.to_bits() != y.to_bits())
         {

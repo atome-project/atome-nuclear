@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: MIT
+
+[package]
+name = "atome-nuclear-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+atome-io = { path = "../crates/atome-io" }
+atome-neutronics = { path = "../crates/atome-neutronics" }
+
+[[bin]]
+name = "fuzz_manifest_json"
+path = "fuzz_targets/fuzz_manifest_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_core_map_json"
+path = "fuzz_targets/fuzz_core_map_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_atgtt_codec"
+path = "fuzz_targets/fuzz_atgtt_codec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_hdf5_statepoint"
+path = "fuzz_targets/fuzz_hdf5_statepoint.rs"
+test = false
+doc = false
+bench = false

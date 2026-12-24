@@ -1,13 +1,12 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 82 0 87 1 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span swielandt = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 74 11 74 93
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span swielandt = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 74 11 74 78
 let%span swielandt'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 75 11 75 31
 let%span swielandt'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 77 4 77 28
 
 use real.Real
-use real.FromInt
 
 predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
 
@@ -31,9 +30,9 @@ constant step : Real.real
 
 function wielandt_shift_raise_preserves_positivity [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/wielandt.rs" 82 0 87 1] (k: Real.real) (k_s: Real.real) (delta_min: Real.real) (step: Real.real) : ()
 
-goal vc_wielandt_shift_raise_preserves_positivity: ([%#swielandt] gt_log_Real k (FromInt.from_int 0)
-    /\ gt_log_Real delta_min (FromInt.from_int 0) /\ gt_log_Real step (FromInt.from_int 0))
+goal vc_wielandt_shift_raise_preserves_positivity: ([%#swielandt] gt_log_Real k Real.zero
+    /\ gt_log_Real delta_min Real.zero /\ gt_log_Real step Real.zero)
   -> ([%#swielandt'0] ge_log_Real k_s (Real.(+) k delta_min))
   -> ([@stop_split] [@expl:wielandt_shift_raise_preserves_positivity ensures] [%#swielandt'1] let k_next = Real.(+) k_s step in gt_log_Real k_next k_s
   /\ ge_log_Real k_next (Real.(+) k delta_min)
-  /\ gt_log_Real (Real.(-) (Real.(/) (FromInt.from_int 1) k) (Real.(/) (FromInt.from_int 1) k_next)) (FromInt.from_int 0))
+  /\ gt_log_Real (Real.(-) (Real.(/) Real.one k) (Real.(/) Real.one k_next)) Real.zero)

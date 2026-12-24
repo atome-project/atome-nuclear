@@ -2182,7 +2182,7 @@ mod tests {
         assert!((h_sp3_lim[0][0] - h_p1).abs() < 1e-10);
 
         // 2) Full Hex2D Albedo solve with decoupled phi2 and D2 = 1e10 matches P1 via unified dispatcher
-        let mut xs_p1_lim = xs.clone();
+        let mut xs_p1_lim = xs;
         xs_p1_lim.state_d2_mut().fill(1.0e10);
         let (op_p1_a, mut rhs_p1_a) =
             assemble_within_group(TransportMode::DiffusionP1, &hex, &xs_p1_lim, 0)
@@ -3031,7 +3031,7 @@ mod tests {
         assert_eq!(p1_pat, p1_dir);
         assert_eq!(p1_rhs_pat, p1_rhs_dir);
 
-        let mut asym = mat_pat.clone();
+        let mut asym = mat_pat;
         for (k, blk) in asym.blocks.iter_mut().enumerate() {
             blk[1] += 1.0e-3 * usize_to_f64((k % 5) + 1);
             blk[2] -= 2.0e-3 * usize_to_f64((k % 3) + 1);

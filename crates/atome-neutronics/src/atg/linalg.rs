@@ -85,7 +85,7 @@ pub fn eps_rank(sigmas: &[f64], rel_eps: f64) -> usize {
 /// Smallest truncation rank `r >= 1` whose discarded tail satisfies `tail <= abs_delta`.
 /// Returns `(rank, discarded_tail_sq)`.
 #[must_use]
-pub fn delta_rank(sigmas: &[f64], abs_delta: f64) -> (usize, f64) {
+pub(crate) fn delta_rank(sigmas: &[f64], abs_delta: f64) -> (usize, f64) {
     if sigmas.is_empty() {
         return (1, 0.0);
     }
@@ -377,7 +377,7 @@ pub fn svd_thin(a: &[f64], m: usize, n: usize) -> Result<ThinSvd, NeutronicsErro
 ///
 /// # Errors
 /// Returns [`NeutronicsError::InvalidInput`] on zero dimensions or length mismatch.
-pub fn singular_values_only(
+pub(crate) fn singular_values_only(
     a: &[f64],
     m: usize,
     n: usize,
@@ -408,7 +408,8 @@ pub fn singular_values_only(
 
 /// Deterministic Givens-generated orthogonal matrix `Q` (`d x d`, row-major).
 #[must_use]
-pub fn deterministic_orthogonal(d: usize, seed: u64) -> Vec<f64> {
+#[cfg_attr(not(test), allow(dead_code, reason = "used in tests"))]
+pub(crate) fn deterministic_orthogonal(d: usize, seed: u64) -> Vec<f64> {
     let mut state = seed.max(1);
     let mut next_u = || -> f64 {
         state ^= state << 13;

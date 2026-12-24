@@ -8,11 +8,19 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+rust-version.workspace = true
 repository.workspace = true
-readme.workspace = true
+documentation = "https://docs.rs/atome-sdk"
+readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
 description = "Reactor-family-agnostic public facade SDK for Atome multiphysics models"
+exclude = [
+  "why3find.proofs/",
+  "verif/",
+  "export/",
+  "*.proofs",
+]
 
 
 # - features section                                                                   - #
@@ -25,18 +33,18 @@ cuda = ["dep:atome-cuda", "atome-cuda/cuda", "atome-sfr?/cuda"]
 # - dependencies section                                                               - #
 # runtime
 [dependencies]
-atome-kernel = { path = "../../../atome-core/crates/atome-kernel" }
-atome-nuclear-kernel = { path = "../atome-nuclear-kernel" }
-atome-data = { path = "../atome-data" }
-atome-io = { path = "../atome-io" }
-atome-mesh = { path = "../../../atome-core/crates/atome-mesh" }
-atome-neutronics = { path = "../atome-neutronics" }
-atome-depletion = { path = "../atome-depletion" }
-atome-th = { path = "../atome-th" }
-atome-uq = { path = "../../../atome-core/crates/atome-uq" }
-atome-viz = { path = "../../../atome-core/crates/atome-viz" }
-atome-sfr = { path = "../atome-sfr", optional = true }
-atome-cuda = { path = "../atome-cuda", optional = true }
+atome-kernel.workspace = true
+atome-nuclear-kernel = { path = "../atome-nuclear-kernel", version = "0.1.0" }
+atome-data = { path = "../atome-data", version = "0.1.0" }
+atome-io = { path = "../atome-io", version = "0.1.0" }
+atome-mesh.workspace = true
+atome-neutronics = { path = "../atome-neutronics", version = "0.1.0" }
+atome-depletion = { path = "../atome-depletion", version = "0.1.0" }
+atome-th = { path = "../atome-th", version = "0.1.0" }
+atome-uq.workspace = true
+atome-viz.workspace = true
+atome-sfr = { path = "../atome-sfr", version = "0.1.0", optional = true }
+atome-cuda = { path = "../atome-cuda", version = "0.1.0", optional = true }
 thiserror.workspace = true
 
 

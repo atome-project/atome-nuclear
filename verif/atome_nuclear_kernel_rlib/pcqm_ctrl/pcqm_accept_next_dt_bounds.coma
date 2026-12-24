@@ -1,15 +1,15 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 139 0 144 1 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
 let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
 let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
 let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
 let%span srat'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
 let%span srat'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
 let%span srat'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
-let%span spcqm_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 133 11 133 89
-let%span spcqm_ctrl'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 134 11 134 43
+let%span spcqm_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 133 11 133 79
+let%span spcqm_ctrl'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 134 11 134 38
 let%span spcqm_ctrl'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 136 4 136 78
 let%span spcqm_ctrl'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 124 8 124 41
 let%span spcqm_ctrl'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 101 8 101 69
@@ -66,8 +66,8 @@ constant growth_root : Real.real
 
 function pcqm_accept_next_dt_bounds [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 139 0 144 1] (dt_shape: Real.real) (dt_min: Real.real) (dt_max: Real.real) (growth_root: Real.real) : ()
 
-goal vc_pcqm_accept_next_dt_bounds: ([%#spcqm_ctrl] gt_log_Real dt_shape (FromInt.from_int 0)
-    /\ gt_log_Real dt_min (FromInt.from_int 0) /\ Real.(<=) dt_min dt_max)
-  -> ([%#spcqm_ctrl'0] ge_log_Real growth_root (FromInt.from_int 0))
+goal vc_pcqm_accept_next_dt_bounds: ([%#spcqm_ctrl] gt_log_Real dt_shape Real.zero
+    /\ gt_log_Real dt_min Real.zero /\ Real.(<=) dt_min dt_max)
+  -> ([%#spcqm_ctrl'0] ge_log_Real growth_root Real.zero)
   -> ([@stop_split] [@expl:pcqm_accept_next_dt_bounds ensures] [%#spcqm_ctrl'1] let res = pcqm_accept_next_dt_real dt_shape dt_min dt_max growth_root in ge_log_Real res dt_min
-  /\ Real.(<=) res dt_max /\ gt_log_Real res (FromInt.from_int 0))
+  /\ Real.(<=) res dt_max /\ gt_log_Real res Real.zero)

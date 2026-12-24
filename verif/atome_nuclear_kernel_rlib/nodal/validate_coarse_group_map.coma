@@ -1,9 +1,9 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 156 0 156 83 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sslice = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/std/slice.rs" 331 18 331 22
-let%span swell_founded = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/well_founded.rs" 43 8 43 33
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sslice = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 335 18 335 22
+let%span swell_founded = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/well_founded.rs" 43 8 43 33
 let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 157 12 157 32
 let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 158 19 158 20
 let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 159 15 159 20
@@ -15,8 +15,8 @@ let%span snodal'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/cr
 let%span snodal'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 170 14 170 25
 let%span snodal'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 171 18 171 19
 let%span snodal'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 171 14 171 19
-let%span snodal'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 168 16 169 68
-let%span snodal'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 166 16 167 50
+let%span snodal'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 168 16 168 16
+let%span snodal'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 166 16 166 16
 let%span snodal'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 165 16 165 28
 let%span snodal'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 172 18 172 35
 let%span snodal'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 173 37 173 38
@@ -24,21 +24,23 @@ let%span snodal'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/c
 let%span snodal'16 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 173 18 173 39
 let%span snodal'17 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 174 24 174 33
 let%span snodal'18 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 174 36 174 37
-let%span snodal'19 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 182 13 182 14
-let%span snodal'20 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 182 8 182 14
-let%span snodal'21 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 176 16 178 17
-let%span snodal'22 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 180 19 180 24
-let%span snodal'23 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 184 23 184 24
-let%span snodal'24 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 184 19 184 24
-let%span snodal'25 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 184 4 184 25
-let%span snodal'26 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 184 40 184 41
-let%span snodal'27 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 184 29 184 41
-let%span snodal'28 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 154 10 154 67
-let%span snodal'29 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 132 8 137 71
-let%span snodal'30 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 143 11 143 45
-let%span snodal'31 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 144 11 144 38
-let%span snodal'32 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 145 10 145 36
-let%span snodal'33 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 147 4 149 5
+let%span snodal'19 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 184 12 184 12
+let%span snodal'20 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 188 13 188 14
+let%span snodal'21 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 188 8 188 14
+let%span snodal'22 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 143 11 143 45
+let%span snodal'23 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 144 11 144 38
+let%span snodal'24 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 145 10 145 36
+let%span snodal'25 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 180 28 180 76
+let%span snodal'26 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 181 19 181 24
+let%span snodal'27 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 191 8 192 60
+let%span snodal'28 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 194 23 194 24
+let%span snodal'29 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 194 19 194 24
+let%span snodal'30 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 194 4 194 25
+let%span snodal'31 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 194 40 194 41
+let%span snodal'32 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 194 29 194 41
+let%span snodal'33 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 154 10 154 67
+let%span snodal'34 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 132 8 137 71
+let%span snodal'35 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 147 4 147 4
 
 use creusot.slice.Slice64
 use creusot.int.UInt64
@@ -46,8 +48,8 @@ use seq.Seq
 use creusot.prelude.Any
 use int.Int
 
-let len_usize (self_: Slice64.slice UInt64.t) (return (x: UInt64.t)) = any
-  [ return (result: UInt64.t) -> {[@stop_split] [@expl:len ensures] [%#sslice] Seq.length (Slice64.view self_)
+let len_usize (self: Slice64.slice UInt64.t) (return (x: UInt64.t)) = any
+  [ return (result: UInt64.t) -> {[@stop_split] [@expl:len ensures] [%#sslice] Seq.length (Slice64.view self)
     = UInt64.t'int result}
     (! return {result}) ]
 
@@ -65,7 +67,7 @@ predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
 meta "rewrite_def" predicate well_founded_relation_Int
 
 predicate is_coarse_group_map [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 130 0 130 66] (map: Seq.seq UInt64.t) (n_coarse: int) =
-  [%#snodal'29] 1 <= n_coarse
+  [%#snodal'34] 1 <= n_coarse
   /\ n_coarse <= Seq.length map
   /\ (forall g: int. 0 <= g /\ g < Seq.length map -> UInt64.t'int (Seq.get map g) < n_coarse)
   /\ (forall a: int, b: int. 0 <= a /\ a <= b /\ b < Seq.length map
@@ -74,12 +76,12 @@ predicate is_coarse_group_map [#"/Users/ugo/Info_projet_perso/atome-project/atom
     -> (exists g: int. 0 <= g /\ g < Seq.length map /\ UInt64.t'int (Seq.get map g) = c))
 
 function coarse_map_no_gaps [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 146 0 146 65] (map: Seq.seq UInt64.t) (n_coarse: int) (g: int) : ()
- = [%#snodal'33] ()
+ = [%#snodal'35] ()
 
 axiom coarse_map_no_gaps_spec:
-  forall map: Seq.seq UInt64.t, n_coarse: int, g: int. ([%#snodal'30] is_coarse_group_map map n_coarse)
-    -> ([%#snodal'31] 0 <= g /\ g + 1 < Seq.length map)
-    -> ([%#snodal'32] UInt64.t'int (Seq.get map (g + 1)) <= UInt64.t'int (Seq.get map g) + 1)
+  forall map: Seq.seq UInt64.t, n_coarse: int, g: int. ([%#snodal'22] is_coarse_group_map map n_coarse)
+    -> ([%#snodal'23] 0 <= g /\ g + 1 < Seq.length map)
+    -> ([%#snodal'24] UInt64.t'int (Seq.get map (g + 1)) <= UInt64.t'int (Seq.get map g) + 1)
 
 meta "compute_max_steps" 1000000
 
@@ -137,25 +139,49 @@ let validate_coarse_group_map [#"/Users/ugo/Info_projet_perso/atome-project/atom
         | s1 = [ &_55 <- UInt64.gt _56 ([%#snodal'18] (1: UInt64.t)) ] s2
         | s2 = any [ br0 -> {_55 = false} (! bb20) | br1 -> {_55} (! bb18) ] ]
       | bb20 = s0
-        [ s0 = UInt64.add [%#snodal'20] {g} {[%#snodal'19] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &g <- _x ] s1)
-        | s1 = bb10 ] ] ]
+        [ s0 = {[@expl:assertion] [%#snodal'19] forall c: int. 0 <= c /\ c <= UInt64.t'int nxt
+            -> (c <= UInt64.t'int cur \/ c = UInt64.t'int (Seq.get (Slice64.view fine_to_coarse) (UInt64.t'int g + 1)))
+            /\ (exists k: int. 0 <= k
+              /\ k <= UInt64.t'int g + 1 /\ UInt64.t'int (Seq.get (Slice64.view fine_to_coarse) k) = c)}
+          s1
+        | s1 = UInt64.add [%#snodal'21] {g} {[%#snodal'20] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &g <- _x ] s2)
+        | s2 = bb10 ] ] ]
   | bb18 = s0
-    [ s0 = [ &_60 <- [%#snodal'21] if is_coarse_group_map (Slice64.view fine_to_coarse) (UInt64.t'int n_coarse) then
-        let _ = coarse_map_no_gaps (Slice64.view fine_to_coarse) (UInt64.t'int n_coarse) (UInt64.t'int g) in ()
-      else
-        ()
-       ] s1
-    | s1 = [ &_ret <- [%#snodal'22] false ] s2
-    | s2 = return {_ret} ]
+    [ s0 = any
+      [ any_ (_dest: ()) -> (! -{if is_coarse_group_map (Slice64.view fine_to_coarse) (UInt64.t'int n_coarse) then
+          ([@stop_split] [@expl:coarse_map_no_gaps ensures] [%#snodal'24] UInt64.t'int (Seq.get (Slice64.view fine_to_coarse) (UInt64.t'int g
+              + 1))
+            <= UInt64.t'int (Seq.get (Slice64.view fine_to_coarse) (UInt64.t'int g)) + 1)
+          /\ _dest = ()
+        else
+          _dest = ()
+        }-
+        [ &_s <- _dest ] s1) ]
+      [ _ck -> (! {if is_coarse_group_map (Slice64.view fine_to_coarse) (UInt64.t'int n_coarse) then
+          [@stop_split] [@expl:coarse_map_no_gaps requires] ([@stop_split] [@expl:coarse_map_no_gaps requires #0] [%#snodal'22] is_coarse_group_map (Slice64.view fine_to_coarse) (UInt64.t'int n_coarse))
+          /\ ([@stop_split] [@expl:coarse_map_no_gaps requires #1] [%#snodal'23] 0 <= UInt64.t'int g
+          /\ UInt64.t'int g + 1 < Seq.length (Slice64.view fine_to_coarse))
+        else
+          true
+        }
+        any) ]
+    | s1 =
+      {[@expl:assertion] [%#snodal'25] not is_coarse_group_map (Slice64.view fine_to_coarse) (UInt64.t'int n_coarse)}
+      s2
+    | s2 = [ &_ret <- [%#snodal'26] false ] s3
+    | s3 = return {_ret} ]
   | bb21 = s0
-    [ s0 = UInt64.sub [%#snodal'24] {n} {[%#snodal'23] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &_67 <- _x ] s1)
-    | s1 = [ &_69 <- Slice64.length fine_to_coarse ] s2
-    | s2 = [ &_70 <- UInt64.lt _67 _69 ] s3
-    | s3 = {[@expl:index in bounds] [%#snodal'25] _70} s4
-    | s4 = Slice64.get [%#snodal'25] <UInt64.t> {fine_to_coarse} {_67} (fun (r: UInt64.t) -> [ &_66 <- r ] s5)
-    | s5 = UInt64.sub [%#snodal'27] {n_coarse} {[%#snodal'26] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &_71 <- _x ] s6)
-    | s6 = [ &_ret <- _66 = _71 ] s7
-    | s7 = return {_ret} ] ]
+    [ s0 = {[@expl:assertion] [%#snodal'27] UInt64.t'int (Seq.get (Slice64.view fine_to_coarse) (UInt64.t'int n - 1))
+        <> UInt64.t'int n_coarse - 1 -> not is_coarse_group_map (Slice64.view fine_to_coarse) (UInt64.t'int n_coarse)}
+      s1
+    | s1 = UInt64.sub [%#snodal'29] {n} {[%#snodal'28] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &_82 <- _x ] s2)
+    | s2 = [ &_84 <- Slice64.length fine_to_coarse ] s3
+    | s3 = [ &_85 <- UInt64.lt _82 _84 ] s4
+    | s4 = {[@expl:index in bounds] [%#snodal'30] _85} s5
+    | s5 = Slice64.get [%#snodal'30] <UInt64.t> {fine_to_coarse} {_82} (fun (r: UInt64.t) -> [ &_81 <- r ] s6)
+    | s6 = UInt64.sub [%#snodal'32] {n_coarse} {[%#snodal'31] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &_86 <- _x ] s7)
+    | s7 = [ &_ret <- _81 = _86 ] s8
+    | s8 = return {_ret} ] ]
   [ & _ret: bool = Any.any_l ()
   | & fine_to_coarse: Slice64.slice UInt64.t = fine_to_coarse
   | & n_coarse: UInt64.t = n_coarse
@@ -181,13 +207,13 @@ let validate_coarse_group_map [#"/Users/ugo/Info_projet_perso/atome-project/atom
   | & _52: bool = Any.any_l ()
   | & _55: bool = Any.any_l ()
   | & _56: UInt64.t = Any.any_l ()
-  | & _60: () = Any.any_l ()
-  | & _66: UInt64.t = Any.any_l ()
-  | & _67: UInt64.t = Any.any_l ()
-  | & _69: UInt64.t = Any.any_l ()
-  | & _70: bool = Any.any_l ()
-  | & _71: UInt64.t = Any.any_l ()
+  | & _s: () = Any.any_l ()
+  | & _81: UInt64.t = Any.any_l ()
+  | & _82: UInt64.t = Any.any_l ()
+  | & _84: UInt64.t = Any.any_l ()
+  | & _85: bool = Any.any_l ()
+  | & _86: UInt64.t = Any.any_l ()
   | & variant_old_bb10: int = Any.any_l () ])
-  [ return (result: bool) -> {[@stop_split] [@expl:validate_coarse_group_map ensures] [%#snodal'28] result
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_coarse_group_map ensures] [%#snodal'33] result
     = is_coarse_group_map (Slice64.view fine_to_coarse) (UInt64.t'int n_coarse)}
     (! return {result}) ]

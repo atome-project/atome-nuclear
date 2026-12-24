@@ -2542,7 +2542,7 @@ fn near_converged_warm_start_converges_without_wielandt_fallback() {
     let cold =
         solve_eigenvalue_cmfd(&mesh, &xs, &op, &eigen_cfg, &cfg, &tol, None).unwrap();
 
-    let mut xs_hot = xs.clone();
+    let mut xs_hot = xs;
     let ng = xs_hot.n_groups;
     for (c, _) in reg.iter().enumerate().filter(|&(_, &r)| r == 0) {
         for v in &mut xs_hot.state_nu_sig_f_mut()[c * ng..(c + 1) * ng] {

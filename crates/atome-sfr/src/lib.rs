@@ -6,6 +6,13 @@
 //! heterogeneous axial-blanket and sodium-plenum core designs), liquid-sodium
 //! thermal-hydraulic closures, safety-margin evaluators, and rod-worth / S-curve
 //! pipelines while leaving lower solver crates reactor-family-agnostic.
+//!
+//! # Examples
+//!
+//! ```
+//! let limits = atome_sfr::SfrSafetyLimits::default();
+//! assert!(limits.min_boiling_margin_k > 0.0);
+//! ```
 
 #[cfg(feature = "cuda")]
 pub use atome_cuda;

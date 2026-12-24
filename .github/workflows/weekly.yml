@@ -1,0 +1,171 @@
+# SPDX-License-Identifier: MIT
+name: atome-nuclear Weekly Verification
+
+on:
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+jobs:
+  nextest:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: atome-nuclear
+      - uses: taiki-e/install-action@nextest
+      - name: Patch sibling atome-core crates
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [patch.crates-io]
+          atome-kernel = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-kernel" }
+          atome-mesh = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-mesh" }
+          atome-uq = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-uq" }
+          atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
+          EOF
+      - working-directory: atome-nuclear
+        run: make nextest
+
+  careful:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: nightly
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: atome-nuclear
+      - uses: taiki-e/install-action@cargo-careful
+      - name: Patch sibling atome-core crates
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [patch.crates-io]
+          atome-kernel = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-kernel" }
+          atome-mesh = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-mesh" }
+          atome-uq = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-uq" }
+          atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
+          EOF
+      - working-directory: atome-nuclear
+        run: make careful
+
+  coverage:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: atome-nuclear
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Patch sibling atome-core crates
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [patch.crates-io]
+          atome-kernel = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-kernel" }
+          atome-mesh = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-mesh" }
+          atome-uq = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-uq" }
+          atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
+          EOF
+      - working-directory: atome-nuclear
+        run: cargo llvm-cov --workspace --locked --summary-only
+
+  fuzz:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: nightly
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: atome-nuclear
+      - uses: taiki-e/install-action@cargo-fuzz
+      - name: Patch sibling atome-core crates
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [patch.crates-io]
+          atome-kernel = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-kernel" }
+          atome-mesh = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-mesh" }
+          atome-uq = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-uq" }
+          atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
+          EOF
+      - working-directory: atome-nuclear
+        run: make fuzz-smoke
+
+  semver-checks:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    # Informational until 0.1.0 is published on crates.io; flip to false afterwards.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: atome-nuclear
+      - uses: taiki-e/install-action@cargo-semver-checks
+      - name: Patch sibling atome-core crates
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [patch.crates-io]
+          atome-kernel = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-kernel" }
+          atome-mesh = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-mesh" }
+          atome-uq = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-uq" }
+          atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
+          EOF
+      - working-directory: atome-nuclear
+        run: cargo semver-checks check-release

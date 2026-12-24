@@ -205,8 +205,8 @@ pub(super) struct CachedBsrOperator {
     pub(super) precond: PrecondPrecision,
     pub(super) rp_hash: u64,
     pub(super) ci_hash: u64,
-    pub(super) host_rp: Vec<u32>,
-    pub(super) host_ci: Vec<u32>,
+    pub(super) host_rp: std::sync::Arc<[u32]>,
+    pub(super) host_ci: std::sync::Arc<[u32]>,
     pub(super) d_rp: cudarc::driver::CudaSlice<i32>,
     pub(super) d_ci: cudarc::driver::CudaSlice<i32>,
     pub(super) compact: Option<CompactPattern>,
@@ -269,8 +269,8 @@ impl CachedBsrOperator {
             precond: PrecondPrecision::F32,
             rp_hash,
             ci_hash,
-            host_rp: bsr.indptr.clone(),
-            host_ci: bsr.indices.clone(),
+            host_rp: std::sync::Arc::from(bsr.indptr.as_slice()),
+            host_ci: std::sync::Arc::from(bsr.indices.as_slice()),
             d_rp,
             d_ci,
             compact,
@@ -302,12 +302,16 @@ impl CachedBsrOperator {
         let c0 = compacts[0];
         let n_off = c0.off_cols.len();
         let nnz_blocks = n_cells.saturating_add(n_off);
-        let (host_rp, host_ci) = if let Some((rp, ci)) = op.cell_pattern() {
-            (rp.to_vec(), ci.to_vec())
-        } else {
-            let b0 = group_bsr_required(op, adjoint, 0)?;
-            (b0.indptr.clone(), b0.indices.clone())
-        };
+        let (host_rp, host_ci): (std::sync::Arc<[u32]>, std::sync::Arc<[u32]>) =
+            if let Some((rp, ci)) = op.cell_pattern() {
+                (std::sync::Arc::from(rp), std::sync::Arc::from(ci))
+            } else {
+                let b0 = group_bsr_required(op, adjoint, 0)?;
+                (
+                    std::sync::Arc::from(b0.indptr.as_slice()),
+                    std::sync::Arc::from(b0.indices.as_slice()),
+                )
+            };
         let (rp_hash, ci_hash) = hash_u32_pattern(&host_rp, &host_ci);
         let d_dummy = stream
             .alloc_zeros::<i32>(1)
@@ -379,8 +383,8 @@ impl CachedBsrOperator {
             precond: base.precond,
             rp_hash: base.rp_hash,
             ci_hash: base.ci_hash,
-            host_rp: base.host_rp.clone(),
-            host_ci: base.host_ci.clone(),
+            host_rp: std::sync::Arc::clone(&base.host_rp),
+            host_ci: std::sync::Arc::clone(&base.host_ci),
             d_rp: d_dummy,
             d_ci,
             compact: Some(CompactPattern {
@@ -417,12 +421,16 @@ impl CachedBsrOperator {
             let c0 = compacts[0];
             let n_off = c0.off_cols.len();
             let nnz_blocks = n_cells.saturating_add(n_off);
-            let (host_rp, host_ci) = if let Some((rp, ci)) = op.cell_pattern() {
-                (rp.to_vec(), ci.to_vec())
-            } else {
-                let b0 = group_bsr_required(op, adjoint, 0)?;
-                (b0.indptr.clone(), b0.indices.clone())
-            };
+            let (host_rp, host_ci): (std::sync::Arc<[u32]>, std::sync::Arc<[u32]>) =
+                if let Some((rp, ci)) = op.cell_pattern() {
+                    (std::sync::Arc::from(rp), std::sync::Arc::from(ci))
+                } else {
+                    let b0 = group_bsr_required(op, adjoint, 0)?;
+                    (
+                        std::sync::Arc::from(b0.indptr.as_slice()),
+                        std::sync::Arc::from(b0.indices.as_slice()),
+                    )
+                };
             let (rp_hash, ci_hash) = hash_u32_pattern(&host_rp, &host_ci);
             let off_ptr = convert_u32_to_i32_vec(c0.off_ptr, "compact off_ptr")?;
             let lower_end = convert_u32_to_i32_vec(c0.lower_end, "compact lower_end")?;
@@ -489,8 +497,8 @@ impl CachedBsrOperator {
         }
         let (rp_hash, ci_hash) =
             hash_u32_pattern(&group_bsrs[0].indptr, &group_bsrs[0].indices);
-        let host_rp = group_bsrs[0].indptr.clone();
-        let host_ci = group_bsrs[0].indices.clone();
+        let host_rp = std::sync::Arc::from(group_bsrs[0].indptr.as_slice());
+        let host_ci = std::sync::Arc::from(group_bsrs[0].indices.as_slice());
 
         validate_multigroup_bsr_parallel(n_cells, nnz_blocks, &group_bsrs)?;
         let rp_i32 = convert_u32_to_i32_vec(&group_bsrs[0].indptr, "BSR row_ptr")?;
@@ -585,8 +593,8 @@ impl CachedBsrOperator {
             let (rh, ch) = hash_u32_pattern(rp, ci);
             return self.rp_hash == rh
                 && self.ci_hash == ch
-                && self.host_rp.as_slice() == rp
-                && self.host_ci.as_slice() == ci;
+                && self.host_rp.as_ref() == rp
+                && self.host_ci.as_ref() == ci;
         }
         let Ok(Some(bsr0)) = (if adjoint {
             op.within_group_sp3_bsr_transpose(0)
@@ -601,8 +609,8 @@ impl CachedBsrOperator {
         let (rh, ch) = hash_u32_pattern(&bsr0.indptr, &bsr0.indices);
         self.rp_hash == rh
             && self.ci_hash == ch
-            && self.host_rp == bsr0.indptr
-            && self.host_ci == bsr0.indices
+            && self.host_rp.as_ref() == bsr0.indptr.as_slice()
+            && self.host_ci.as_ref() == bsr0.indices.as_slice()
     }
 
     /// Overwrites cached BSR block values (and refreshes FP32 inverses) in place without

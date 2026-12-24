@@ -1,13 +1,13 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1222 0 1222 60 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1216 11 1216 82
-let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1217 11 1217 82
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1216 11 1216 77
+let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1217 11 1217 77
 let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1218 11 1218 18
 let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1219 10 1219 64
 let%span sclosures'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1220 10 1220 64
 let%span sclosures'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1221 10 1221 41
-let%span sclosures'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 936 16 936 85
+let%span sclosures'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 936 16 936 73
 let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
 let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
 let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
@@ -27,8 +27,7 @@ constant const_FPOR_DEN_C_DEN: Int64.t = [%#srat'1] (1: Int64.t)
 constant fpor_den_c_real: Real.real = [%#srat] Real.(/) (FromInt.from_int (Int64.to_int const_FPOR_DEN_C_NUM)) (FromInt.from_int (Int64.to_int const_FPOR_DEN_C_DEN))
 
 function f_por_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 935 0 935 34] (p: Real.real) : Real.real
- =
-  [%#sclosures'5] Real.(/) (Real.(-) (FromInt.from_int 1) p) (Real.(+) (FromInt.from_int 1) (Real.(*) fpor_den_c_real p))
+ = [%#sclosures'5] Real.(/) (Real.(-) Real.one p) (Real.(+) Real.one (Real.(*) fpor_den_c_real p))
 
 meta "compute_max_steps" 1000000
 
@@ -40,10 +39,9 @@ constant p2 : Real.real
 
 function mox_f_por_positive_and_decreasing [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1222 0 1222 60] (p1: Real.real) (p2: Real.real) : ()
 
-goal vc_mox_f_por_positive_and_decreasing: ([%#sclosures] Real.(<=) (FromInt.from_int 0) p1
+goal vc_mox_f_por_positive_and_decreasing: ([%#sclosures] Real.(<=) Real.zero p1
     /\ Real.(<=) p1 (Real.(/) (FromInt.from_int 3) (FromInt.from_int 20)))
-  -> ([%#sclosures'0] Real.(<=) (FromInt.from_int 0) p2
-    /\ Real.(<=) p2 (Real.(/) (FromInt.from_int 3) (FromInt.from_int 20)))
+  -> ([%#sclosures'0] Real.(<=) Real.zero p2 /\ Real.(<=) p2 (Real.(/) (FromInt.from_int 3) (FromInt.from_int 20)))
   -> ([%#sclosures'1] Real.(<) p1 p2)
   -> ([@stop_split] [@expl:mox_f_por_positive_and_decreasing ensures] ([@stop_split] [@expl:mox_f_por_positive_and_decreasing ensures #0] [%#sclosures'2] gt_log_Real (f_por_real p1) (Real.(/) (FromInt.from_int 3) (FromInt.from_int 5)))
   /\ ([@stop_split] [@expl:mox_f_por_positive_and_decreasing ensures #1] [%#sclosures'3] gt_log_Real (f_por_real p2) (Real.(/) (FromInt.from_int 3) (FromInt.from_int 5)))

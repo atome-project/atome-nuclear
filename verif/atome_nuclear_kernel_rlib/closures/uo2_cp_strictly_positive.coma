@@ -1,7 +1,7 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1266 0 1266 42 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
 let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1264 11 1264 113
 let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1265 10 1265 66
 let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 981 8 981 37
@@ -87,27 +87,25 @@ function uo2_cp_strictly_positive [#"/Users/ugo/Info_projet_perso/atome-project/
 goal vc_uo2_cp_strictly_positive:
   ([%#sclosures] Real.(<=) (Real.(/) (FromInt.from_int 5963) (FromInt.from_int 20000)) t_s
     /\ Real.(<=) t_s (Real.(/) (FromInt.from_int 78) (FromInt.from_int 25)))
-  -> (let t2 = Real.(*) t_s t_s in let t3 = Real.(*) t2 t_s in let t5 = Real.(*) t2 t3 in if Real.(<=) t_s (FromInt.from_int 1) then
-    gt_log_Real (Real.(+) (Real.(+) (Real.(+) (Real.(*) (Real.(-) uo2_cp_c0_real (FromInt.from_int 50)) t2) uo2_cp_cm2_real) (Real.(*) t3 (Real.(+) uo2_cp_c1_real (Real.(*) uo2_cp_c2_real t_s)))) (Real.(*) t5 (Real.(+) uo2_cp_c3_real (Real.(*) uo2_cp_c4_real t_s)))) (FromInt.from_int 0)
-    && (let t2'0 = Real.(*) t_s t_s in let t3'0 = Real.(*) t2'0 t_s in if ge_log_Real t_s (FromInt.from_int 1) then
-      if gt_log_Real (Real.(+) (Real.(*) (Real.(-) uo2_cp_c0_real (FromInt.from_int 50)) t2'0) uo2_cp_cm2_real) (FromInt.from_int 0) then
-        gt_log_Real (Real.(+) (Real.(+) (Real.(+) uo2_cp_c1_real (Real.(*) uo2_cp_c2_real t_s)) (Real.(*) uo2_cp_c3_real t2'0)) (Real.(*) uo2_cp_c4_real t3'0)) (FromInt.from_int 0)
+  -> (let t2 = Real.(*) t_s t_s in let t3 = Real.(*) t2 t_s in if Real.(<=) t_s Real.one then
+    gt_log_Real (Real.(+) (Real.(+) (Real.(+) (Real.(*) (Real.(-) uo2_cp_c0_real (FromInt.from_int 50)) t2) uo2_cp_cm2_real) (Real.(*) t3 (Real.(+) uo2_cp_c1_real (Real.(*) uo2_cp_c2_real t_s)))) (Real.(*) (Real.(*) t2 t3) (Real.(+) uo2_cp_c3_real (Real.(*) uo2_cp_c4_real t_s)))) Real.zero
+    && (let t2'0 = Real.(*) t_s t_s in if ge_log_Real t_s Real.one then
+      if gt_log_Real (Real.(+) (Real.(*) (Real.(-) uo2_cp_c0_real (FromInt.from_int 50)) t2'0) uo2_cp_cm2_real) Real.zero then
+        gt_log_Real (Real.(+) (Real.(+) (Real.(+) uo2_cp_c1_real (Real.(*) uo2_cp_c2_real t_s)) (Real.(*) uo2_cp_c3_real t2'0)) (Real.(*) uo2_cp_c4_real (Real.(*) t2'0 t_s))) Real.zero
         && ([@stop_split] [@expl:uo2_cp_strictly_positive ensures] [%#sclosures'0] gt_log_Real (uo2_cp_scaled_real t_s) (Real.(*) (Real.(*) (FromInt.from_int 50) t_s) t_s))
       else
         false
-        && ([@stop_split] [@expl:uo2_cp_strictly_positive ensures] [%#sclosures'0] gt_log_Real (uo2_cp_scaled_real t_s) (Real.(*) (Real.(*) (FromInt.from_int 50) t_s) t_s))
     
     else
       [@stop_split] [@expl:uo2_cp_strictly_positive ensures] [%#sclosures'0] gt_log_Real (uo2_cp_scaled_real t_s) (Real.(*) (Real.(*) (FromInt.from_int 50) t_s) t_s)
     )
   else
-    let t2'0 = Real.(*) t_s t_s in let t3'0 = Real.(*) t2'0 t_s in if ge_log_Real t_s (FromInt.from_int 1) then
-      if gt_log_Real (Real.(+) (Real.(*) (Real.(-) uo2_cp_c0_real (FromInt.from_int 50)) t2'0) uo2_cp_cm2_real) (FromInt.from_int 0) then
-        gt_log_Real (Real.(+) (Real.(+) (Real.(+) uo2_cp_c1_real (Real.(*) uo2_cp_c2_real t_s)) (Real.(*) uo2_cp_c3_real t2'0)) (Real.(*) uo2_cp_c4_real t3'0)) (FromInt.from_int 0)
+    let t2'0 = Real.(*) t_s t_s in if ge_log_Real t_s Real.one then
+      if gt_log_Real (Real.(+) (Real.(*) (Real.(-) uo2_cp_c0_real (FromInt.from_int 50)) t2'0) uo2_cp_cm2_real) Real.zero then
+        gt_log_Real (Real.(+) (Real.(+) (Real.(+) uo2_cp_c1_real (Real.(*) uo2_cp_c2_real t_s)) (Real.(*) uo2_cp_c3_real t2'0)) (Real.(*) uo2_cp_c4_real (Real.(*) t2'0 t_s))) Real.zero
         && ([@stop_split] [@expl:uo2_cp_strictly_positive ensures] [%#sclosures'0] gt_log_Real (uo2_cp_scaled_real t_s) (Real.(*) (Real.(*) (FromInt.from_int 50) t_s) t_s))
       else
         false
-        && ([@stop_split] [@expl:uo2_cp_strictly_positive ensures] [%#sclosures'0] gt_log_Real (uo2_cp_scaled_real t_s) (Real.(*) (Real.(*) (FromInt.from_int 50) t_s) t_s))
     
     else
       [@stop_split] [@expl:uo2_cp_strictly_positive ensures] [%#sclosures'0] gt_log_Real (uo2_cp_scaled_real t_s) (Real.(*) (Real.(*) (FromInt.from_int 50) t_s) t_s)

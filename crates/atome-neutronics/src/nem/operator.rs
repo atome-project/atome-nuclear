@@ -109,10 +109,7 @@ pub(super) fn build_contig_starts(indptr: &[u32], other: &[u32]) -> Vec<u16> {
     out
 }
 
-// - types section                                                                    - //
-
-/// Hash-map key uniquely identifying a material's off-diagonal scattering CSR by bit pattern.
-pub(super) type ScatterMatKey = (Vec<u32>, Vec<u32>, Vec<u64>);
+// - structures section                                                               - //
 
 impl FlatScatter {
     // constructors
@@ -123,13 +120,15 @@ impl FlatScatter {
         reason = "deduplicates cell materials, builds NodeStatics slots and precomputed (K_own+K_nei)^-1 tables"
     )]
     pub(super) fn build(xs: &MacroXsField) -> Result<Self, NeutronicsError> {
+        use std::hash::{Hash, Hasher};
         let s0_states = xs.state_sig_s0();
         let n_groups = xs.n_groups;
-        let mut mat_map: HashMap<ScatterMatKey, u32> = HashMap::new();
+        let mut buckets: HashMap<u64, Vec<u32>> = HashMap::new();
+        let mut mat_ind_offs: Vec<usize> = Vec::new();
         let mut state_mat = Vec::with_capacity(s0_states.len());
         let mut indptr = Vec::new();
         let mut other = Vec::new();
-        let mut values = Vec::new();
+        let mut values: Vec<f64> = Vec::new();
         indptr.push(0_u32);
         let mut key_ind = Vec::new();
         let mut key_col = Vec::new();
@@ -174,11 +173,34 @@ impl FlatScatter {
                 }
                 key_ind.push(usize_to_u32(key_col.len())?);
             }
-            let key = (key_ind.clone(), key_col.clone(), key_val.clone());
-            let mid = if let Some(&existing) = mat_map.get(&key) {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            key_ind.hash(&mut hasher);
+            key_col.hash(&mut hasher);
+            key_val.hash(&mut hasher);
+            let h = hasher.finish();
+            let hit = buckets.get(&h).and_then(|cands| {
+                cands.iter().copied().find(|&cid| {
+                    let cu = u32_to_usize(cid);
+                    let row_base = cu * n_groups;
+                    let off0 = mat_ind_offs[cu];
+                    let off_end = u32_to_usize(indptr[row_base + n_groups]);
+                    let ind_ok = (0..=n_groups)
+                        .all(|g| indptr[row_base + g] - indptr[row_base] == key_ind[g]);
+                    if !ind_ok || off_end - off0 != key_col.len() {
+                        return false;
+                    }
+                    other[off0..off_end] == key_col[..]
+                        && values[off0..off_end]
+                            .iter()
+                            .zip(&key_val)
+                            .all(|(v, &b)| v.to_bits() == b)
+                })
+            });
+            let mid = if let Some(existing) = hit {
                 existing
             } else {
-                let id = usize_to_u32(mat_map.len())?;
+                let id = usize_to_u32(mat_ind_offs.len())?;
+                mat_ind_offs.push(other.len());
                 for g in 0..n_groups {
                     let s = u32_to_usize(key_ind[g]);
                     let e = u32_to_usize(key_ind[g + 1]);
@@ -188,7 +210,7 @@ impl FlatScatter {
                     }
                     indptr.push(usize_to_u32(other.len())?);
                 }
-                mat_map.insert(key, id);
+                buckets.entry(h).or_default().push(id);
                 rep_state_idx.push(s_idx);
                 id
             };
@@ -203,7 +225,7 @@ impl FlatScatter {
         let contig_start = build_contig_starts(&indptr, &other);
         Ok(Self {
             cell_mat,
-            n_mats: mat_map.len(),
+            n_mats: mat_ind_offs.len(),
             indptr,
             other,
             values,
@@ -446,7 +468,7 @@ impl FlatScatter {
 #[derive(Clone, Debug)]
 pub(super) struct AdjointNodalParts {
     pub(super) within_group: Vec<WithinGroupOperator>,
-    pub(super) scat_flat: FlatScatter,
+    pub(super) scat_flat: Arc<FlatScatter>,
 }
 
 impl AdjointNodalParts {
@@ -472,7 +494,7 @@ impl AdjointNodalParts {
         let scat_t = scat_flat.transpose_cells(n_cells, within_group.len())?;
         Ok(Self {
             within_group: wg_t,
-            scat_flat: scat_t,
+            scat_flat: Arc::new(scat_t),
         })
     }
 }
@@ -782,7 +804,7 @@ pub struct NodalOperator {
     pub(super) compact_within: Vec<Option<CompactNemBsr>>,
     pub(super) preconds: Vec<NemPrecond>,
     pub(super) adjoint: OnceLock<AdjointNodalParts>,
-    pub(super) scat_flat: FlatScatter,
+    pub(super) scat_flat: Arc<FlatScatter>,
     /// Whether any cell contains nonzero upscattering (`g_src > g_dst`).
     pub has_upscatter: bool,
     /// Lowest destination group index receiving nonzero upscatter (`n_groups` if none).

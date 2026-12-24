@@ -1,24 +1,20 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 199 0 199 44 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 198 10 198 17
-let%span sbateman'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 194 4 196 80
-let%span sbateman'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 143 4 145 59
-let%span sbateman'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 164 10 164 17
-let%span sbateman'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 167 8 172 9
-let%span sbateman'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 178 10 178 17
-let%span sbateman'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 181 8 186 9
-let%span sbateman'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 151 10 151 17
-let%span sbateman'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 154 8 158 9
-let%span sbateman'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 147 46 147 48
-let%span sbateman'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 128 8 128 66
-let%span sbateman'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 136 8 136 67
-let%span swell_founded = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/well_founded.rs" 43 8 43 33
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 194 4 196 80
+let%span sbateman'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 143 4 145 59
+let%span sbateman'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 167 8 172 9
+let%span sbateman'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 181 8 186 9
+let%span sbateman'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 154 8 158 9
+let%span sbateman'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 147 46 147 48
+let%span sbateman'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 128 8 128 56
+let%span sbateman'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 136 8 136 57
+let%span swell_founded = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/well_founded.rs" 43 8 43 33
+let%span sseq = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/seq.rs" 750 4 750 36
 
 use real.Real
 use seq.Seq
-use real.FromInt
 use int.Int
 
 predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<=) other self
@@ -26,26 +22,26 @@ predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [
 meta "rewrite_def" predicate ge_log_Real
 
 function clamp_nonneg_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 126 0 126 41] (x: Real.real) : Real.real
- = [%#sbateman'9] if ge_log_Real x (FromInt.from_int 0) then x else FromInt.from_int 0
+ = [%#sbateman'5] if ge_log_Real x Real.zero then x else Real.zero
 
 function seq_clamped_sum_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 165 0 165 49] (s: Seq.seq Real.real) : Real.real
 
 axiom seq_clamped_sum_real_def: forall s: Seq.seq Real.real [seq_clamped_sum_real s]. seq_clamped_sum_real s
-    = ([%#sbateman'3] if Seq.length s <= 0 then
-      FromInt.from_int 0
+    = ([%#sbateman'1] if Seq.length s <= 0 then
+      Real.zero
     else
       Real.(+) (seq_clamped_sum_real (Seq.([..]) s 0 (Seq.length s - 1))) (clamp_nonneg_real (Seq.get s (Seq.length s
       - 1)))
     )
 
 function clamped_loss_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 134 0 134 41] (x: Real.real) : Real.real
- = [%#sbateman'10] if ge_log_Real x (FromInt.from_int 0) then FromInt.from_int 0 else Real.(-_) x
+ = [%#sbateman'6] if ge_log_Real x Real.zero then Real.zero else Real.(-_) x
 
 function seq_clamped_loss_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 179 0 179 50] (s: Seq.seq Real.real) : Real.real
 
 axiom seq_clamped_loss_real_def: forall s: Seq.seq Real.real [seq_clamped_loss_real s]. seq_clamped_loss_real s
-    = ([%#sbateman'5] if Seq.length s <= 0 then
-      FromInt.from_int 0
+    = ([%#sbateman'2] if Seq.length s <= 0 then
+      Real.zero
     else
       Real.(+) (seq_clamped_loss_real (Seq.([..]) s 0 (Seq.length s - 1))) (clamped_loss_real (Seq.get s (Seq.length s
       - 1)))
@@ -54,8 +50,8 @@ axiom seq_clamped_loss_real_def: forall s: Seq.seq Real.real [seq_clamped_loss_r
 function seq_sum_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 152 0 152 41] (s: Seq.seq Real.real) : Real.real
 
 axiom seq_sum_real_def: forall s: Seq.seq Real.real [seq_sum_real s]. seq_sum_real s
-    = ([%#sbateman'7] if Seq.length s <= 0 then
-      FromInt.from_int 0
+    = ([%#sbateman'3] if Seq.length s <= 0 then
+      Real.zero
     else
       Real.(+) (seq_sum_real (Seq.([..]) s 0 (Seq.length s - 1))) (Seq.get s (Seq.length s - 1))
     )
@@ -74,12 +70,11 @@ predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
 meta "rewrite_def" predicate well_founded_relation_Int
 
 function clamp_nonneg_exact_accounting [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 147 0 147 45] (x: Real.real) : ()
- = [%#sbateman'8] ()
+ = [%#sbateman'4] ()
 
 axiom clamp_nonneg_exact_accounting_spec:
-  forall x: Real.real. [%#sbateman'1] ge_log_Real (clamp_nonneg_real x) (FromInt.from_int 0)
-    /\ ge_log_Real (clamped_loss_real x) (FromInt.from_int 0)
-    /\ Real.(-) (clamp_nonneg_real x) (clamped_loss_real x) = x
+  forall x: Real.real. [%#sbateman'0] ge_log_Real (clamp_nonneg_real x) Real.zero
+    /\ ge_log_Real (clamped_loss_real x) Real.zero /\ Real.(-) (clamp_nonneg_real x) (clamped_loss_real x) = x
 
 meta "compute_max_steps" 1000000
 
@@ -90,26 +85,24 @@ constant s : Seq.seq Real.real
 function clamp_vector_accounting [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 199 0 199 44] (s: Seq.seq Real.real) : ()
 
 goal vc_clamp_vector_accounting: if gt_log_Int (Seq.length s) 0 then
-    ([@expl:variant decreases] well_founded_relation_Int ([%#sbateman] Seq.length s) ([%#sbateman] Seq.length (Seq.([..]) s 0 (Seq.length s
+    ([@expl:variant decreases] well_founded_relation_Int ([%#sseq] Seq.length s) ([%#sseq] Seq.length (Seq.([..]) s 0 (Seq.length s
       - 1))))
-    /\ (([@stop_split] [@expl:clamp_vector_accounting ensures] [%#sbateman'0] ge_log_Real (seq_clamped_sum_real (Seq.([..]) s 0 (Seq.length s
-        - 1))) (FromInt.from_int 0)
-      /\ ge_log_Real (seq_clamped_loss_real (Seq.([..]) s 0 (Seq.length s - 1))) (FromInt.from_int 0)
+    /\ (([@stop_split] [@expl:clamp_vector_accounting ensures] [%#sbateman] ge_log_Real (seq_clamped_sum_real (Seq.([..]) s 0 (Seq.length s
+        - 1))) Real.zero
+      /\ ge_log_Real (seq_clamped_loss_real (Seq.([..]) s 0 (Seq.length s - 1))) Real.zero
       /\ Real.(-) (seq_clamped_sum_real (Seq.([..]) s 0 (Seq.length s
         - 1))) (seq_clamped_loss_real (Seq.([..]) s 0 (Seq.length s - 1)))
       = seq_sum_real (Seq.([..]) s 0 (Seq.length s - 1)))
-    -> (let _ = clamp_vector_accounting (Seq.([..]) s 0 (Seq.length s
-    - 1)) in ([@stop_split] [@expl:clamp_nonneg_exact_accounting ensures] [%#sbateman'1] ge_log_Real (clamp_nonneg_real (Seq.get s (Seq.length s
-        - 1))) (FromInt.from_int 0)
-      /\ ge_log_Real (clamped_loss_real (Seq.get s (Seq.length s - 1))) (FromInt.from_int 0)
+    -> ([@stop_split] [@expl:clamp_nonneg_exact_accounting ensures] [%#sbateman'0] ge_log_Real (clamp_nonneg_real (Seq.get s (Seq.length s
+        - 1))) Real.zero
+      /\ ge_log_Real (clamped_loss_real (Seq.get s (Seq.length s - 1))) Real.zero
       /\ Real.(-) (clamp_nonneg_real (Seq.get s (Seq.length s - 1))) (clamped_loss_real (Seq.get s (Seq.length s - 1)))
       = Seq.get s (Seq.length s - 1))
-    -> (let _ = clamp_nonneg_exact_accounting (Seq.get s (Seq.length s
-    - 1)) in [@stop_split] [@expl:clamp_vector_accounting ensures] [%#sbateman'0] ge_log_Real (seq_clamped_sum_real s) (FromInt.from_int 0)
-    /\ ge_log_Real (seq_clamped_loss_real s) (FromInt.from_int 0)
-    /\ Real.(-) (seq_clamped_sum_real s) (seq_clamped_loss_real s) = seq_sum_real s)))
+    -> ([@stop_split] [@expl:clamp_vector_accounting ensures] [%#sbateman] ge_log_Real (seq_clamped_sum_real s) Real.zero
+    /\ ge_log_Real (seq_clamped_loss_real s) Real.zero
+    /\ Real.(-) (seq_clamped_sum_real s) (seq_clamped_loss_real s) = seq_sum_real s))
   else
-    [@stop_split] [@expl:clamp_vector_accounting ensures] [%#sbateman'0] ge_log_Real (seq_clamped_sum_real s) (FromInt.from_int 0)
-    /\ ge_log_Real (seq_clamped_loss_real s) (FromInt.from_int 0)
+    [@stop_split] [@expl:clamp_vector_accounting ensures] [%#sbateman] ge_log_Real (seq_clamped_sum_real s) Real.zero
+    /\ ge_log_Real (seq_clamped_loss_real s) Real.zero
     /\ Real.(-) (seq_clamped_sum_real s) (seq_clamped_loss_real s) = seq_sum_real s
   

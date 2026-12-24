@@ -11,6 +11,91 @@
 //!   Bondarenko factors, `GROUPR` scattering closure, optional SPH, pin form factors, covariances);
 //! - [`MacroXsField`], [`ThField`], [`ThermalHydraulicsModel`], and [`GpuBufferLayout`]
 //!   (`[group][cell][comp][replica]` batching).
+//!
+//! # Examples
+//!
+//! ## Total-order `f64` key encoding
+//!
+//! ```
+//! use atome_data::f64_order_key;
+//!
+//! assert!(f64_order_key(-1.0) < f64_order_key(0.0));
+//! assert_eq!(f64_order_key(-0.0), f64_order_key(0.0));
+//! ```
+//!
+//! ## Validating and transposing a CSR scattering matrix
+//!
+//! ```
+//! use atome_data::CsrMatrixF64;
+//!
+//! let s0 = CsrMatrixF64 {
+//!     n_rows: 2,
+//!     n_cols: 2,
+//!     indptr: vec![0, 1, 3],
+//!     indices: vec![0, 0, 1],
+//!     values: vec![0.15, 0.03, 0.25],
+//! };
+//! s0.validate("s0")?;
+//! let s0_t = s0.transpose()?;
+//! assert_eq!(s0_t.entry(0, 1), 0.03);
+//! # Ok::<(), atome_data::DataError>(())
+//! ```
+//!
+//! ## State-indexed [`MacroXsField`] construction
+//!
+//! ```
+//! use atome_data::{MacroXsField, MacroXsState};
+//!
+//! let state = MacroXsState::zeros(2, 1);
+//! let field = MacroXsField::from_single_state(4, 2, 1, state)?;
+//! field.validate_shapes()?;
+//! assert_eq!(field.n_states(), 1);
+//! assert_eq!(field.n_cells, 4);
+//! # Ok::<(), atome_data::DataError>(())
+//! ```
+//!
+//! ## Validating a [`CoreMap`] and extracting its 120° sector
+//!
+//! ```
+//! use atome_data::{AssemblyEntry, AssemblyZone, ControlRodBank, CoreMap};
+//!
+//! let coords = [
+//!     (0, 0, AssemblyZone::MainControlRod, ControlRodBank::ScpInner, 7),
+//!     (1, 0, AssemblyZone::InnerCoreMox, ControlRodBank::None, 0),
+//!     (1, -1, AssemblyZone::InnerCoreMox, ControlRodBank::None, 0),
+//!     (0, -1, AssemblyZone::InnerCoreMox, ControlRodBank::None, 0),
+//!     (-1, 0, AssemblyZone::InnerCoreMox, ControlRodBank::None, 0),
+//!     (-1, 1, AssemblyZone::InnerCoreMox, ControlRodBank::None, 0),
+//!     (0, 1, AssemblyZone::InnerCoreMox, ControlRodBank::None, 0),
+//! ];
+//! let assemblies = coords
+//!     .iter()
+//!     .enumerate()
+//!     .map(|(index, &(q, r, zone, cr_bank, orifice_zone))| AssemblyEntry {
+//!         index,
+//!         q,
+//!         r,
+//!         ring: usize::from(q != 0 || r != 0),
+//!         zone,
+//!         region_id: zone.default_region_id().to_string(),
+//!         orifice_zone,
+//!         cr_bank,
+//!         n_pins: zone.default_pin_count(),
+//!     })
+//!     .collect();
+//! let map = CoreMap {
+//!     name: "hex7".to_string(),
+//!     outer_ring: 1,
+//!     pitch_cold_cm: 15.0,
+//!     sector_120: false,
+//!     assemblies,
+//! };
+//! let inv = map.validate()?;
+//! assert_eq!(inv.total_fuel_and_blanket_pins(), 6 * 271);
+//! let sector = map.to_sector_120()?;
+//! assert_eq!(sector.assemblies.len(), 3);
+//! # Ok::<(), atome_data::DataError>(())
+//! ```
 
 pub use atome_kernel::units::*;
 
@@ -2755,7 +2840,7 @@ mod tests {
         ));
         assert!(matches!(
             bundle.with_nuclides_and_regions(
-                p.nucs.clone(),
+                p.nucs,
                 Some(vec![Some(vec![bad_closure]), None]),
             ),
             Err(DataError::InvalidBundle(_))

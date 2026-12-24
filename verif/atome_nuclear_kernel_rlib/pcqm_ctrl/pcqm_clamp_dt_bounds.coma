@@ -1,13 +1,12 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 113 0 113 70 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span spcqm_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 108 11 108 57
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span spcqm_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 108 11 108 52
 let%span spcqm_ctrl'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 110 4 110 58
 let%span spcqm_ctrl'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 101 8 101 69
 
 use real.Real
-use real.FromInt
 
 predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
 
@@ -36,6 +35,6 @@ constant dt_max : Real.real
 
 function pcqm_clamp_dt_bounds [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 113 0 113 70] (dt_cand: Real.real) (dt_min: Real.real) (dt_max: Real.real) : ()
 
-goal vc_pcqm_clamp_dt_bounds: ([%#spcqm_ctrl] gt_log_Real dt_min (FromInt.from_int 0) /\ Real.(<=) dt_min dt_max)
+goal vc_pcqm_clamp_dt_bounds: ([%#spcqm_ctrl] gt_log_Real dt_min Real.zero /\ Real.(<=) dt_min dt_max)
   -> ([@stop_split] [@expl:pcqm_clamp_dt_bounds ensures] [%#spcqm_ctrl'0] let res = pcqm_clamp_dt_real dt_cand dt_min dt_max in ge_log_Real res dt_min
-  /\ Real.(<=) res dt_max /\ gt_log_Real res (FromInt.from_int 0))
+  /\ Real.(<=) res dt_max /\ gt_log_Real res Real.zero)

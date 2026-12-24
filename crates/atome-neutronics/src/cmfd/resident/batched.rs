@@ -1747,7 +1747,7 @@ impl SharedStreamingGeom {
         let cif_area = plan.coarse.interior_faces.iter().map(|f| f.area).collect();
         let mut bnd_owner = Vec::with_capacity(topo.boundary_faces.len());
         let mut bnd_area = Vec::with_capacity(topo.boundary_faces.len());
-        for bf in &topo.boundary_faces {
+        for bf in &*topo.boundary_faces {
             bnd_owner.push(to_u32(bf.owner)?);
             bnd_area.push(bf.area);
         }
@@ -1777,7 +1777,7 @@ impl SharedStreamingGeom {
             node_indptr,
             cell_to_node,
             cif_fine: plan.cif_fine.clone(),
-            node_volumes: plan.coarse.cell_volumes.clone(),
+            node_volumes: plan.coarse.cell_volumes.to_vec(),
             block,
             n_nodes: plan.coarse.n_cells,
         })
@@ -1916,17 +1916,17 @@ impl OwnedStreamingTables {
             chi_cell: &xs.chi_coarse,
             nu_sig_f,
             chi,
-            cif_ptr: geom.cif_ptr.clone(),
-            cif_owner: geom.cif_owner.clone(),
-            cif_neighbor: geom.cif_neighbor.clone(),
-            cif_sign: geom.cif_sign.clone(),
-            cif_tau,
-            cif_area: geom.cif_area.clone(),
-            bnd_owner: geom.bnd_owner.clone(),
-            bnd_area: geom.bnd_area.clone(),
-            bnd_h,
-            node_indptr: geom.node_indptr.clone(),
-            cell_to_node: geom.cell_to_node.clone(),
+            cif_ptr: std::borrow::Cow::Borrowed(&geom.cif_ptr),
+            cif_owner: std::borrow::Cow::Borrowed(&geom.cif_owner),
+            cif_neighbor: std::borrow::Cow::Borrowed(&geom.cif_neighbor),
+            cif_sign: std::borrow::Cow::Borrowed(&geom.cif_sign),
+            cif_tau: std::borrow::Cow::Owned(cif_tau),
+            cif_area: std::borrow::Cow::Borrowed(&geom.cif_area),
+            bnd_owner: std::borrow::Cow::Borrowed(&geom.bnd_owner),
+            bnd_area: std::borrow::Cow::Borrowed(&geom.bnd_area),
+            bnd_h: std::borrow::Cow::Owned(bnd_h),
+            node_indptr: std::borrow::Cow::Borrowed(&geom.node_indptr),
+            cell_to_node: std::borrow::Cow::Borrowed(&geom.cell_to_node),
         }
     }
 
@@ -1955,17 +1955,17 @@ impl OwnedStreamingTables {
             chi_cell: &self.chi_coarse,
             nu_sig_f: &op.nu_sig_f,
             chi: &op.chi,
-            cif_ptr: geom.cif_ptr.clone(),
-            cif_owner: geom.cif_owner.clone(),
-            cif_neighbor: geom.cif_neighbor.clone(),
-            cif_sign: geom.cif_sign.clone(),
-            cif_tau: self.cif_tau.clone(),
-            cif_area: geom.cif_area.clone(),
-            bnd_owner: geom.bnd_owner.clone(),
-            bnd_area: geom.bnd_area.clone(),
-            bnd_h: self.bnd_h.clone(),
-            node_indptr: geom.node_indptr.clone(),
-            cell_to_node: geom.cell_to_node.clone(),
+            cif_ptr: std::borrow::Cow::Borrowed(&geom.cif_ptr),
+            cif_owner: std::borrow::Cow::Borrowed(&geom.cif_owner),
+            cif_neighbor: std::borrow::Cow::Borrowed(&geom.cif_neighbor),
+            cif_sign: std::borrow::Cow::Borrowed(&geom.cif_sign),
+            cif_tau: std::borrow::Cow::Borrowed(&self.cif_tau),
+            cif_area: std::borrow::Cow::Borrowed(&geom.cif_area),
+            bnd_owner: std::borrow::Cow::Borrowed(&geom.bnd_owner),
+            bnd_area: std::borrow::Cow::Borrowed(&geom.bnd_area),
+            bnd_h: std::borrow::Cow::Borrowed(&self.bnd_h),
+            node_indptr: std::borrow::Cow::Borrowed(&geom.node_indptr),
+            cell_to_node: std::borrow::Cow::Borrowed(&geom.cell_to_node),
         }
     }
 }
@@ -2901,7 +2901,7 @@ mod tests {
             owned
                 .cif_tau
                 .iter()
-                .zip(&full_tables.cif_tau)
+                .zip(&*full_tables.cif_tau)
                 .all(|(a, b)| a.to_bits() == b.to_bits())
         );
     }

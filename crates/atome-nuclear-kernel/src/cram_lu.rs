@@ -207,15 +207,15 @@ pub fn cram_pole_count_matches_order(order: u32, n_poles: usize) -> bool {
 /// cancels the imaginary component identically and yields `2 * re`; and any non-zero pivot
 /// `re^2 + im^2 > 0` has an exact complex reciprocal `(re / m2, -im / m2)`.
 #[logic]
-#[requires(re * re + im * im > Real::from_int(0))]
+#[requires(re * re + im * im > Real::zero())]
 #[ensures({
     let m2 = re * re + im * im;
     let inv_re = re / m2;
     let inv_im = -im / m2;
     re + re == Real::from_int(2) * re
-        && im + (-im) == Real::from_int(0)
-        && re * inv_re - im * inv_im == Real::from_int(1)
-        && re * inv_im + im * inv_re == Real::from_int(0)
+        && im + (-im) == Real::zero()
+        && re * inv_re - im * inv_im == Real::one()
+        && re * inv_im + im * inv_re == Real::zero()
 })]
 pub fn cram_complex_conjugate_and_reciprocal(re: Real, im: Real) {}
 

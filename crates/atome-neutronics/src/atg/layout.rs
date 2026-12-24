@@ -432,7 +432,7 @@ fn row_strides(dims: &[usize]) -> Vec<usize> {
 ///
 /// # Errors
 /// Returns [`NeutronicsError::InvalidInput`] on length mismatch.
-pub fn unfold_nd(
+pub(crate) fn unfold_nd(
     data: &[f64],
     dims: &[usize],
     left_modes: &[usize],
@@ -474,7 +474,7 @@ pub fn unfold_nd(
 }
 
 /// Computes the exact `eps`-rank across bipartition `left_modes | complement` of `data`.
-/// When the smaller unfolding dimension exceeds [`MAX_SCREEN_GRAM_DIM`], projects via
+/// When the smaller unfolding dimension exceeds `MAX_SCREEN_GRAM_DIM`, projects via
 /// deterministic stride sampling along the large dimension while keeping exact upper bounds.
 ///
 /// # Errors
@@ -518,7 +518,8 @@ pub fn bipartition_eps_rank(
 ///
 /// # Errors
 /// Returns [`NeutronicsError::InvalidInput`] on invalid tensor shape.
-pub fn total_crofton_price(
+#[cfg_attr(not(test), allow(dead_code, reason = "used in tests"))]
+pub(crate) fn total_crofton_price(
     data: &[f64],
     dims: &[usize],
     rel_eps: f64,
@@ -543,7 +544,8 @@ pub fn total_crofton_price(
 ///
 /// # Errors
 /// Returns [`NeutronicsError::InvalidInput`] on invalid axis or matrix size.
-pub fn mode_mul_nd(
+#[cfg_attr(not(test), allow(dead_code, reason = "used in tests"))]
+pub(crate) fn mode_mul_nd(
     data: &[f64],
     dims: &[usize],
     axis: usize,

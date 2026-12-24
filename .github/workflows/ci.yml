@@ -1,19 +1,244 @@
 # SPDX-License-Identifier: MIT
 name: atome-nuclear CI
+
 on:
   push:
     branches: [main]
   pull_request:
+
 jobs:
   rust-and-proofs:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      CARGO_ENCODED_RUSTFLAGS: "-Dwarnings"
+      ATOME_REQUIRE_CXX: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           path: atome-nuclear
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-core
           path: atome-core
+      - name: Install system HDF5 and C++20 compiler (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config g++
+      - name: Install system HDF5 (macOS)
+        if: runner.os == 'macOS'
+        run: brew install hdf5 pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: atome-nuclear
+      - name: Patch sibling atome-core crates for pre-publish CI
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [patch.crates-io]
+          atome-kernel = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-kernel" }
+          atome-mesh = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-mesh" }
+          atome-uq = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-uq" }
+          atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
+          EOF
       - working-directory: atome-nuclear
         run: ./scripts/ci.sh
+      - working-directory: atome-nuclear
+        run: make package-check
+
+  hygiene:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cargo-deny
+      - uses: taiki-e/install-action@cargo-machete
+      - name: Patch sibling atome-core crates for pre-publish CI
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [patch.crates-io]
+          atome-kernel = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-kernel" }
+          atome-mesh = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-mesh" }
+          atome-uq = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-uq" }
+          atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
+          EOF
+      - working-directory: atome-nuclear
+        run: shellcheck -S error scripts/ci.sh scripts/check_rust_style.sh scripts/check_cuda_style.sh
+      - working-directory: atome-nuclear
+        run: make deny
+      - working-directory: atome-nuclear
+        run: make machete
+
+  feature-powerset:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: atome-nuclear
+      - uses: taiki-e/install-action@cargo-hack
+      - name: Patch sibling atome-core crates for pre-publish CI
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [patch.crates-io]
+          atome-kernel = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-kernel" }
+          atome-mesh = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-mesh" }
+          atome-uq = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-uq" }
+          atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
+          EOF
+      - working-directory: atome-nuclear
+        run: make feature-powerset
+
+  asan-io:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: nightly
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: atome-nuclear
+      - name: Patch sibling atome-core crates for pre-publish CI
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [patch.crates-io]
+          atome-kernel = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-kernel" }
+          atome-mesh = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-mesh" }
+          atome-uq = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-uq" }
+          atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
+          EOF
+      - working-directory: atome-nuclear
+        run: make asan-io
+
+  msrv:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: 1.89.0
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - uses: dtolnay/rust-toolchain@1.89.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: atome-nuclear
+      - name: Patch sibling atome-core crates for pre-publish CI
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [patch.crates-io]
+          atome-kernel = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-kernel" }
+          atome-mesh = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-mesh" }
+          atome-uq = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-uq" }
+          atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
+          EOF
+      - working-directory: atome-nuclear
+        run: cargo check --workspace --all-targets --locked
+
+  kani-verify:
+    name: Kani 0.68.0 Bounded Model Checking (28 harnesses)
+    runs-on: ubuntu-latest
+    env:
+      KANI_VERSION: 0.68.0
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          path: atome-core
+      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Kani verifier and CBMC bundle
+        id: cache-kani
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/bin/cargo-kani
+            ~/.cargo/bin/kani
+            ~/.kani
+          key: kani-${{ runner.os }}-${{ env.KANI_VERSION }}
+      - name: Install Kani (if cache miss)
+        if: steps.cache-kani.outputs.cache-hit != 'true'
+        run: |
+          cargo install --locked kani-verifier --version "${KANI_VERSION}"
+          cargo kani setup
+      - name: Patch sibling atome-core crates for pre-publish CI
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [patch.crates-io]
+          atome-kernel = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-kernel" }
+          atome-mesh = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-mesh" }
+          atome-uq = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-uq" }
+          atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
+          EOF
+      - working-directory: atome-nuclear
+        run: make kani
+
+  # Single required aggregator check for branch protection. (Creusot Why3 replay runs
+  # locally via `make creusot` until the shared Creusot/Why3 GHCR image is published.)
+  ci-gate:
+    name: Required CI Gate
+    if: always()
+    needs: [rust-and-proofs, hygiene, feature-powerset, asan-io, msrv, kani-verify]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all CI jobs to succeed
+        run: |
+          echo "rust-and-proofs=${{ needs.rust-and-proofs.result }}"
+          echo "hygiene=${{ needs.hygiene.result }}"
+          echo "feature-powerset=${{ needs.feature-powerset.result }}"
+          echo "asan-io=${{ needs.asan-io.result }}"
+          echo "msrv=${{ needs.msrv.result }}"
+          echo "kani-verify=${{ needs.kani-verify.result }}"
+          test "${{ needs.rust-and-proofs.result }}" = "success"
+          test "${{ needs.hygiene.result }}" = "success"
+          test "${{ needs.feature-powerset.result }}" = "success"
+          test "${{ needs.asan-io.result }}" = "success"
+          test "${{ needs.msrv.result }}" = "success"
+          test "${{ needs.kani-verify.result }}" = "success"

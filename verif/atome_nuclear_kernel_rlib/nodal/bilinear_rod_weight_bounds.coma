@@ -1,23 +1,22 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 325 0 325 85 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 335 0 335 85 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 313 11 313 65
-let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 314 11 314 65
-let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 315 11 315 67
-let%span snodal'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 317 4 317 60
-let%span snodal'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 303 8 303 30
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 323 11 323 54
+let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 324 11 324 54
+let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 325 11 325 57
+let%span snodal'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 327 4 327 60
+let%span snodal'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 313 8 313 30
 
 use real.Real
-use real.FromInt
 
 predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
 
 meta "rewrite_def" predicate gt_log_Real
 
-function bilinear_rod_weight_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 301 0 301 78] (eta: Real.real) (w_rod: Real.real) (w_unrod: Real.real) : Real.real
+function bilinear_rod_weight_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 311 0 311 78] (eta: Real.real) (w_rod: Real.real) (w_unrod: Real.real) : Real.real
  =
-  [%#snodal'3] let num = Real.(*) eta w_rod in let den = Real.(+) num (Real.(*) (Real.(-) (FromInt.from_int 1) eta) w_unrod) in Real.(/) num den
+  [%#snodal'3] let num = Real.(*) eta w_rod in let den = Real.(+) num (Real.(*) (Real.(-) Real.one eta) w_unrod) in Real.(/) num den
 
 predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord'0] Real.(<=) other self
 
@@ -35,837 +34,114 @@ constant w_rod : Real.real
 
 constant w_unrod : Real.real
 
-function bilinear_rod_weight_bounds [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 325 0 325 85] (eta1: Real.real) (eta2: Real.real) (w_rod: Real.real) (w_unrod: Real.real) : ()
+function bilinear_rod_weight_bounds [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 335 0 335 85] (eta1: Real.real) (eta2: Real.real) (w_rod: Real.real) (w_unrod: Real.real) : ()
 
-goal vc_bilinear_rod_weight_bounds: ([%#snodal] Real.(<=) (FromInt.from_int 0) eta1
-    /\ Real.(<=) eta1 (FromInt.from_int 1))
-  -> ([%#snodal'0] Real.(<=) (FromInt.from_int 0) eta2 /\ Real.(<=) eta2 (FromInt.from_int 1))
-  -> ([%#snodal'1] gt_log_Real w_rod (FromInt.from_int 0) /\ gt_log_Real w_unrod (FromInt.from_int 0))
-  -> (let n1 = Real.(*) eta1 w_rod in let u1 = Real.(*) (Real.(-) (FromInt.from_int 1) eta1) w_unrod in let d1 = Real.(+) n1 u1 in let n2 = Real.(*) eta2 w_rod in let u2 = Real.(*) (Real.(-) (FromInt.from_int 1) eta2) w_unrod in let d2 = Real.(+) n2 u2 in if ge_log_Real n1 (FromInt.from_int 0) then
-    if ge_log_Real u1 (FromInt.from_int 0) then
-      gt_log_Real d1 (FromInt.from_int 0)
-      && (if ge_log_Real n2 (FromInt.from_int 0) then
-        if ge_log_Real u2 (FromInt.from_int 0) then
-          gt_log_Real d2 (FromInt.from_int 0)
+goal vc_bilinear_rod_weight_bounds: ([%#snodal] Real.(<=) Real.zero eta1 /\ Real.(<=) eta1 Real.one)
+  -> ([%#snodal'0] Real.(<=) Real.zero eta2 /\ Real.(<=) eta2 Real.one)
+  -> ([%#snodal'1] gt_log_Real w_rod Real.zero /\ gt_log_Real w_unrod Real.zero)
+  -> (let n1 = Real.(*) eta1 w_rod in let u1 = Real.(*) (Real.(-) Real.one eta1) w_unrod in let d1 = Real.(+) n1 u1 in let n2 = Real.(*) eta2 w_rod in let u2 = Real.(*) (Real.(-) Real.one eta2) w_unrod in let d2 = Real.(+) n2 u2 in if ge_log_Real n1 Real.zero then
+    if ge_log_Real u1 Real.zero then
+      gt_log_Real d1 Real.zero
+      && (if ge_log_Real n2 Real.zero then
+        if ge_log_Real u2 Real.zero then
+          gt_log_Real d2 Real.zero
           && (if Real.(<=) eta1 eta2 then
             Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2) = Real.(*) (Real.(*) w_rod w_unrod) (Real.(-) eta2 eta1)
             && (if Real.(<=) eta1 eta2 then
-              ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
+              ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) Real.zero
               && (if Real.(<=) eta1 eta2 then
                 Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
                   = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
+                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) Real.zero f1
+                /\ Real.(<=) f1 Real.one
+                /\ Real.(<=) Real.zero f2
+                /\ Real.(<=) f2 Real.one
+                /\ bilinear_rod_weight_real Real.zero w_rod w_unrod = Real.zero
+                /\ bilinear_rod_weight_real Real.one w_rod w_unrod = Real.one
                 /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
               else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
+                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) Real.zero f1
+                /\ Real.(<=) f1 Real.one
+                /\ Real.(<=) Real.zero f2
+                /\ Real.(<=) f2 Real.one
+                /\ bilinear_rod_weight_real Real.zero w_rod w_unrod = Real.zero
+                /\ bilinear_rod_weight_real Real.one w_rod w_unrod = Real.one
                 /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
               )
             else
               if Real.(<=) eta1 eta2 then
                 Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
                   = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
+                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) Real.zero f1
+                /\ Real.(<=) f1 Real.one
+                /\ Real.(<=) Real.zero f2
+                /\ Real.(<=) f2 Real.one
+                /\ bilinear_rod_weight_real Real.zero w_rod w_unrod = Real.zero
+                /\ bilinear_rod_weight_real Real.one w_rod w_unrod = Real.one
                 /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
               else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
+                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) Real.zero f1
+                /\ Real.(<=) f1 Real.one
+                /\ Real.(<=) Real.zero f2
+                /\ Real.(<=) f2 Real.one
+                /\ bilinear_rod_weight_real Real.zero w_rod w_unrod = Real.zero
+                /\ bilinear_rod_weight_real Real.one w_rod w_unrod = Real.one
                 /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
             
             )
           else
             if Real.(<=) eta1 eta2 then
-              ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
+              ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) Real.zero
               && (if Real.(<=) eta1 eta2 then
                 Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
                   = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
+                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) Real.zero f1
+                /\ Real.(<=) f1 Real.one
+                /\ Real.(<=) Real.zero f2
+                /\ Real.(<=) f2 Real.one
+                /\ bilinear_rod_weight_real Real.zero w_rod w_unrod = Real.zero
+                /\ bilinear_rod_weight_real Real.one w_rod w_unrod = Real.one
                 /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
               else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
+                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) Real.zero f1
+                /\ Real.(<=) f1 Real.one
+                /\ Real.(<=) Real.zero f2
+                /\ Real.(<=) f2 Real.one
+                /\ bilinear_rod_weight_real Real.zero w_rod w_unrod = Real.zero
+                /\ bilinear_rod_weight_real Real.one w_rod w_unrod = Real.one
                 /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
               )
             else
               if Real.(<=) eta1 eta2 then
                 Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
                   = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
+                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) Real.zero f1
+                /\ Real.(<=) f1 Real.one
+                /\ Real.(<=) Real.zero f2
+                /\ Real.(<=) f2 Real.one
+                /\ bilinear_rod_weight_real Real.zero w_rod w_unrod = Real.zero
+                /\ bilinear_rod_weight_real Real.one w_rod w_unrod = Real.one
                 /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
               else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
+                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) Real.zero f1
+                /\ Real.(<=) f1 Real.one
+                /\ Real.(<=) Real.zero f2
+                /\ Real.(<=) f2 Real.one
+                /\ bilinear_rod_weight_real Real.zero w_rod w_unrod = Real.zero
+                /\ bilinear_rod_weight_real Real.one w_rod w_unrod = Real.one
                 /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
             
           
           )
         else
           false
-          && (if Real.(<=) eta1 eta2 then
-            Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2) = Real.(*) (Real.(*) w_rod w_unrod) (Real.(-) eta2 eta1)
-            && (if Real.(<=) eta1 eta2 then
-              ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-              && (if Real.(<=) eta1 eta2 then
-                Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                  = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-              else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-              )
-            else
-              if Real.(<=) eta1 eta2 then
-                Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                  = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-              else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            
-            )
-          else
-            if Real.(<=) eta1 eta2 then
-              ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-              && (if Real.(<=) eta1 eta2 then
-                Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                  = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-              else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-              )
-            else
-              if Real.(<=) eta1 eta2 then
-                Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                  = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-              else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            
-          
-          )
       
       else
         false
-        && (if Real.(<=) eta1 eta2 then
-          Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2) = Real.(*) (Real.(*) w_rod w_unrod) (Real.(-) eta2 eta1)
-          && (if Real.(<=) eta1 eta2 then
-            ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-            && (if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            )
-          else
-            if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-          
-          )
-        else
-          if Real.(<=) eta1 eta2 then
-            ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-            && (if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            )
-          else
-            if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-          
-        
-        )
       )
     else
       false
-      && (if ge_log_Real n2 (FromInt.from_int 0) then
-        if ge_log_Real u2 (FromInt.from_int 0) then
-          gt_log_Real d2 (FromInt.from_int 0)
-          && (if Real.(<=) eta1 eta2 then
-            Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2) = Real.(*) (Real.(*) w_rod w_unrod) (Real.(-) eta2 eta1)
-            && (if Real.(<=) eta1 eta2 then
-              ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-              && (if Real.(<=) eta1 eta2 then
-                Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                  = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-              else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-              )
-            else
-              if Real.(<=) eta1 eta2 then
-                Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                  = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-              else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            
-            )
-          else
-            if Real.(<=) eta1 eta2 then
-              ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-              && (if Real.(<=) eta1 eta2 then
-                Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                  = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-              else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-              )
-            else
-              if Real.(<=) eta1 eta2 then
-                Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                  = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-              else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            
-          
-          )
-        else
-          false
-          && (if Real.(<=) eta1 eta2 then
-            Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2) = Real.(*) (Real.(*) w_rod w_unrod) (Real.(-) eta2 eta1)
-            && (if Real.(<=) eta1 eta2 then
-              ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-              && (if Real.(<=) eta1 eta2 then
-                Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                  = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-              else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-              )
-            else
-              if Real.(<=) eta1 eta2 then
-                Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                  = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-              else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            
-            )
-          else
-            if Real.(<=) eta1 eta2 then
-              ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-              && (if Real.(<=) eta1 eta2 then
-                Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                  = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-              else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-              )
-            else
-              if Real.(<=) eta1 eta2 then
-                Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                  = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-                && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-              else
-                [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-                /\ Real.(<=) f1 (FromInt.from_int 1)
-                /\ Real.(<=) (FromInt.from_int 0) f2
-                /\ Real.(<=) f2 (FromInt.from_int 1)
-                /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-                /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-                /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            
-          
-          )
-      
-      else
-        false
-        && (if Real.(<=) eta1 eta2 then
-          Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2) = Real.(*) (Real.(*) w_rod w_unrod) (Real.(-) eta2 eta1)
-          && (if Real.(<=) eta1 eta2 then
-            ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-            && (if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            )
-          else
-            if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-          
-          )
-        else
-          if Real.(<=) eta1 eta2 then
-            ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-            && (if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            )
-          else
-            if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-          
-        
-        )
-      )
   
   else
     false
-    && (if ge_log_Real n2 (FromInt.from_int 0) then
-      if ge_log_Real u2 (FromInt.from_int 0) then
-        gt_log_Real d2 (FromInt.from_int 0)
-        && (if Real.(<=) eta1 eta2 then
-          Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2) = Real.(*) (Real.(*) w_rod w_unrod) (Real.(-) eta2 eta1)
-          && (if Real.(<=) eta1 eta2 then
-            ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-            && (if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            )
-          else
-            if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-          
-          )
-        else
-          if Real.(<=) eta1 eta2 then
-            ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-            && (if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            )
-          else
-            if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-          
-        
-        )
-      else
-        false
-        && (if Real.(<=) eta1 eta2 then
-          Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2) = Real.(*) (Real.(*) w_rod w_unrod) (Real.(-) eta2 eta1)
-          && (if Real.(<=) eta1 eta2 then
-            ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-            && (if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            )
-          else
-            if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-          
-          )
-        else
-          if Real.(<=) eta1 eta2 then
-            ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-            && (if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-            )
-          else
-            if Real.(<=) eta1 eta2 then
-              Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-                = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-              && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-            else
-              [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-              /\ Real.(<=) f1 (FromInt.from_int 1)
-              /\ Real.(<=) (FromInt.from_int 0) f2
-              /\ Real.(<=) f2 (FromInt.from_int 1)
-              /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-              /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-              /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-          
-        
-        )
-    
-    else
-      false
-      && (if Real.(<=) eta1 eta2 then
-        Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2) = Real.(*) (Real.(*) w_rod w_unrod) (Real.(-) eta2 eta1)
-        && (if Real.(<=) eta1 eta2 then
-          ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-          && (if Real.(<=) eta1 eta2 then
-            Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-              = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-            && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-            /\ Real.(<=) f1 (FromInt.from_int 1)
-            /\ Real.(<=) (FromInt.from_int 0) f2
-            /\ Real.(<=) f2 (FromInt.from_int 1)
-            /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-            /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-            /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-          else
-            [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-            /\ Real.(<=) f1 (FromInt.from_int 1)
-            /\ Real.(<=) (FromInt.from_int 0) f2
-            /\ Real.(<=) f2 (FromInt.from_int 1)
-            /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-            /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-            /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-          )
-        else
-          if Real.(<=) eta1 eta2 then
-            Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-              = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-            && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-            /\ Real.(<=) f1 (FromInt.from_int 1)
-            /\ Real.(<=) (FromInt.from_int 0) f2
-            /\ Real.(<=) f2 (FromInt.from_int 1)
-            /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-            /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-            /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-          else
-            [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-            /\ Real.(<=) f1 (FromInt.from_int 1)
-            /\ Real.(<=) (FromInt.from_int 0) f2
-            /\ Real.(<=) f2 (FromInt.from_int 1)
-            /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-            /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-            /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-        
-        )
-      else
-        if Real.(<=) eta1 eta2 then
-          ge_log_Real (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (FromInt.from_int 0)
-          && (if Real.(<=) eta1 eta2 then
-            Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-              = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-            && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-            /\ Real.(<=) f1 (FromInt.from_int 1)
-            /\ Real.(<=) (FromInt.from_int 0) f2
-            /\ Real.(<=) f2 (FromInt.from_int 1)
-            /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-            /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-            /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-          else
-            [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-            /\ Real.(<=) f1 (FromInt.from_int 1)
-            /\ Real.(<=) (FromInt.from_int 0) f2
-            /\ Real.(<=) f2 (FromInt.from_int 1)
-            /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-            /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-            /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-          )
-        else
-          if Real.(<=) eta1 eta2 then
-            Real.(-) (Real.(/) n2 d2) (Real.(/) n1 d1)
-              = Real.(/) (Real.(-) (Real.(*) n2 d1) (Real.(*) n1 d2)) (Real.(*) d1 d2)
-            && ([@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-            /\ Real.(<=) f1 (FromInt.from_int 1)
-            /\ Real.(<=) (FromInt.from_int 0) f2
-            /\ Real.(<=) f2 (FromInt.from_int 1)
-            /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-            /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-            /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2))
-          else
-            [@stop_split] [@expl:bilinear_rod_weight_bounds ensures] [%#snodal'2] let f1 = bilinear_rod_weight_real eta1 w_rod w_unrod in let f2 = bilinear_rod_weight_real eta2 w_rod w_unrod in Real.(<=) (FromInt.from_int 0) f1
-            /\ Real.(<=) f1 (FromInt.from_int 1)
-            /\ Real.(<=) (FromInt.from_int 0) f2
-            /\ Real.(<=) f2 (FromInt.from_int 1)
-            /\ bilinear_rod_weight_real (FromInt.from_int 0) w_rod w_unrod = FromInt.from_int 0
-            /\ bilinear_rod_weight_real (FromInt.from_int 1) w_rod w_unrod = FromInt.from_int 1
-            /\ (Real.(<=) eta1 eta2 -> Real.(<=) f1 f2)
-        
-      
-      )
-    )
   )

@@ -100,10 +100,6 @@ impl GpuDeviceInfo {
 /// first use when a library is missing, so callers check this before touching the driver.
 #[cfg(feature = "cuda")]
 #[must_use]
-#[allow(
-    unsafe_code,
-    reason = "cudarc exposes its library probes as unsafe fns; they only try dlopen candidates"
-)]
 pub fn cuda_libraries_present() -> bool {
     // ------------------------------------ UNSAFE ------------------------------------ //
     // SAFETY: `is_culib_present` only attempts to `dlopen` `libcuda` and reports success;
@@ -163,10 +159,6 @@ impl CudaRuntime {
             )
             .map_err(|e| CudaError::Device(format!("CUDA ecc attribute: {e:?}")))?;
         let mut cuda_ver_int = 0_i32;
-        #[allow(
-            unsafe_code,
-            reason = "read-only CUDA driver API version query via dynamically loaded libcuda"
-        )]
         // ---------------------------------- UNSAFE ---------------------------------- //
         // SAFETY: `cuda_ver_int` is a valid, aligned, exclusively borrowed local `i32`
         // passed by raw pointer for `cuDriverGetVersion` to write a single version integer.
@@ -208,10 +200,6 @@ impl CudaRuntime {
     pub fn trim_mem_pool(&self) {
         let _ = self.ctx.synchronize();
         let mut pool: cudarc::driver::sys::CUmemoryPool = std::ptr::null_mut();
-        #[allow(
-            unsafe_code,
-            reason = "query CUDA default device memory pool handle via dynamically loaded libcuda"
-        )]
         // ---------------------------------- UNSAFE ---------------------------------- //
         // SAFETY: `pool` is a valid aligned local out-pointer for `cuDeviceGetDefaultMemPool`
         // on the synchronized owning context's CUDA device.
@@ -223,10 +211,6 @@ impl CudaRuntime {
         };
         // ---------------------------------- UNSAFE ---------------------------------- //
         if res == cudarc::driver::sys::CUresult::CUDA_SUCCESS && !pool.is_null() {
-            #[allow(
-                unsafe_code,
-                reason = "trim CUDA default device memory pool via dynamically loaded libcuda"
-            )]
             // -------------------------------- UNSAFE -------------------------------- //
             // SAFETY: `pool` is a non-null handle returned by `cuDeviceGetDefaultMemPool`
             // after synchronizing the owning context.

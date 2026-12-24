@@ -1,10 +1,10 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1203 0 1209 1 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1192 11 1192 63
-let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1193 11 1193 68
-let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1194 11 1194 72
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1192 11 1192 52
+let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1193 11 1193 58
+let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1194 11 1194 62
 let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1196 4 1196 94
 let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
 let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
@@ -71,11 +71,10 @@ constant area_fac : Real.real
 
 function ct_wire_mixing_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1203 0 1209 1] (psi: Real.real) (gap_pow: Real.real) (hw_pow: Real.real) (tan_theta: Real.real) (area_fac: Real.real) : ()
 
-goal vc_ct_wire_mixing_positive: ([%#sclosures] Real.(<=) (FromInt.from_int 0) psi
-    /\ Real.(<=) psi (FromInt.from_int 1))
-  -> ([%#sclosures'0] gt_log_Real gap_pow (FromInt.from_int 0) /\ gt_log_Real hw_pow (FromInt.from_int 0))
-  -> ([%#sclosures'1] gt_log_Real tan_theta (FromInt.from_int 0) /\ gt_log_Real area_fac (FromInt.from_int 0))
+goal vc_ct_wire_mixing_positive: ([%#sclosures] Real.(<=) Real.zero psi /\ Real.(<=) psi Real.one)
+  -> ([%#sclosures'0] gt_log_Real gap_pow Real.zero /\ gt_log_Real hw_pow Real.zero)
+  -> ([%#sclosures'1] gt_log_Real tan_theta Real.zero /\ gt_log_Real area_fac Real.zero)
   -> ([@stop_split] [@expl:ct_wire_mixing_positive ensures] [%#sclosures'2] let cm_base = Real.(+) ct_mix_cm_lam_real (Real.(*) (Real.(-) ct_mix_cm_turb_real ct_mix_cm_lam_real) psi) in let cs_base = Real.(+) ct_mix_cs_lam_real (Real.(*) (Real.(-) ct_mix_cs_turb_real ct_mix_cs_lam_real) psi) in ge_log_Real cm_base ct_mix_cm_lam_real
   /\ ge_log_Real cs_base ct_mix_cs_lam_real
-  /\ gt_log_Real (Real.(*) (Real.(*) (Real.(*) cm_base gap_pow) area_fac) tan_theta) (FromInt.from_int 0)
-  /\ gt_log_Real (Real.(*) (Real.(*) (Real.(*) cs_base hw_pow) area_fac) tan_theta) (FromInt.from_int 0))
+  /\ gt_log_Real (Real.(*) (Real.(*) (Real.(*) cm_base gap_pow) area_fac) tan_theta) Real.zero
+  /\ gt_log_Real (Real.(*) (Real.(*) (Real.(*) cs_base hw_pow) area_fac) tan_theta) Real.zero)

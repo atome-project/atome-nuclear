@@ -1,8 +1,8 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coupling.rs" 55 0 55 68 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span scoupling = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coupling.rs" 42 11 42 65
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span scoupling = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coupling.rs" 42 11 42 55
 let%span scoupling'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coupling.rs" 43 10 48 1
 let%span scoupling'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coupling.rs" 49 10 54 1
 let%span scoupling'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coupling.rs" 36 16 36 61
@@ -33,16 +33,15 @@ constant j : Real.real
 
 function upwind_coupling_consistent [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coupling.rs" 55 0 55 68] (phi_i: Real.real) (phi_j: Real.real) (j: Real.real) : ()
 
-goal vc_upwind_coupling_consistent: ([%#scoupling] gt_log_Real phi_i (FromInt.from_int 0)
-    /\ gt_log_Real phi_j (FromInt.from_int 0))
-  -> gt_log_Real (Real.(*) (FromInt.from_int 2) phi_i) (FromInt.from_int 0)
-  && gt_log_Real (Real.(*) (FromInt.from_int 2) phi_j) (FromInt.from_int 0)
+goal vc_upwind_coupling_consistent: ([%#scoupling] gt_log_Real phi_i Real.zero /\ gt_log_Real phi_j Real.zero)
+  -> gt_log_Real (Real.(*) (FromInt.from_int 2) phi_i) Real.zero
+  && gt_log_Real (Real.(*) (FromInt.from_int 2) phi_j) Real.zero
   && Real.(*) (Real.(/) j (Real.(*) (FromInt.from_int 2) phi_i)) (Real.(*) (FromInt.from_int 2) phi_i) = j
   && Real.(*) (Real.(/) (Real.(-_) j) (Real.(*) (FromInt.from_int 2) phi_j)) (Real.(*) (FromInt.from_int 2) phi_j)
     = Real.(-_) j
-  && ([@stop_split] [@expl:upwind_coupling_consistent ensures] ([@stop_split] [@expl:upwind_coupling_consistent ensures #0] [%#scoupling'0] ge_log_Real j (FromInt.from_int 0)
-    -> (let t = Real.(/) j (Real.(*) (FromInt.from_int 2) phi_i) in ge_log_Real (Real.(-) t (Real.(-_) t)) (FromInt.from_int 0)
-    /\ Real.(+) t (Real.(-_) t) = FromInt.from_int 0 /\ face_current_real t (Real.(-_) t) phi_i phi_j = j))
-  /\ ([@stop_split] [@expl:upwind_coupling_consistent ensures #1] [%#scoupling'1] Real.(<) j (FromInt.from_int 0)
-  -> (let t = Real.(/) (Real.(-_) j) (Real.(*) (FromInt.from_int 2) phi_j) in gt_log_Real (Real.(+) t t) (FromInt.from_int 0)
-  /\ Real.(-) t t = FromInt.from_int 0 /\ face_current_real t t phi_i phi_j = j)))
+  && ([@stop_split] [@expl:upwind_coupling_consistent ensures] ([@stop_split] [@expl:upwind_coupling_consistent ensures #0] [%#scoupling'0] ge_log_Real j Real.zero
+    -> (let t = Real.(/) j (Real.(*) (FromInt.from_int 2) phi_i) in ge_log_Real (Real.(-) t (Real.(-_) t)) Real.zero
+    /\ Real.(+) t (Real.(-_) t) = Real.zero /\ face_current_real t (Real.(-_) t) phi_i phi_j = j))
+  /\ ([@stop_split] [@expl:upwind_coupling_consistent ensures #1] [%#scoupling'1] Real.(<) j Real.zero
+  -> (let t = Real.(/) (Real.(-_) j) (Real.(*) (FromInt.from_int 2) phi_j) in gt_log_Real (Real.(+) t t) Real.zero
+  /\ Real.(-) t t = Real.zero /\ face_current_real t t phi_i phi_j = j)))

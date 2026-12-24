@@ -362,7 +362,7 @@ fn factor_envelope_parallel(
 /// Structural invariants are machine-checked at construction: `perm` is a bijection (Creusot
 /// `C15`) and `(first, row_ptr)` is a valid envelope layout (Creusot `C16`).
 #[derive(Clone, Debug)]
-pub struct BlockEnvelopeCholesky {
+pub(crate) struct BlockEnvelopeCholesky {
     nc: usize,
     /// `perm[new] = old` cell index.
     perm: Vec<u32>,
@@ -616,13 +616,14 @@ impl BlockEnvelopeCholesky {
 
     /// Number of cells (2x2 block rows) in the factor.
     #[must_use]
-    pub fn n_cells(&self) -> usize {
+    pub(crate) fn n_cells(&self) -> usize {
         self.nc
     }
 
     /// Strict-lower envelope block count `sum_i (i - first[i])`.
+    #[cfg_attr(not(test), allow(dead_code, reason = "used in tests"))]
     #[must_use]
-    pub fn envelope_blocks(&self) -> usize {
+    pub(crate) fn envelope_blocks(&self) -> usize {
         self.blocks.len()
     }
 
@@ -681,7 +682,7 @@ impl BlockEnvelopeCholesky {
     ///
     /// # Panics
     /// Panics if `r.len()` or `z.len()` does not match `2 * n_cells`.
-    pub fn apply(&self, r: &[f64], z: &mut [f64]) {
+    pub(crate) fn apply(&self, r: &[f64], z: &mut [f64]) {
         let mut y = vec![[0.0_f64; 2]; self.nc];
         self.forward(r, &mut y);
         self.backward(&mut y, z);
@@ -747,7 +748,7 @@ mod tests {
         let (na, nb) = (u32_to_usize(a.n_cells), u32_to_usize(b.n_cells));
         let mut indptr = a.indptr.clone();
         let mut indices = a.indices.clone();
-        let mut blocks = a.blocks.clone();
+        let mut blocks = a.blocks;
         let off = u32::try_from(na).unwrap();
         let base = *indptr.last().unwrap();
         for &ptr in &b.indptr[1..] {

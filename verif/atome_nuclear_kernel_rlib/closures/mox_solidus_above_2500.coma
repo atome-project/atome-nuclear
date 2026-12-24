@@ -1,8 +1,8 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1316 0 1316 48 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1313 11 1313 80
-let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1314 11 1314 62
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1313 11 1313 75
+let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1314 11 1314 57
 let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1315 10 1315 56
 let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1019 8 1023 32
 let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
@@ -73,7 +73,7 @@ constant bu : Real.real
 
 function mox_solidus_above_2500 [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1316 0 1316 48] (y: Real.real) (bu: Real.real) : ()
 
-goal vc_mox_solidus_above_2500: ([%#sclosures] Real.(<=) (FromInt.from_int 0) y
+goal vc_mox_solidus_above_2500: ([%#sclosures] Real.(<=) Real.zero y
     /\ Real.(<=) y (Real.(/) (FromInt.from_int 3) (FromInt.from_int 10)))
-  -> ([%#sclosures'0] Real.(<=) (FromInt.from_int 0) bu /\ Real.(<=) bu (FromInt.from_int 80))
+  -> ([%#sclosures'0] Real.(<=) Real.zero bu /\ Real.(<=) bu (FromInt.from_int 80))
   -> ([@stop_split] [@expl:mox_solidus_above_2500 ensures] [%#sclosures'1] gt_log_Real (mox_solidus_real y bu) (FromInt.from_int 2500))

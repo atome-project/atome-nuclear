@@ -696,9 +696,9 @@ fn transpose_lower_csr_to_upper_rev<T: Copy>(
 
 // - structures section                                                               - //
 
-/// Opaque scalar subdomain `IC(0)` core factor used by [`ScalarSlabFactor`].
+/// Opaque scalar subdomain `IC(0)` core factor used by `ScalarSlabFactor`.
 #[derive(Clone, Debug)]
-pub struct ScalarIc0Core {
+struct ScalarIc0Core {
     n: usize,
     l_indptr: Vec<u32>,
     l_indices: Vec<u32>,
@@ -712,9 +712,9 @@ pub struct ScalarIc0Core {
 
 // - enumerations section                                                             - //
 
-/// Disjoint scalar subdomain factor stored in [`ScalarPrecond::ParallelIc0`].
+/// Disjoint scalar subdomain factor stored in `ScalarPrecond`'s parallel `IC(0)` mode.
 #[derive(Clone, Debug)]
-pub enum ScalarSlabFactor {
+enum ScalarSlabFactor {
     /// Diagonal Jacobi fallback on the subdomain.
     Jacobi(Vec<f64>),
     /// Incomplete Cholesky `IC(0)` factor on the subdomain.
@@ -861,43 +861,33 @@ impl ScalarIc0Core {
     }
 }
 
-/// Scalar `IC(0)` incomplete Cholesky preconditioner for SPD `CsrMatrixF64` (falls back to Jacobi
-/// automatically if any diagonal pivot drops non-positive).
+/// Opaque scalar `IC(0)` incomplete Cholesky preconditioner for SPD `CsrMatrixF64`.
+/// Falls back to Jacobi automatically if any diagonal pivot drops non-positive.
 #[derive(Clone, Debug)]
-pub enum ScalarPrecond {
+pub struct ScalarPrecond {
+    inner: ScalarPrecondInner,
+}
+
+#[derive(Clone, Debug)]
+enum ScalarPrecondInner {
     /// Point-Jacobi inverse diagonal preconditioner.
-    Jacobi {
-        /// Reciprocal diagonal entries `1 / A_{ii}`.
-        inv_diag: Vec<f64>,
-    },
+    Jacobi { inv_diag: Vec<f64> },
     /// Zero-fill incomplete Cholesky factor `L` with forward-streaming reversed-row `U = L^T`.
     Ic0 {
-        /// Matrix order.
         n: usize,
-        /// Strict lower-triangle row pointer array.
         l_indptr: Vec<u32>,
-        /// Strict lower-triangle column indices.
         l_indices: Vec<u32>,
-        /// Strict lower-triangle entries `L_{ij}`.
         l_values: Vec<f64>,
-        /// Strict upper-triangle `U = L^T` row pointer array (reversed row order).
         u_indptr: Vec<u32>,
-        /// Strict upper-triangle `U = L^T` column indices (reversed row order).
         u_indices: Vec<u32>,
-        /// Strict upper-triangle `U = L^T` entries (reversed row order).
         u_values: Vec<f64>,
-        /// Reciprocal Cholesky diagonal entries `1 / L_{ii}`.
         inv_diag: Vec<f64>,
-        /// Reciprocal Cholesky diagonal entries in reversed row order.
         inv_diag_rev: Vec<f64>,
     },
     /// Contiguous block-diagonal domain-decomposed parallel `IC(0)` preconditioner for large meshes.
     ParallelIc0 {
-        /// Matrix order.
         n: usize,
-        /// Rows per slab chunk (last slab may be shorter).
         chunk_rows: usize,
-        /// Disjoint domain-decomposed scalar `IC(0)` slabs.
         slabs: Vec<ScalarSlabFactor>,
     },
 }
@@ -945,8 +935,10 @@ impl ScalarPrecond {
                 }
                 jacobi_inv.push(1.0 / d);
             }
-            return Ok(Self::Jacobi {
-                inv_diag: jacobi_inv,
+            return Ok(Self {
+                inner: ScalarPrecondInner::Jacobi {
+                    inv_diag: jacobi_inv,
+                },
             });
         }
 
@@ -961,25 +953,31 @@ impl ScalarPrecond {
                 .into_par_iter()
                 .map(|(s, e)| ScalarIc0Core::factor_range(mat, s, e))
                 .collect::<Result<Vec<_>, NeutronicsError>>()?;
-            return Ok(Self::ParallelIc0 {
-                n,
-                chunk_rows,
-                slabs,
+            return Ok(Self {
+                inner: ScalarPrecondInner::ParallelIc0 {
+                    n,
+                    chunk_rows,
+                    slabs,
+                },
             });
         }
 
         match ScalarIc0Core::factor_range(mat, 0, n)? {
-            ScalarSlabFactor::Jacobi(inv_diag) => Ok(Self::Jacobi { inv_diag }),
-            ScalarSlabFactor::Ic0(core) => Ok(Self::Ic0 {
-                n: core.n,
-                l_indptr: core.l_indptr,
-                l_indices: core.l_indices,
-                l_values: core.l_values,
-                u_indptr: core.u_indptr_rev,
-                u_indices: core.u_indices_rev,
-                u_values: core.u_values_rev,
-                inv_diag: core.inv_diag,
-                inv_diag_rev: core.inv_diag_rev,
+            ScalarSlabFactor::Jacobi(inv_diag) => Ok(Self {
+                inner: ScalarPrecondInner::Jacobi { inv_diag },
+            }),
+            ScalarSlabFactor::Ic0(core) => Ok(Self {
+                inner: ScalarPrecondInner::Ic0 {
+                    n: core.n,
+                    l_indptr: core.l_indptr,
+                    l_indices: core.l_indices,
+                    l_values: core.l_values,
+                    u_indptr: core.u_indptr_rev,
+                    u_indices: core.u_indices_rev,
+                    u_values: core.u_values_rev,
+                    inv_diag: core.inv_diag,
+                    inv_diag_rev: core.inv_diag_rev,
+                },
             }),
         }
     }
@@ -989,11 +987,11 @@ impl ScalarPrecond {
     /// # Panics
     /// Panics if `r.len()` or `z.len()` does not match the preconditioner order.
     pub fn apply(&self, r: &[f64], z: &mut [f64]) {
-        if let Self::ParallelIc0 {
+        if let ScalarPrecondInner::ParallelIc0 {
             n,
             chunk_rows,
             slabs,
-        } = self
+        } = &self.inner
         {
             assert!(r.len() == *n && z.len() == *n);
             z.par_chunks_mut(*chunk_rows)
@@ -1023,11 +1021,11 @@ impl ScalarPrecond {
     /// # Panics
     /// Panics if `r.len()` or `z.len()` does not match the preconditioner order.
     pub(crate) fn apply_dot(&self, r: &[f64], z: &mut [f64]) -> f64 {
-        if let Self::ParallelIc0 {
+        if let ScalarPrecondInner::ParallelIc0 {
             n,
             chunk_rows,
             slabs,
-        } = self
+        } = &self.inner
         {
             assert!(r.len() == *n && z.len() == *n);
             let n_slabs = n.div_ceil(*chunk_rows);
@@ -1098,11 +1096,11 @@ impl ScalarPrecond {
     /// # Panics
     /// Panics if `r.len()` or `z.len()` does not match the preconditioner order.
     pub fn apply_profiled(&self, r: &[f64], z: &mut [f64]) -> (u64, u64) {
-        if let Self::ParallelIc0 {
+        if let ScalarPrecondInner::ParallelIc0 {
             n,
             chunk_rows,
             slabs,
-        } = self
+        } = &self.inner
         {
             assert!(r.len() == *n && z.len() == *n);
             let t_wall = Instant::now();
@@ -1147,13 +1145,13 @@ impl ScalarPrecond {
     /// Forward substitution `z = L^{-1} r` (or diagonal Jacobi scaling).
     #[inline]
     fn apply_fwd(&self, r: &[f64], z: &mut [f64]) {
-        match self {
-            Self::Jacobi { inv_diag } => {
+        match &self.inner {
+            ScalarPrecondInner::Jacobi { inv_diag } => {
                 for ((dst, &ri), &di) in z.iter_mut().zip(r.iter()).zip(inv_diag.iter()) {
                     *dst = ri * di;
                 }
             }
-            Self::Ic0 {
+            ScalarPrecondInner::Ic0 {
                 n,
                 l_indptr,
                 l_indices,
@@ -1171,21 +1169,21 @@ impl ScalarPrecond {
                     z[i] = sum * inv_diag[i];
                 }
             }
-            Self::ParallelIc0 { .. } => {}
+            ScalarPrecondInner::ParallelIc0 { .. } => {}
         }
     }
 
     /// Backward substitution `z <- L^{-T} z` in reversed row order (no-op for Jacobi).
     #[inline]
     fn apply_bwd(&self, z: &mut [f64]) {
-        if let Self::Ic0 {
+        if let ScalarPrecondInner::Ic0 {
             n,
             u_indptr,
             u_indices,
             u_values,
             inv_diag_rev,
             ..
-        } = self
+        } = &self.inner
         {
             let n_len = *n;
             for rev_i in 0..n_len {
@@ -1294,13 +1292,13 @@ fn round_block_f32(b: [f64; 4]) -> [f32; 4] {
 
 // - structures section                                                               - //
 
-/// Opaque mixed-precision 2x2 block subdomain `IC(0)` core used by [`BlockSlabFactor`] on large
+/// Opaque mixed-precision 2x2 block subdomain `IC(0)` core used by `BlockSlabFactor` on large
 /// meshes. The factor is stored as `L~ = L_D (I + G~)` with unit-lower `G~ = f32(L_D^{-1} L)` and an
 /// exact transposed copy `G~^T` for the backward sweep, while the diagonal blocks `L_D^{-1}` stay
 /// `f64`. `M~ = L~ L~^T` is therefore exactly symmetric positive definite, within ~1e-7 relative
 /// of `IC(0)`, and the bandwidth-bound sweeps stream half the factor bytes.
 #[derive(Clone, Debug)]
-pub struct BlockIc0Core {
+struct BlockIc0Core {
     nc: usize,
     l_indptr: Vec<u32>,
     l_indices: Vec<u32>,
@@ -1314,9 +1312,9 @@ pub struct BlockIc0Core {
 
 // - enumerations section                                                             - //
 
-/// Disjoint 2x2 block subdomain factor stored in [`Block2x2Precond::ParallelIc0`].
+/// Disjoint 2x2 block subdomain factor stored in `Block2x2Precond`'s parallel `IC(0)` mode.
 #[derive(Clone, Debug)]
-pub enum BlockSlabFactor {
+enum BlockSlabFactor {
     /// 2x2 block-Jacobi fallback on the subdomain.
     Jacobi(Vec<[f64; 4]>),
     /// 2x2 block incomplete Cholesky `IC(0)` factor on the subdomain.
@@ -1543,7 +1541,7 @@ impl BlockIc0Core {
     // constructors
     /// Builds the mixed-precision slab core from the `f64` scaled factor (uses its `G` blocks and
     /// recomputes the exact transpose of their `f32` rounding for the backward sweep).
-    fn from_scaled(sc: &ScaledBlockIc0) -> Result<Self, NeutronicsError> {
+    fn from_scaled(sc: ScaledBlockIc0) -> Result<Self, NeutronicsError> {
         let g_blocks: Vec<[f32; 4]> =
             sc.l_blocks.iter().map(|&b| round_block_f32(b)).collect();
         let (u_indptr_rev, mut u_indices_rev, gt_rev_f64) =
@@ -1563,14 +1561,14 @@ impl BlockIc0Core {
         }
         Ok(Self {
             nc: sc.nc,
-            l_indptr: sc.l_indptr.clone(),
-            l_indices: sc.l_indices.clone(),
+            l_indptr: sc.l_indptr,
+            l_indices: sc.l_indices,
             g_blocks,
             u_indptr_rev,
             u_indices_rev,
             gt_blocks_rev,
-            diag_l_inv: sc.diag_l_inv.clone(),
-            diag_lt_inv_rev: sc.diag_lt_inv_rev.clone(),
+            diag_l_inv: sc.diag_l_inv,
+            diag_lt_inv_rev: sc.diag_lt_inv_rev,
         })
     }
 
@@ -1662,35 +1660,27 @@ fn apply_block_jacobi_pairs(inv_diag: &[[f64; 4]], r: &[f64], z: &mut [f64]) {
 
 // - enumerations section                                                             - //
 
-/// 2x2 Block `IC(0)` incomplete Cholesky preconditioner for SPD `Bsr2x2MatrixF64` (`SP3`).
+/// Opaque 2x2 block preconditioner for SPD `Bsr2x2MatrixF64` (`SP3`).
 /// Falls back automatically to 2x2 Block-Jacobi if any diagonal block fails SPD factorization.
 #[derive(Clone, Debug)]
-pub enum Block2x2Precond {
+pub struct Block2x2Precond {
+    inner: Block2x2PrecondInner,
+}
+
+#[derive(Clone, Debug)]
+enum Block2x2PrecondInner {
     /// Cell-wise 2x2 inverse diagonal block preconditioner.
-    BlockJacobi {
-        /// Inverted 2x2 diagonal blocks per cell.
-        inv_diag: Vec<[f64; 4]>,
-    },
+    BlockJacobi { inv_diag: Vec<[f64; 4]> },
     /// Block zero-fill incomplete Cholesky factor `L` with forward-streaming reversed-row `U = L^T`.
     Ic0 {
-        /// Number of mesh cells.
         nc: usize,
-        /// Strict lower-triangle block row pointer array.
         l_indptr: Vec<u32>,
-        /// Strict lower-triangle block column indices.
         l_indices: Vec<u32>,
-        /// Strict lower-triangle 2x2 blocks pre-scaled as `G_{ij} = L_{ii}^{-1} L_{ij}`.
         l_blocks: Vec<[f64; 4]>,
-        /// Strict upper-triangle `U = L^T` block row pointer array (reversed row order).
         u_indptr: Vec<u32>,
-        /// Strict upper-triangle `U = L^T` block column indices (reversed row order).
         u_indices: Vec<u32>,
-        /// Strict upper-triangle blocks pre-scaled as `H_{ij} = L_{ii}^{-T} L_{ji}^T` (reversed row
-        /// order, nearest solved neighbour last).
         u_blocks: Vec<[f64; 4]>,
-        /// Lower-triangular Cholesky inverse `L_{ii}^{-1}` per cell.
         diag_l_inv: Vec<[f64; 4]>,
-        /// Transposed inverse `(L_{ii}^{-1})^T` in reversed row order.
         diag_lt_inv: Vec<[f64; 4]>,
     },
     /// Exact envelope Cholesky factor `P A P^T = L L^T` (selected by [`PrecondKind::Auto`]).
@@ -1700,11 +1690,8 @@ pub enum Block2x2Precond {
     NestedDissection(BlockNdCholesky),
     /// Contiguous block-diagonal domain-decomposed parallel `IC(0)` preconditioner for large meshes.
     ParallelIc0 {
-        /// Number of mesh cells.
         nc: usize,
-        /// Cells per slab chunk (last slab may be shorter).
         chunk_cells: usize,
-        /// Disjoint domain-decomposed 2x2 block `IC(0)` slabs.
         slabs: Vec<BlockSlabFactor>,
     },
 }
@@ -1755,18 +1742,24 @@ impl Block2x2Precond {
                 })?;
                 jacobi_inv.push(inv);
             }
-            return Ok(Self::BlockJacobi {
-                inv_diag: jacobi_inv,
+            return Ok(Self {
+                inner: Block2x2PrecondInner::BlockJacobi {
+                    inv_diag: jacobi_inv,
+                },
             });
         }
 
         if matches!(kind, PrecondKind::Auto) {
             match exact_factor(mat)? {
                 Some(ExactFactor::Envelope(fac)) => {
-                    return Ok(Self::Envelope(fac));
+                    return Ok(Self {
+                        inner: Block2x2PrecondInner::Envelope(fac),
+                    });
                 }
                 Some(ExactFactor::Nd(fac)) => {
-                    return Ok(Self::NestedDissection(fac));
+                    return Ok(Self {
+                        inner: Block2x2PrecondInner::NestedDissection(fac),
+                    });
                 }
                 None => {}
             }
@@ -1784,29 +1777,35 @@ impl Block2x2Precond {
                 .map(|(s, e)| match ScaledBlockIc0::factor_range(mat, s, e)? {
                     ScaledSlab::Jacobi(inv) => Ok(BlockSlabFactor::Jacobi(inv)),
                     ScaledSlab::Ic0(sc) => {
-                        Ok(BlockSlabFactor::Ic0(BlockIc0Core::from_scaled(&sc)?))
+                        Ok(BlockSlabFactor::Ic0(BlockIc0Core::from_scaled(sc)?))
                     }
                 })
                 .collect::<Result<Vec<_>, NeutronicsError>>()?;
-            return Ok(Self::ParallelIc0 {
-                nc,
-                chunk_cells,
-                slabs,
+            return Ok(Self {
+                inner: Block2x2PrecondInner::ParallelIc0 {
+                    nc,
+                    chunk_cells,
+                    slabs,
+                },
             });
         }
 
         match ScaledBlockIc0::factor_range(mat, 0, nc)? {
-            ScaledSlab::Jacobi(inv_diag) => Ok(Self::BlockJacobi { inv_diag }),
-            ScaledSlab::Ic0(core) => Ok(Self::Ic0 {
-                nc: core.nc,
-                l_indptr: core.l_indptr,
-                l_indices: core.l_indices,
-                l_blocks: core.l_blocks,
-                u_indptr: core.u_indptr_rev,
-                u_indices: core.u_indices_rev,
-                u_blocks: core.u_blocks_rev,
-                diag_l_inv: core.diag_l_inv,
-                diag_lt_inv: core.diag_lt_inv_rev,
+            ScaledSlab::Jacobi(inv_diag) => Ok(Self {
+                inner: Block2x2PrecondInner::BlockJacobi { inv_diag },
+            }),
+            ScaledSlab::Ic0(core) => Ok(Self {
+                inner: Block2x2PrecondInner::Ic0 {
+                    nc: core.nc,
+                    l_indptr: core.l_indptr,
+                    l_indices: core.l_indices,
+                    l_blocks: core.l_blocks,
+                    u_indptr: core.u_indptr_rev,
+                    u_indices: core.u_indices_rev,
+                    u_blocks: core.u_blocks_rev,
+                    diag_l_inv: core.diag_l_inv,
+                    diag_lt_inv: core.diag_lt_inv_rev,
+                },
             }),
         }
     }
@@ -1816,11 +1815,11 @@ impl Block2x2Precond {
     /// # Panics
     /// Panics if `r.len()` or `z.len()` does not match `2 * nc`.
     pub fn apply(&self, r: &[f64], z: &mut [f64]) {
-        if let Self::ParallelIc0 {
+        if let Block2x2PrecondInner::ParallelIc0 {
             nc,
             chunk_cells,
             slabs,
-        } = self
+        } = &self.inner
         {
             assert!(r.len() == 2 * *nc && z.len() == 2 * *nc);
             let step = 2 * *chunk_cells;
@@ -1836,9 +1835,9 @@ impl Block2x2Precond {
                         core.apply_bwd(z_c);
                     }
                 });
-        } else if let Self::Envelope(fac) = self {
+        } else if let Block2x2PrecondInner::Envelope(fac) = &self.inner {
             fac.apply(r, z);
-        } else if let Self::NestedDissection(fac) = self {
+        } else if let Block2x2PrecondInner::NestedDissection(fac) = &self.inner {
             fac.apply(r, z);
         } else {
             self.apply_fwd(r, z);
@@ -1852,11 +1851,11 @@ impl Block2x2Precond {
     /// # Panics
     /// Panics if `r.len()` or `z.len()` does not match `2 * nc`.
     pub(crate) fn apply_dot(&self, r: &[f64], z: &mut [f64]) -> f64 {
-        if let Self::ParallelIc0 {
+        if let Block2x2PrecondInner::ParallelIc0 {
             nc,
             chunk_cells,
             slabs,
-        } = self
+        } = &self.inner
         {
             assert!(r.len() == 2 * *nc && z.len() == 2 * *nc);
             let step = 2 * *chunk_cells;
@@ -1909,11 +1908,11 @@ impl Block2x2Precond {
     /// # Panics
     /// Panics if `r.len()` or `z.len()` does not match `2 * nc`.
     pub(crate) fn apply_profiled_dot(&self, r: &[f64], z: &mut [f64]) -> (u64, u64, f64) {
-        if let Self::ParallelIc0 {
+        if let Block2x2PrecondInner::ParallelIc0 {
             nc,
             chunk_cells,
             slabs,
-        } = self
+        } = &self.inner
         {
             assert!(r.len() == 2 * *nc && z.len() == 2 * *nc);
             let step = 2 * *chunk_cells;
@@ -1962,11 +1961,11 @@ impl Block2x2Precond {
     /// # Panics
     /// Panics if `r.len()` or `z.len()` does not match `2 * nc`.
     pub fn apply_profiled(&self, r: &[f64], z: &mut [f64]) -> (u64, u64) {
-        if let Self::ParallelIc0 {
+        if let Block2x2PrecondInner::ParallelIc0 {
             nc,
             chunk_cells,
             slabs,
-        } = self
+        } = &self.inner
         {
             assert!(r.len() == 2 * *nc && z.len() == 2 * *nc);
             let step = 2 * *chunk_cells;
@@ -1996,10 +1995,10 @@ impl Block2x2Precond {
             let fwd_ns = u64::try_from((u128::from(wall) * sum_f) / tot).unwrap_or(wall);
             return (fwd_ns, wall.saturating_sub(fwd_ns));
         }
-        if let Self::NestedDissection(fac) = self {
+        if let Block2x2PrecondInner::NestedDissection(fac) = &self.inner {
             return fac.apply_timed(r, z);
         }
-        if let Self::Envelope(fac) = self {
+        if let Block2x2PrecondInner::Envelope(fac) = &self.inner {
             let t0 = Instant::now();
             let mut y = vec![[0.0_f64; 2]; fac.n_cells()];
             fac.forward(r, &mut y);
@@ -2020,11 +2019,11 @@ impl Block2x2Precond {
     /// Forward substitution `z = L^{-1} r` (or diagonal Jacobi scaling).
     #[inline]
     fn apply_fwd(&self, r: &[f64], z: &mut [f64]) {
-        match self {
-            Self::BlockJacobi { inv_diag } => {
+        match &self.inner {
+            Block2x2PrecondInner::BlockJacobi { inv_diag } => {
                 apply_block_jacobi_pairs(inv_diag, r, z);
             }
-            Self::Ic0 {
+            Block2x2PrecondInner::Ic0 {
                 nc,
                 l_indptr,
                 l_indices,
@@ -2054,21 +2053,23 @@ impl Block2x2Precond {
                     z_pairs[i] = [s0, s1];
                 }
             }
-            Self::ParallelIc0 { .. } | Self::Envelope(_) | Self::NestedDissection(_) => {}
+            Block2x2PrecondInner::ParallelIc0 { .. }
+            | Block2x2PrecondInner::Envelope(_)
+            | Block2x2PrecondInner::NestedDissection(_) => {}
         }
     }
 
     /// Backward substitution `z <- L^{-T} z` in reversed row order (no-op for Jacobi).
     #[inline]
     fn apply_bwd(&self, z: &mut [f64]) {
-        if let Self::Ic0 {
+        if let Block2x2PrecondInner::Ic0 {
             nc,
             u_indptr,
             u_indices,
             u_blocks,
             diag_lt_inv,
             ..
-        } = self
+        } = &self.inner
         {
             let nc_len = *nc;
             let (z_pairs, z_rem) = z.as_chunks_mut::<2>();
@@ -3534,13 +3535,8 @@ mod tests {
         let z_edges: Vec<f64> = (0..=nz).map(|i| usize_to_f64(i) * 5.0).collect();
         let regs: Vec<usize> =
             (0..(nr * nz)).map(|k| usize::from((k % nr) >= 5)).collect();
-        let mesh = RzMesh::new(
-            r_edges,
-            z_edges,
-            regs.clone(),
-            BoundaryCond::albedo(vec![0.1]),
-        )
-        .unwrap();
+        let mesh =
+            RzMesh::new(r_edges, z_edges, regs, BoundaryCond::albedo(vec![0.1])).unwrap();
         let nc = mesh.num_cells();
 
         let diag_csr = CsrMatrixF64 {
@@ -3716,14 +3712,14 @@ mod tests {
         .unwrap();
         let (mat, _) = assemble_within_group_sp3(&mesh, &xs, 0).unwrap();
         let precond = Block2x2Precond::build(&mat, PrecondKind::Ic0).unwrap();
-        let Block2x2Precond::Ic0 {
+        let Block2x2PrecondInner::Ic0 {
             nc,
             ref l_indptr,
             ref l_indices,
             ref l_blocks,
             ref diag_l_inv,
             ..
-        } = precond
+        } = precond.inner
         else {
             panic!("expected IC0");
         };
@@ -3908,7 +3904,10 @@ mod tests {
             })
             .collect();
         let precond = Block2x2Precond::build(&mat, PrecondKind::Ic0).unwrap();
-        assert!(matches!(precond, Block2x2Precond::ParallelIc0 { .. }));
+        assert!(matches!(
+            precond.inner,
+            Block2x2PrecondInner::ParallelIc0 { .. }
+        ));
 
         let (mut y_par, mut y_ser) = (vec![0.0; 2 * nc], vec![0.0; 2 * nc]);
         sp3_matvec(&mat, &rhs, &mut y_par);

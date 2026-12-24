@@ -39,22 +39,22 @@ pub fn face_current_real(tau: Real, d_hat: Real, phi_i: Real, phi_j: Real) -> Re
 /// Ghost `Real` theorem: for positive fluxes the upwind pair reproduces the current `J` exactly with
 /// both face coefficients `tau' - d_hat'` (on `phi_i`) and `tau' + d_hat'` (on `phi_j`) non-negative.
 #[logic]
-#[requires(phi_i > Real::from_int(0) && phi_j > Real::from_int(0))]
-#[ensures(j >= Real::from_int(0) ==> {
+#[requires(phi_i > Real::zero() && phi_j > Real::zero())]
+#[ensures(j >= Real::zero() ==> {
     let t = j / (Real::from_int(2) * phi_i);
-    t - (-t) >= Real::from_int(0)
-        && t + (-t) == Real::from_int(0)
+    t - (-t) >= Real::zero()
+        && t + (-t) == Real::zero()
         && face_current_real(t, -t, phi_i, phi_j) == j
 })]
-#[ensures(j < Real::from_int(0) ==> {
+#[ensures(j < Real::zero() ==> {
     let t = -j / (Real::from_int(2) * phi_j);
-    t + t > Real::from_int(0)
-        && t - t == Real::from_int(0)
+    t + t > Real::zero()
+        && t - t == Real::zero()
         && face_current_real(t, t, phi_i, phi_j) == j
 })]
 pub fn upwind_coupling_consistent(phi_i: Real, phi_j: Real, j: Real) {
-    proof_assert! { Real::from_int(2) * phi_i > Real::from_int(0) };
-    proof_assert! { Real::from_int(2) * phi_j > Real::from_int(0) };
+    proof_assert! { Real::from_int(2) * phi_i > Real::zero() };
+    proof_assert! { Real::from_int(2) * phi_j > Real::zero() };
     proof_assert! { j / (Real::from_int(2) * phi_i) * (Real::from_int(2) * phi_i) == j };
     proof_assert! { -j / (Real::from_int(2) * phi_j) * (Real::from_int(2) * phi_j) == -j };
 }
@@ -62,9 +62,9 @@ pub fn upwind_coupling_consistent(phi_i: Real, phi_j: Real, j: Real) {
 /// Ghost `Real` theorem: inside `|d_hat| <= tau` the standard pair keeps both coefficients
 /// non-negative (the non-strict form of `C24`'s `cmfd_d_hat_m_matrix_bound`).
 #[logic]
-#[requires(tau >= Real::from_int(0))]
+#[requires(tau >= Real::zero())]
 #[requires(-tau <= d_hat && d_hat <= tau)]
-#[ensures(tau - d_hat >= Real::from_int(0) && tau + d_hat >= Real::from_int(0))]
+#[ensures(tau - d_hat >= Real::zero() && tau + d_hat >= Real::zero())]
 pub fn standard_coupling_nonnegative(tau: Real, d_hat: Real) {}
 
 /// Current-consistent face coupling `(tau_eff, d_hat_eff)`: the standard nonlinear pair
@@ -168,7 +168,7 @@ pub fn consistent_face_coupling_checked_f64(
 // - tests section                                                                    - //
 // ------------------------------------------------------------------------------------ //
 
-#[cfg(test)]
+#[cfg(all(test, not(creusot)))]
 mod tests {
     use super::consistent_face_coupling_f64;
 

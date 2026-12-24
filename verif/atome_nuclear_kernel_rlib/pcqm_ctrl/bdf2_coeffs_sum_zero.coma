@@ -1,11 +1,11 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 169 0 169 36 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
 let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
 let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
 let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
-let%span spcqm_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 159 11 159 67
-let%span spcqm_ctrl'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 161 4 161 32
+let%span spcqm_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 159 11 159 62
+let%span spcqm_ctrl'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 161 4 161 26
 
 use real.Real
 use real.FromInt
@@ -29,8 +29,6 @@ constant r : Real.real
 
 function bdf2_coeffs_sum_zero [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/pcqm_ctrl.rs" 169 0 169 36] (r: Real.real) : ()
 
-goal vc_bdf2_coeffs_sum_zero: ([%#spcqm_ctrl] gt_log_Real r (FromInt.from_int 0)
-    /\ Real.(<=) r bdf2_max_step_ratio_real)
-  -> ([@stop_split] [@expl:bdf2_coeffs_sum_zero ensures] [%#spcqm_ctrl'0] let one = FromInt.from_int 1 in let two = FromInt.from_int 2 in let denom = Real.(+) one r in let a0 = Real.(/) (Real.(+) one (Real.(*) two r)) denom in let a1 = Real.(-_) denom in let a2 = Real.(/) (Real.(*) r r) denom in gt_log_Real a0 one
-  /\ Real.(<) a1 (Real.(-_) one)
-  /\ gt_log_Real a2 (FromInt.from_int 0) /\ Real.(+) (Real.(+) a0 a1) a2 = FromInt.from_int 0)
+goal vc_bdf2_coeffs_sum_zero: ([%#spcqm_ctrl] gt_log_Real r Real.zero /\ Real.(<=) r bdf2_max_step_ratio_real)
+  -> ([@stop_split] [@expl:bdf2_coeffs_sum_zero ensures] [%#spcqm_ctrl'0] let one = Real.one in let two = FromInt.from_int 2 in let denom = Real.(+) one r in let a0 = Real.(/) (Real.(+) one (Real.(*) two r)) denom in let a1 = Real.(-_) denom in let a2 = Real.(/) (Real.(*) r r) denom in gt_log_Real a0 one
+  /\ Real.(<) a1 (Real.(-_) one) /\ gt_log_Real a2 Real.zero /\ Real.(+) (Real.(+) a0 a1) a2 = Real.zero)

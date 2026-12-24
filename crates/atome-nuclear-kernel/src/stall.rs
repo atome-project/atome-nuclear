@@ -146,7 +146,7 @@ pub fn picard_stop(
 // - tests section                                                                    - //
 // ------------------------------------------------------------------------------------ //
 
-#[cfg(test)]
+#[cfg(all(test, not(creusot)))]
 mod tests {
     use super::*;
 

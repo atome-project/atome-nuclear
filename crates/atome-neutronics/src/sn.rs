@@ -2448,24 +2448,26 @@ fn build_scaled_scatter_mats(
     aniso: Option<&SnAnisoScatter>,
     order: SnScatterOrder,
 ) -> Result<ScaledMatsBuild, NeutronicsError> {
-    type KeyPn = (u32, Vec<u64>);
     let ng = xs.n_groups;
     let nc = xs.n_cells;
     let l_max = order.max_l();
     let mut sig_t_eff = xs.expand_state_array(xs.state_sig_t(), ng);
 
     if matches!(order, SnScatterOrder::P0Transport) {
+        use std::hash::{Hash, Hasher};
         // Deduplicate by s0 CSR bit-pattern + (sig_t - sig_tr) adjustment on the diagonal.
-        type KeyP0 = (Vec<u32>, Vec<u32>, Vec<u64>, Vec<u64>);
-        let mut map: std::collections::HashMap<KeyP0, u32> =
+        let mut buckets: std::collections::HashMap<u64, Vec<u32>> =
             std::collections::HashMap::new();
+        let mut reps: Vec<(usize, Vec<u64>)> = Vec::new();
         let mut cell_mat = Vec::with_capacity(nc);
         let mut mats = Vec::new();
+        let mut state_to_mid: Vec<Option<u32>> = vec![None; xs.n_states()];
+        let mut diag_adj = Vec::with_capacity(ng);
         for c in 0..nc {
-            let s0_csr = xs.sig_s0_cell(c);
+            let s_idx = xs.state_of_cell(c);
             let st_c = xs.cell_sig_t(c);
             let str_c = xs.cell_sig_tr(c);
-            let mut diag_adj = Vec::with_capacity(ng);
+            diag_adj.clear();
             for g in 0..ng {
                 let st = st_c[g];
                 let str_g = str_c[g];
@@ -2477,14 +2479,35 @@ fn build_scaled_scatter_mats(
                 sig_t_eff[c * ng + g] = st_eff;
                 diag_adj.push((st - st_eff).to_bits());
             }
-            let val_bits: Vec<u64> = s0_csr.values.iter().map(|v| v.to_bits()).collect();
-            let key = (
-                s0_csr.indptr.clone(),
-                s0_csr.indices.clone(),
-                val_bits,
-                diag_adj,
-            );
-            let mid = if let Some(&id) = map.get(&key) {
+            if let Some(mid) = state_to_mid[s_idx] {
+                cell_mat.push(mid);
+                continue;
+            }
+            let s0_csr = xs.sig_s0_cell(c);
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            s0_csr.indptr.hash(&mut hasher);
+            s0_csr.indices.hash(&mut hasher);
+            for &v in &s0_csr.values {
+                v.to_bits().hash(&mut hasher);
+            }
+            diag_adj.hash(&mut hasher);
+            let h = hasher.finish();
+            let hit = buckets.get(&h).and_then(|cands| {
+                cands.iter().copied().find(|&cid| {
+                    let (rep_c, ref rep_diag) = reps[u32_to_usize(cid)];
+                    let rep_csr = xs.sig_s0_cell(rep_c);
+                    rep_diag.as_slice() == diag_adj.as_slice()
+                        && rep_csr.indptr == s0_csr.indptr
+                        && rep_csr.indices == s0_csr.indices
+                        && rep_csr.values.len() == s0_csr.values.len()
+                        && rep_csr
+                            .values
+                            .iter()
+                            .zip(&s0_csr.values)
+                            .all(|(a, b)| a.to_bits() == b.to_bits())
+                })
+            });
+            let mid = if let Some(id) = hit {
                 id
             } else {
                 let id = usize_to_u32(mats.len())?;
@@ -2500,9 +2523,11 @@ fn build_scaled_scatter_mats(
                     dense0[dst * ng + dst] -= d_tr;
                 }
                 mats.push(vec![dense0]);
-                map.insert(key, id);
+                reps.push((c, diag_adj.clone()));
+                buckets.entry(h).or_default().push(id);
                 id
             };
+            state_to_mid[s_idx] = Some(mid);
             cell_mat.push(mid);
         }
         return Ok((cell_mat, mats, sig_t_eff));
@@ -2538,8 +2563,10 @@ fn build_scaled_scatter_mats(
 
     // Apply consistent current-weighted Sigma_{t1} correction when `xs.sig_tr != xs.sig_t - s1_out`:
     // subtract the same `delta_t = sig_t - sig_t_j` from both `sig_t_eff` and `s0[g, g]`.
-    let mut key_map: std::collections::HashMap<KeyPn, u32> =
-        std::collections::HashMap::new();
+    let mut key_map: std::collections::HashMap<
+        u32,
+        std::collections::HashMap<Vec<u64>, u32>,
+    > = std::collections::HashMap::new();
     let mut cell_mat = Vec::with_capacity(nc);
     let mut mats_scaled = Vec::new();
     let mut delta_g = vec![0.0_f64; ng];
@@ -2568,8 +2595,8 @@ fn build_scaled_scatter_mats(
             delta_g[g] = dt;
             delta_bits[g] = dt.to_bits();
         }
-        let key = (base_id, delta_bits.clone());
-        let mid = if let Some(&id) = key_map.get(&key) {
+        let sub = key_map.entry(base_id).or_default();
+        let mid = if let Some(&id) = sub.get(delta_bits.as_slice()) {
             id
         } else {
             let id = usize_to_u32(mats_scaled.len())?;
@@ -2580,7 +2607,7 @@ fn build_scaled_scatter_mats(
                 }
             }
             mats_scaled.push(m_copy);
-            key_map.insert(key, id);
+            sub.insert(delta_bits.clone(), id);
             id
         };
         cell_mat.push(mid);

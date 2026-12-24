@@ -1,5 +1,9 @@
 target/
 crates/atome-cuda/target/
+fuzz/artifacts/
+fuzz/corpus/
+fuzz/target/
 export/
 .why3find/
 .DS_Store
+.vscode/

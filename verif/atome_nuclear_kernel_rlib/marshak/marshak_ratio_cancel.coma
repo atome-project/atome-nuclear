@@ -1,12 +1,11 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 226 0 232 1 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span smarshak = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 223 11 223 63
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span smarshak = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 223 11 223 53
 let%span smarshak'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 224 11 224 59
 let%span smarshak'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 225 10 225 40
 
 use real.Real
-use real.FromInt
 
 predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
 
@@ -28,15 +27,13 @@ constant big_den : Real.real
 
 function marshak_ratio_cancel [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/marshak.rs" 226 0 232 1] (num: Real.real) (den: Real.real) (scale: Real.real) (big_num: Real.real) (big_den: Real.real) : ()
 
-goal vc_marshak_ratio_cancel: ([%#smarshak] gt_log_Real den (FromInt.from_int 0)
-    /\ gt_log_Real scale (FromInt.from_int 0))
+goal vc_marshak_ratio_cancel: ([%#smarshak] gt_log_Real den Real.zero /\ gt_log_Real scale Real.zero)
   -> ([%#smarshak'0] Real.(*) num scale = big_num /\ Real.(*) den scale = big_den)
-  -> (let q = Real.(/) num den in gt_log_Real big_den (FromInt.from_int 0)
+  -> (let q = Real.(/) num den in gt_log_Real big_den Real.zero
   && Real.(*) q den = num
   && (if Real.(*) q big_den = Real.(*) (Real.(*) q den) scale then
     Real.(*) q big_den = big_num
     && ([@stop_split] [@expl:marshak_ratio_cancel ensures] [%#smarshak'1] Real.(/) num den = Real.(/) big_num big_den)
   else
     false
-    && ([@stop_split] [@expl:marshak_ratio_cancel ensures] [%#smarshak'1] Real.(/) num den = Real.(/) big_num big_den)
   ))

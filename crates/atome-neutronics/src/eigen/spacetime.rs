@@ -502,7 +502,7 @@ impl MultiGroupOperator {
         Ok(())
     }
 
-    /// Zero-allocation cached variant of [`Self::apply_time_shifted_m_precond_into`].
+    /// Zero-allocation cached variant of `Self::apply_time_shifted_m_precond_into`.
     ///
     /// # Errors
     /// Returns [`NeutronicsError::InvalidInput`] on vector or sweep-count mismatch.

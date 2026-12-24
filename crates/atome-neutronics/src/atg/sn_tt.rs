@@ -15,11 +15,11 @@ use crate::sn::{DiscreteAngle, SnEigenSolution};
 // - constants section                                                                - //
 
 /// Reference full-core `Tri(1) x 40L` cell count (`919 * 6 * 40`).
-pub const FULL_CORE_CELLS: usize = 220_560;
+pub(crate) const FULL_CORE_CELLS: usize = 220_560;
 /// Reference full-core `S_N` quadrature angle count (`ChebyshevLegendre` `4 x 24` -> `96`).
-pub const FULL_CORE_ANGLES: usize = 96;
+pub(crate) const FULL_CORE_ANGLES: usize = 96;
 /// Reference `ECCO-33` energy group count.
-pub const FULL_CORE_GROUPS: usize = 33;
+pub(crate) const FULL_CORE_GROUPS: usize = 33;
 /// Bytes per `GiB`.
 const GIB_F64: f64 = 1_073_741_824.0;
 
@@ -459,16 +459,19 @@ pub fn analyze_sn_angular_flux_atg(
                 full_dense_gib
             };
 
+            let dense_params = tt.dense_params();
+            let compressed_params = tt.num_params();
+            let eckart_young_bound = tt.eckart_young_bound;
             rows.push(SnAtgCompressionRow {
                 rel_eps,
                 weighted,
                 accepted,
                 best_perm: dec.best_perm.clone(),
-                ranks: tt.ranks.clone(),
-                dense_params: tt.dense_params(),
-                compressed_params: tt.num_params(),
+                ranks: tt.ranks,
+                dense_params,
+                compressed_params,
                 compression_ratio: comp_ratio,
-                eckart_young_bound: tt.eckart_young_bound,
+                eckart_young_bound,
                 phi0_rel_l2_err: phi0_err,
                 delta_keff_pcm,
                 proj_220k_96ang_33g_dense_gib: full_dense_gib,

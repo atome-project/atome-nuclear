@@ -799,10 +799,6 @@ impl<'a> CheckedLaunch<'a> {
             block_dim: (block, 1, 1),
             shared_mem_bytes: self.shared_mem_bytes,
         };
-        #[allow(
-            unsafe_code,
-            reason = "the arguments match the kernel signature by kind and cover its extents (C30)"
-        )]
         // ---------------------------------- UNSAFE ---------------------------------- //
         // SAFETY: every argument was pushed through a typed method whose kind sequence equals the
         // kernel's declared parameter list (checked above against `KERNEL_SIGS`, itself checked

@@ -3,9 +3,138 @@
 //! Multi-group `SP3`/`P1` neutronics, `DGFEM` `S_N` transport, Bondarenko `XS` evaluation,
 //! eigenvalue (`odCMFD`, Wielandt, Krylov-Schur), discrete adjoint, and `PCQM` transient solvers.
 //!
-//! Public entry points are re-exported at the crate root for `service_b` callers.
-//! Internal helpers cover envelope/nested-dissection `2x2` block Cholesky (`envelope`, `ndchol`)
-//! and slab-parallel coarse `ILU(0)` `BiCGSTAB` (`coarse_krylov`).
+//! Public entry points are re-exported at the crate root for downstream callers.
+//! Internal helpers cover envelope/nested-dissection `2x2` block Cholesky (`envelope`, `ndchol`),
+//! slab-parallel coarse `ILU(0)` `BiCGSTAB` (`coarse_krylov`), and Wielandt iteration (`wielandt_iter`).
+//!
+//! # Examples
+//!
+//! ## Dyadic quantization (`ATG`)
+//!
+//! ```
+//! let (q, rel_err) = atome_neutronics::quantize_dyadic(&[1.0, 0.5], 16);
+//! assert_eq!(q, vec![1.0, 0.5]);
+//! assert!(rel_err <= 1e-12);
+//! ```
+//!
+//! ## Analytical 2-group infinite multiplication factor
+//!
+//! ```
+//! use std::sync::Arc;
+//! use atome_data::{CsrMatrixF64, MacroXsField, MacroXsState};
+//!
+//! let mut st = MacroXsState::zeros(2, 1);
+//! st.sig_t = vec![0.20, 0.35];
+//! st.sig_tr = vec![0.20, 0.35];
+//! st.sig_t2 = vec![0.20, 0.35];
+//! st.d0 = vec![1.0 / 0.60, 1.0 / 1.05];
+//! st.d2 = vec![1.0 / 1.40, 1.0 / 2.45];
+//! st.sig_a = vec![0.015, 0.080];
+//! st.nu_sig_f = vec![0.025, 0.145];
+//! st.chi = vec![1.0, 0.0];
+//! st.chi_p = vec![1.0, 0.0];
+//! st.chi_d = vec![1.0, 0.0];
+//! st.beta_i = vec![0.0065];
+//! st.inv_vel = vec![1.0e-9, 1.0e-7];
+//! st.sig_s0 = Arc::new(CsrMatrixF64 {
+//!     n_rows: 2,
+//!     n_cols: 2,
+//!     indptr: vec![0, 1, 3],
+//!     indices: vec![0, 0, 1],
+//!     values: vec![0.155, 0.030, 0.270],
+//! });
+//! let xs = MacroXsField::from_single_state(1, 2, 1, st)?;
+//! let k_inf = atome_neutronics::two_group_kinf(&xs, 0)?;
+//! assert!(k_inf.is_finite() && k_inf > 0.0);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! ## Within-group `SP3` solve with opaque `Block2x2Precond`
+//!
+//! ```
+//! use std::sync::Arc;
+//! use atome_data::{CsrMatrixF64, MacroXsField, MacroXsState};
+//! use atome_mesh::{BoundaryCond, RzMesh};
+//! use atome_neutronics::{
+//!     Block2x2Precond, PrecondKind, assemble_within_group_sp3, solve_sp3_pcg_precond,
+//! };
+//!
+//! let mesh = RzMesh::new(
+//!     vec![0.0, 20.0, 40.0],
+//!     vec![0.0, 25.0, 50.0],
+//!     vec![0; 4],
+//!     BoundaryCond::Vacuum,
+//! )?;
+//! let mut st = MacroXsState::zeros(1, 0);
+//! st.sig_t = vec![0.25];
+//! st.sig_tr = vec![0.25];
+//! st.sig_t2 = vec![0.25];
+//! st.d0 = vec![1.0 / 0.75];
+//! st.d2 = vec![1.0 / 1.75];
+//! st.sig_a = vec![0.03];
+//! st.chi = vec![1.0];
+//! st.chi_p = vec![1.0];
+//! st.inv_vel = vec![1.0e-8];
+//! st.sig_s0 = Arc::new(CsrMatrixF64 {
+//!     n_rows: 1,
+//!     n_cols: 1,
+//!     indptr: vec![0, 1],
+//!     indices: vec![0],
+//!     values: vec![0.22],
+//! });
+//! let xs = MacroXsField::from_single_state(4, 1, 0, st)?;
+//! let (mat, _bdy) = assemble_within_group_sp3(&mesh, &xs, 0)?;
+//! let precond = Block2x2Precond::build(&mat, PrecondKind::Auto)?;
+//! let rhs = vec![1.0_f64; 8];
+//! let (phi, _iters) = solve_sp3_pcg_precond(&mat, &precond, &rhs, None, 1.0e-12, 200)?;
+//! assert!(phi.iter().all(|v| v.is_finite()));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+//!
+//! ## Multi-group `SP3` eigenvalue solve
+//!
+//! ```
+//! use std::sync::Arc;
+//! use atome_data::{CsrMatrixF64, EigenTol, MacroXsField, MacroXsState};
+//! use atome_mesh::{BoundaryCond, RzMesh};
+//! use atome_neutronics::{
+//!     EigenConfig, FvmNeutronicsSolver, MultiGroupOperator, TransportMode,
+//! };
+//!
+//! let mesh = RzMesh::new(
+//!     vec![0.0, 30.0, 60.0],
+//!     vec![0.0, 40.0, 80.0],
+//!     vec![0; 4],
+//!     BoundaryCond::Vacuum,
+//! )?;
+//! let mut st = MacroXsState::zeros(2, 1);
+//! st.sig_t = vec![0.20, 0.35];
+//! st.sig_tr = vec![0.20, 0.35];
+//! st.sig_t2 = vec![0.20, 0.35];
+//! st.d0 = vec![1.0 / 0.60, 1.0 / 1.05];
+//! st.d2 = vec![1.0 / 1.40, 1.0 / 2.45];
+//! st.sig_a = vec![0.015, 0.080];
+//! st.nu_sig_f = vec![0.025, 0.145];
+//! st.chi = vec![1.0, 0.0];
+//! st.chi_p = vec![1.0, 0.0];
+//! st.chi_d = vec![1.0, 0.0];
+//! st.beta_i = vec![0.0065];
+//! st.inv_vel = vec![1.0e-9, 1.0e-7];
+//! st.sig_s0 = Arc::new(CsrMatrixF64 {
+//!     n_rows: 2,
+//!     n_cols: 2,
+//!     indptr: vec![0, 1, 3],
+//!     indices: vec![0, 0, 1],
+//!     values: vec![0.155, 0.030, 0.270],
+//! });
+//! let xs = MacroXsField::from_single_state(4, 2, 1, st)?;
+//! let cfg = EigenConfig::default();
+//! let op = MultiGroupOperator::assemble(TransportMode::TransportSp3, &mesh, &xs, cfg.precond)?;
+//! let solver = FvmNeutronicsSolver::new(TransportMode::TransportSp3, cfg);
+//! let sol = solver.solve_eigenvalue_with_guess(&op, &EigenTol::production(), None)?;
+//! assert!(sol.keff > 0.0 && sol.residual < 1.0e-8);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 
 pub mod atg;
 pub mod cmfd;
@@ -20,7 +149,7 @@ pub mod sn;
 pub mod sp3;
 pub mod sph;
 pub mod transient;
-pub mod wielandt_iter;
+mod wielandt_iter;
 pub mod xs;
 
 pub use error::{NeutronicsError, Result as NeutronicsResult};
@@ -68,14 +197,12 @@ pub use eigen::{
     StateScatterView, TimeShiftedMPrecond, compute_kinetics_params,
     exact_perturbation_rho, normalize_power,
 };
-pub use envelope::BlockEnvelopeCholesky;
 pub use krylov::{
     Block2x2Precond, CompactSp3View, KrylovProfile, PrecondKind, ScalarPrecond,
     bicgstab_matrix_free, eisenstat_walker_tol, gmres_matrix_free, p1_matvec,
     solve_p1_pcg_precond, solve_p1_pcg_profiled, solve_sp3_pcg_precond,
     solve_sp3_pcg_profiled, sp3_matvec,
 };
-pub use ndchol::BlockNdCholesky;
 pub use nem::{
     NemMeshSetup, NemNode1d, NemWarmState, NodalEigenSolution, NodalKrylovSolver,
     NodalOperator, Sp3EigenModes, TransverseLeakageOrder, TrigonalNemConfig,

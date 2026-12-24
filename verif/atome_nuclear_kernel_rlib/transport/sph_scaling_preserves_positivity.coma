@@ -1,16 +1,15 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 89 0 97 1 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span stransport = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 82 11 82 69
-let%span stransport'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 83 11 83 90
-let%span stransport'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 84 10 84 32
-let%span stransport'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 85 10 85 40
-let%span stransport'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 86 10 86 36
-let%span stransport'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 87 10 87 40
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span stransport = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 82 11 82 64
+let%span stransport'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 83 11 83 75
+let%span stransport'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 84 10 84 27
+let%span stransport'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 85 10 85 35
+let%span stransport'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 86 10 86 31
+let%span stransport'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 87 10 87 35
 let%span stransport'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 88 10 88 50
 
 use real.Real
-use real.FromInt
 
 predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
 
@@ -36,13 +35,12 @@ constant phi : Real.real
 
 function sph_scaling_preserves_positivity [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/transport.rs" 89 0 97 1] (mu: Real.real) (mu_min: Real.real) (mu_max: Real.real) (sigma: Real.real) (d: Real.real) (inv_v: Real.real) (phi: Real.real) : ()
 
-goal vc_sph_scaling_preserves_positivity: ([%#stransport] Real.(<) (FromInt.from_int 0) mu_min
+goal vc_sph_scaling_preserves_positivity: ([%#stransport] Real.(<) Real.zero mu_min
     /\ Real.(<=) mu_min mu /\ Real.(<=) mu mu_max)
-  -> ([%#stransport'0] gt_log_Real sigma (FromInt.from_int 0)
-    /\ gt_log_Real d (FromInt.from_int 0) /\ gt_log_Real inv_v (FromInt.from_int 0))
-  -> ([@stop_split] [@expl:sph_scaling_preserves_positivity ensures] ([@stop_split] [@expl:sph_scaling_preserves_positivity ensures #0] [%#stransport'1] gt_log_Real mu (FromInt.from_int 0))
-  /\ ([@stop_split] [@expl:sph_scaling_preserves_positivity ensures #1] [%#stransport'2] gt_log_Real (Real.(*) mu sigma) (FromInt.from_int 0))
-  /\ ([@stop_split] [@expl:sph_scaling_preserves_positivity ensures #2] [%#stransport'3] gt_log_Real (Real.(/) d mu) (FromInt.from_int 0))
-  /\ ([@stop_split] [@expl:sph_scaling_preserves_positivity ensures #3] [%#stransport'4] gt_log_Real (Real.(*) mu inv_v) (FromInt.from_int 0))
+  -> ([%#stransport'0] gt_log_Real sigma Real.zero /\ gt_log_Real d Real.zero /\ gt_log_Real inv_v Real.zero)
+  -> ([@stop_split] [@expl:sph_scaling_preserves_positivity ensures] ([@stop_split] [@expl:sph_scaling_preserves_positivity ensures #0] [%#stransport'1] gt_log_Real mu Real.zero)
+  /\ ([@stop_split] [@expl:sph_scaling_preserves_positivity ensures #1] [%#stransport'2] gt_log_Real (Real.(*) mu sigma) Real.zero)
+  /\ ([@stop_split] [@expl:sph_scaling_preserves_positivity ensures #2] [%#stransport'3] gt_log_Real (Real.(/) d mu) Real.zero)
+  /\ ([@stop_split] [@expl:sph_scaling_preserves_positivity ensures #3] [%#stransport'4] gt_log_Real (Real.(*) mu inv_v) Real.zero)
   /\ ([@stop_split] [@expl:sph_scaling_preserves_positivity ensures #4] [%#stransport'5] Real.(*) (Real.(*) mu sigma) (Real.(/) phi mu)
   = Real.(*) sigma phi))

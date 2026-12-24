@@ -5,20 +5,26 @@
 
 [package]
 name = "atome-cuda"
-version = "0.1.0"
-edition = "2024"
-authors = ["BuzzY_ <contact@buzzybis.com>"]
-license = "MIT"
-repository = "https://github.com/atome-project/atome-nuclear"
-readme = "../../README.md"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/atome-cuda"
+readme = "README.md"
 keywords = ["nuclear", "physics", "cuda", "blackwell", "simulation"]
-categories = ["science", "simulation"]
+categories.workspace = true
 description = "Isolated CUDA / cudarc Blackwell RTX backend scaffold and NVRTC PTX cache for Atome"
+exclude = [
+  "why3find.proofs/",
+  "verif/",
+  "export/",
+  "*.proofs",
+]
 
-
-# - workspace section                                                                  - #
-
-[workspace]
+[package.metadata.docs.rs]
+no-default-features = true
 
 
 # - features section                                                                   - #
@@ -32,18 +38,18 @@ cuda = ["dep:cudarc"]
 
 # runtime
 [dependencies]
-atome-data = { path = "../atome-data" }
-atome-depletion = { path = "../atome-depletion" }
-atome-io = { path = "../atome-io" }
-atome-kernel = { path = "../../../atome-core/crates/atome-kernel" }
-atome-nuclear-kernel = { path = "../atome-nuclear-kernel" }
-atome-mesh = { path = "../../../atome-core/crates/atome-mesh" }
-atome-neutronics = { path = "../atome-neutronics" }
-atome-th = { path = "../atome-th" }
-atome-viz = { path = "../../../atome-core/crates/atome-viz" }
+atome-data = { path = "../atome-data", version = "0.1.0" }
+atome-depletion = { path = "../atome-depletion", version = "0.1.0" }
+atome-io = { path = "../atome-io", version = "0.1.0" }
+atome-kernel.workspace = true
+atome-nuclear-kernel = { path = "../atome-nuclear-kernel", version = "0.1.0" }
+atome-mesh.workspace = true
+atome-neutronics = { path = "../atome-neutronics", version = "0.1.0" }
+atome-th = { path = "../atome-th", version = "0.1.0" }
+atome-viz.workspace = true
 sha2 = "0.10"
-thiserror = "2"
-tracing = "0.1"
+thiserror.workspace = true
+tracing.workspace = true
 cudarc = { version = "0.19.10", optional = true, default-features = false, features = [
   "std",
   "driver",
@@ -59,54 +65,5 @@ cudarc = { version = "0.19.10", optional = true, default-features = false, featu
 
 # - lints section                                                                      - #
 
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ['cfg(creusot)', 'cfg(kani)'] }
-unsafe_code = "warn"
-unsafe_op_in_unsafe_fn = "warn"
-missing_docs = "warn"
-non_ascii_idents = "warn"
-trivial_casts = "warn"
-trivial_numeric_casts = "warn"
-unreachable_pub = "warn"
-
-[lints.clippy]
-all = { level = "warn", priority = -1 }
-pedantic = { level = "warn", priority = 0 }
-cargo = { level = "warn", priority = 0 }
-multiple_crate_versions = { level = "allow", priority = 1 }
-similar_names = { level = "allow", priority = 1 }
-many_single_char_names = { level = "allow", priority = 1 }
-cognitive_complexity = { level = "warn", priority = 1 }
-unwrap_used = { level = "warn", priority = 1 }
-expect_used = { level = "warn", priority = 1 }
-panic = { level = "warn", priority = 1 }
-todo = { level = "warn", priority = 1 }
-unimplemented = { level = "warn", priority = 1 }
-unreachable = { level = "warn", priority = 1 }
-exit = { level = "warn", priority = 1 }
-mem_forget = { level = "warn", priority = 1 }
-allow_attributes_without_reason = { level = "warn", priority = 1 }
-as_conversions = { level = "warn", priority = 1 }
-undocumented_unsafe_blocks = { level = "warn", priority = 1 }
-multiple_unsafe_ops_per_block = { level = "warn", priority = 1 }
-dbg_macro = { level = "warn", priority = 1 }
-print_stdout = { level = "warn", priority = 1 }
-print_stderr = { level = "warn", priority = 1 }
-float_cmp = { level = "warn", priority = 1 }
-float_cmp_const = { level = "warn", priority = 1 }
-float_equality_without_abs = { level = "warn", priority = 1 }
-imprecise_flops = { level = "warn", priority = 1 }
-lossy_float_literal = { level = "warn", priority = 1 }
-suspicious_operation_groupings = { level = "warn", priority = 1 }
-large_stack_arrays = { level = "warn", priority = 1 }
-mixed_read_write_in_expression = { level = "warn", priority = 1 }
-fn_to_numeric_cast_any = { level = "warn", priority = 1 }
-as_underscore = { level = "warn", priority = 1 }
-get_unwrap = { level = "warn", priority = 1 }
-fallible_impl_from = { level = "warn", priority = 1 }
-branches_sharing_code = { level = "warn", priority = 1 }
-collection_is_never_read = { level = "warn", priority = 1 }
-equatable_if_let = { level = "warn", priority = 1 }
-or_fun_call = { level = "warn", priority = 1 }
-path_buf_push_overwrite = { level = "warn", priority = 1 }
-verbose_file_reads = { level = "warn", priority = 1 }
+[lints]
+workspace = true

@@ -41,7 +41,7 @@ define_rat_const!(W22_NUM, W22_DEN, W22_RAT, w22_real, w22_f64, 5, 1);
 /// Albedo-to-Marshak parameter `gamma = (1 - alpha) / (1 + alpha)`.
 #[logic(open)]
 pub fn marshak_gamma_real(alpha: Real) -> Real {
-    pearlite! { (Real::from_int(1) - alpha) / (Real::from_int(1) + alpha) }
+    pearlite! { (Real::one() - alpha) / (Real::one() + alpha) }
 }
 
 /// Determinant `det(K)` of `K = I + gamma * B * diag(s0, s2)` where `s0 = d / D0`, `s2 = d / D2`.
@@ -50,10 +50,10 @@ pub fn marshak_gamma_real(alpha: Real) -> Real {
 #[logic(open)]
 pub fn marshak_det_k_real(gamma: Real, s0: Real, s2: Real) -> Real {
     pearlite! {
-        let k11 = Real::from_int(1) + gamma * b11_real() * s0;
+        let k11 = Real::one() + gamma * b11_real() * s0;
         let k12 = gamma * b12_real() * s2;
         let k21 = gamma * b21_real() * s0;
-        let k22 = Real::from_int(1) + gamma * b22_real() * s2;
+        let k22 = Real::one() + gamma * b22_real() * s2;
         k11 * k22 - k12 * k21
     }
 }
@@ -62,10 +62,10 @@ pub fn marshak_det_k_real(gamma: Real, s0: Real, s2: Real) -> Real {
 #[logic(open)]
 pub fn marshak_wh_num_real(gamma: Real, s0: Real, s2: Real) -> (Real, Real, Real, Real) {
     pearlite! {
-        let k11 = Real::from_int(1) + gamma * b11_real() * s0;
+        let k11 = Real::one() + gamma * b11_real() * s0;
         let k12 = gamma * b12_real() * s2;
         let k21 = gamma * b21_real() * s0;
-        let k22 = Real::from_int(1) + gamma * b22_real() * s2;
+        let k22 = Real::one() + gamma * b22_real() * s2;
         let gb11 = gamma * b11_real();
         let gb12 = gamma * b12_real();
         let gb21 = gamma * b21_real();
@@ -80,45 +80,45 @@ pub fn marshak_wh_num_real(gamma: Real, s0: Real, s2: Real) -> (Real, Real, Real
 
 /// Proves `0 <= alpha <= 1 ==> 0 <= gamma <= 1`.
 #[logic]
-#[requires(Real::from_int(0) <= alpha && alpha <= Real::from_int(1))]
-#[ensures(Real::from_int(0) <= marshak_gamma_real(alpha) && marshak_gamma_real(alpha) <= Real::from_int(1))]
+#[requires(Real::zero() <= alpha && alpha <= Real::one())]
+#[ensures(Real::zero() <= marshak_gamma_real(alpha) && marshak_gamma_real(alpha) <= Real::one())]
 pub fn marshak_gamma_bounds(alpha: Real) {}
 
 /// Proves `det(K) >= 1` for all physical `gamma in [0, 1]` and `s0, s2 > 0`.
 #[logic]
-#[requires(Real::from_int(0) <= gamma && gamma <= Real::from_int(1))]
-#[requires(s0 > Real::from_int(0) && s2 > Real::from_int(0))]
-#[ensures(marshak_det_k_real(gamma, s0, s2) >= Real::from_int(1))]
+#[requires(Real::zero() <= gamma && gamma <= Real::one())]
+#[requires(s0 > Real::zero() && s2 > Real::zero())]
+#[ensures(marshak_det_k_real(gamma, s0, s2) >= Real::one())]
 pub fn marshak_det_ge_one(gamma: Real, s0: Real, s2: Real) {
     proof_assert! {
-        b11_real() > Real::from_int(0)
-            && b22_real() > Real::from_int(0)
-            && b11_real() * b22_real() - b12_real() * b21_real() > Real::from_int(0)
+        b11_real() > Real::zero()
+            && b22_real() > Real::zero()
+            && b11_real() * b22_real() - b12_real() * b21_real() > Real::zero()
     };
 }
 
 /// Proves `W * H` is symmetric (`wh12 == wh21`) and positive semi-definite (`wh11 >= 0`, `wh22 >= 0`, `det >= 0`).
 #[logic]
-#[requires(Real::from_int(0) <= gamma && gamma <= Real::from_int(1))]
-#[requires(s0 > Real::from_int(0) && s2 > Real::from_int(0))]
+#[requires(Real::zero() <= gamma && gamma <= Real::one())]
+#[requires(s0 > Real::zero() && s2 > Real::zero())]
 #[ensures({
     let (wh11, wh12, wh21, wh22) = marshak_wh_num_real(gamma, s0, s2);
     wh12 == wh21
-        && wh11 >= Real::from_int(0)
-        && wh22 >= Real::from_int(0)
-        && wh11 * wh22 - wh12 * wh21 >= Real::from_int(0)
+        && wh11 >= Real::zero()
+        && wh22 >= Real::zero()
+        && wh11 * wh22 - wh12 * wh21 >= Real::zero()
 })]
 pub fn marshak_wh_sym_psd(gamma: Real, s0: Real, s2: Real) {}
 
 /// Proves exact equivalence between unfactored `marshak_det_k_real` / `marshak_wh_num_real`
 /// and the factored `gamma*B + gamma^2*det(B)*diag(s2, s0)` representation evaluated at runtime.
 #[logic]
-#[requires(Real::from_int(0) <= gamma && gamma <= Real::from_int(1))]
-#[requires(s0 > Real::from_int(0) && s2 > Real::from_int(0))]
+#[requires(Real::zero() <= gamma && gamma <= Real::one())]
+#[requires(s0 > Real::zero() && s2 > Real::zero())]
 #[ensures({
     let det_b = b11_real() * b22_real() - b12_real() * b21_real();
     let g2_det_b = gamma * gamma * det_b;
-    let det_factored = Real::from_int(1)
+    let det_factored = Real::one()
         + gamma * (b11_real() * s0 + b22_real() * s2)
         + g2_det_b * s0 * s2;
     let (wh11, wh12, wh21, wh22) = marshak_wh_num_real(gamma, s0, s2);
@@ -133,10 +133,10 @@ pub fn marshak_factored_form_equiv(gamma: Real, s0: Real, s2: Real) {}
 /// Helper lemma: proves the rescaled Marshak denominator `den_scaled` satisfies
 /// `den_scaled * (d0 * d2) == det_k` and `den_scaled >= det(B) > 0`.
 #[logic]
-#[requires(Real::from_int(0) <= gamma && gamma <= Real::from_int(1))]
-#[requires(s0 > Real::from_int(0) && s2 > Real::from_int(0))]
+#[requires(Real::zero() <= gamma && gamma <= Real::one())]
+#[requires(s0 > Real::zero() && s2 > Real::zero())]
 #[ensures({
-    let one = Real::from_int(1);
+    let one = Real::one();
     let d0 = one + gamma * s0;
     let d2 = one + gamma * s2;
     let u0 = one / d0;
@@ -148,12 +148,12 @@ pub fn marshak_factored_form_equiv(gamma: Real, s0: Real, s2: Real) {}
     d0 >= one
         && d2 >= one
         && den_scaled >= det_b
-        && den_scaled > Real::from_int(0)
+        && den_scaled > Real::zero()
         && den_scaled * (d0 * d2) == marshak_det_k_real(gamma, s0, s2)
 })]
 pub fn marshak_rescaled_den_equiv(gamma: Real, s0: Real, s2: Real) {
     marshak_factored_form_equiv(gamma, s0, s2);
-    let one = Real::from_int(1);
+    let one = Real::one();
     let d0 = one + gamma * s0;
     let d2 = one + gamma * s2;
     let u0 = one / d0;
@@ -166,9 +166,9 @@ pub fn marshak_rescaled_den_equiv(gamma: Real, s0: Real, s2: Real) {
     proof_assert! { d0 >= one && d2 >= one };
     proof_assert! { u0 * d0 == one && v0 * d0 == gamma * s0 && u0 + v0 == one };
     proof_assert! { u2 * d2 == one && v2 * d2 == gamma * s2 && u2 + v2 == one };
-    proof_assert! { u0 > Real::from_int(0) && v0 >= Real::from_int(0) };
-    proof_assert! { u2 > Real::from_int(0) && v2 >= Real::from_int(0) };
-    proof_assert! { det_b > Real::from_int(0) && det_b <= b11_real() && det_b <= b22_real() && det_b <= one };
+    proof_assert! { u0 > Real::zero() && v0 >= Real::zero() };
+    proof_assert! { u2 > Real::zero() && v2 >= Real::zero() };
+    proof_assert! { det_b > Real::zero() && det_b <= b11_real() && det_b <= b22_real() && det_b <= one };
     proof_assert! {
         den_scaled - det_b
             == (one - det_b) * u0 * u2
@@ -179,10 +179,10 @@ pub fn marshak_rescaled_den_equiv(gamma: Real, s0: Real, s2: Real) {
 
 /// Helper lemma: proves the four rescaled Marshak numerator identities `n_ij * (d0 * d2) == wh_ij`.
 #[logic]
-#[requires(Real::from_int(0) <= gamma && gamma <= Real::from_int(1))]
-#[requires(s0 > Real::from_int(0) && s2 > Real::from_int(0))]
+#[requires(Real::zero() <= gamma && gamma <= Real::one())]
+#[requires(s0 > Real::zero() && s2 > Real::zero())]
 #[ensures({
-    let one = Real::from_int(1);
+    let one = Real::one();
     let d0 = one + gamma * s0;
     let d2 = one + gamma * s2;
     let scale = d0 * d2;
@@ -201,7 +201,7 @@ pub fn marshak_rescaled_den_equiv(gamma: Real, s0: Real, s2: Real) {
 })]
 pub fn marshak_rescaled_num_equiv(gamma: Real, s0: Real, s2: Real) {
     marshak_factored_form_equiv(gamma, s0, s2);
-    let one = Real::from_int(1);
+    let one = Real::one();
     let d0 = one + gamma * s0;
     let d2 = one + gamma * s2;
     let u0 = one / d0;
@@ -220,7 +220,7 @@ pub fn marshak_rescaled_num_equiv(gamma: Real, s0: Real, s2: Real) {
 /// Helper lemma: elementary rational cancellation `(num / den) == (num * scale) / (den * scale)`
 /// and scalar-factor pullout `c * (num / den) == (c * num) / den`.
 #[logic]
-#[requires(den > Real::from_int(0) && scale > Real::from_int(0))]
+#[requires(den > Real::zero() && scale > Real::zero())]
 #[requires(num * scale == big_num && den * scale == big_den)]
 #[ensures(num / den == big_num / big_den)]
 pub fn marshak_ratio_cancel(
@@ -231,14 +231,14 @@ pub fn marshak_ratio_cancel(
     big_den: Real,
 ) {
     let q = num / den;
-    proof_assert! { big_den > Real::from_int(0) };
+    proof_assert! { big_den > Real::zero() };
     proof_assert! { q * den == num };
     proof_assert! { q * big_den == (q * den) * scale && q * big_den == big_num };
 }
 
 /// Helper lemma: `c * (num / den) == (c * num) / den` for `den > 0`.
 #[logic]
-#[requires(den > Real::from_int(0))]
+#[requires(den > Real::zero())]
 #[ensures(c * (num / den) == (c * num) / den)]
 pub fn marshak_mul_div(c: Real, num: Real, den: Real) {}
 
@@ -246,10 +246,10 @@ pub fn marshak_mul_div(c: Real, num: Real, den: Real) {}
 /// evaluated by `marshak_surface_matrix_f64` equals `marshak_wh_num_real / marshak_det_k_real`
 /// identically over `Real`, with rescaled denominator bounded below by `det(B) = 15/64`.
 #[logic]
-#[requires(Real::from_int(0) <= gamma && gamma <= Real::from_int(1))]
-#[requires(s0 > Real::from_int(0) && s2 > Real::from_int(0))]
+#[requires(Real::zero() <= gamma && gamma <= Real::one())]
+#[requires(s0 > Real::zero() && s2 > Real::zero())]
 #[ensures({
-    let one = Real::from_int(1);
+    let one = Real::one();
     let d0 = one + gamma * s0;
     let d2 = one + gamma * s2;
     let u0 = one / d0;
@@ -276,7 +276,7 @@ pub fn marshak_mul_div(c: Real, num: Real, den: Real) {}
 pub fn marshak_rescaled_equals_factored(gamma: Real, s0: Real, s2: Real) {
     marshak_rescaled_den_equiv(gamma, s0, s2);
     marshak_rescaled_num_equiv(gamma, s0, s2);
-    let one = Real::from_int(1);
+    let one = Real::one();
     let d0 = one + gamma * s0;
     let d2 = one + gamma * s2;
     let scale = d0 * d2;
@@ -297,7 +297,7 @@ pub fn marshak_rescaled_equals_factored(gamma: Real, s0: Real, s2: Real) {
     let raw22 = b22_real() * u0 * g2 + det_b * v0 * g2;
     let n20 = w22_real() * raw20;
     let n22 = w22_real() * raw22;
-    proof_assert! { scale > Real::from_int(0) };
+    proof_assert! { scale > Real::zero() };
     marshak_ratio_cancel(n00, den_scaled, scale, wh11, det_k);
     marshak_ratio_cancel(n02, den_scaled, scale, wh12, det_k);
     marshak_ratio_cancel(n20, den_scaled, scale, wh21, det_k);
@@ -308,12 +308,12 @@ pub fn marshak_rescaled_equals_factored(gamma: Real, s0: Real, s2: Real) {
 
 /// Proves exact P1 scalar Robin limit when second-moment coupling vanishes (`b12 = b21 = b22 = 0`).
 #[logic]
-#[requires(Real::from_int(0) <= gamma && gamma <= Real::from_int(1))]
-#[requires(s0 > Real::from_int(0))]
+#[requires(Real::zero() <= gamma && gamma <= Real::one())]
+#[requires(s0 > Real::zero())]
 #[ensures({
-    let k11 = Real::from_int(1) + gamma * b11_real() * s0;
+    let k11 = Real::one() + gamma * b11_real() * s0;
     let h00 = (gamma * b11_real()) / k11;
-    k11 >= Real::from_int(1) && h00 >= Real::from_int(0) && h00 <= b11_real()
+    k11 >= Real::one() && h00 >= Real::zero() && h00 <= b11_real()
 })]
 pub fn marshak_p1_limit(gamma: Real, s0: Real) {}
 

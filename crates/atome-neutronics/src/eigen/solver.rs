@@ -1014,7 +1014,7 @@ impl FvmNeutronicsSolver {
                     }
                 }
             }
-            new_basis.push(basis[m_sub].clone());
+            new_basis.push(std::mem::take(&mut basis[m_sub]));
 
             let beta_last = h[m_sub][m_sub - 1];
             h = vec![vec![0.0_f64; m_sub]; m_sub + 1];

@@ -157,12 +157,20 @@ impl SfrPipeline {
         region_xs: &[(String, MacroXsField)],
         cfg: &SfrEigenConfig,
     ) -> Result<SfrEigenOutput> {
+        Self::solve_model_from_region_xs(&self.model, region_xs, cfg)
+    }
+
+    fn solve_model_from_region_xs(
+        model: &SfrCoreSpec,
+        region_xs: &[(String, MacroXsField)],
+        cfg: &SfrEigenConfig,
+    ) -> Result<SfrEigenOutput> {
         let first = region_xs.first().ok_or_else(|| {
             SfrError::InvalidSpec("region_xs must contain at least one entry".to_string())
         })?;
         let n_groups = first.1.n_groups;
         let delayed_groups = first.1.delayed_groups;
-        let (mesh, region_table) = self.model.build_mesh_with_region_table(n_groups)?;
+        let (mesh, region_table) = model.build_mesh_with_region_table(n_groups)?;
 
         let mut lookup: BTreeMap<&str, &MacroXsField> = BTreeMap::new();
         for (name, field) in region_xs {
@@ -219,10 +227,8 @@ impl SfrPipeline {
     ) -> Result<RodWorthResult> {
         let aro_model = self.model.with_bank_insertion(bank_name, 0.0)?;
         let ari_model = self.model.with_bank_insertion(bank_name, 1.0)?;
-        let aro = Self::new(aro_model, self.bundle.clone())
-            .solve_steady_eigen_from_region_xs(region_xs, cfg)?;
-        let ari = Self::new(ari_model, self.bundle.clone())
-            .solve_steady_eigen_from_region_xs(region_xs, cfg)?;
+        let aro = Self::solve_model_from_region_xs(&aro_model, region_xs, cfg)?;
+        let ari = Self::solve_model_from_region_xs(&ari_model, region_xs, cfg)?;
         let worth_pcm = (1.0 / aro.keff - 1.0 / ari.keff) * 1.0e5;
         Ok(RodWorthResult {
             bank_name: bank_name.to_string(),
@@ -254,8 +260,7 @@ impl SfrPipeline {
         let mut k_ref: Option<f64> = None;
         for &frac in insertion_fracs {
             let model = self.model.with_bank_insertion(bank_name, frac)?;
-            let out = Self::new(model, self.bundle.clone())
-                .solve_steady_eigen_from_region_xs(region_xs, cfg)?;
+            let out = Self::solve_model_from_region_xs(&model, region_xs, cfg)?;
             let ref_k = *k_ref.get_or_insert(out.keff);
             let delta_rho_pcm = (1.0 / ref_k - 1.0 / out.keff) * 1.0e5;
             points.push(SCurvePoint {

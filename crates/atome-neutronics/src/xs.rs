@@ -241,6 +241,9 @@ impl Sigma0CellKey {
     }
 }
 
+/// Shared precomputed PCHIP slopes and column-major scatter caches for a region table.
+type NuclideTablePair = (Arc<[f64]>, Arc<[PrecomputedNuclideScatter]>);
+
 /// Pure Bondarenko self-shielding and macroscopic XS provider with precomputed PCHIP slopes,
 /// precomputed column-major scatter tables, and sharded bit-exact cell `sigma0` memoization.
 pub struct BondarenkoXsProvider<'a> {
@@ -248,11 +251,11 @@ pub struct BondarenkoXsProvider<'a> {
     zai_to_idx: HashMap<u32, usize>,
     /// Precomputed `ln(sigma0)` PCHIP slopes, indexed as
     /// `((((nuc_idx * n_rx_ss + rx_ss_idx) * n_t + it) * n_s0 + is) * ng) + g`.
-    pchip_derivs: Vec<f64>,
+    pchip_derivs: Arc<[f64]>,
     /// Precomputed per-nuclide column-major `P0` and `P1`/`P2`/`P3` scatter tables.
-    nuc_scatter: Vec<PrecomputedNuclideScatter>,
+    nuc_scatter: Arc<[PrecomputedNuclideScatter]>,
     /// Optional per-region PCHIP slopes and scatter tables matching `bundle.nuclides_for_region`.
-    region_tables: Vec<Option<(Vec<f64>, Vec<PrecomputedNuclideScatter>)>>,
+    region_tables: Vec<Option<NuclideTablePair>>,
     /// Sharded bit-exact memo cache mapping `(region, zais, dens_bits, temps_bits, sigma_e_bits)`
     /// to converged flat `[ng * n_mix]` background cross sections `sigma0[g * n_mix + k]`.
     sigma0_cache: Vec<RwLock<HashMap<Sigma0CellKey, Vec<f64>>>>,
@@ -500,7 +503,7 @@ impl<'a> BondarenkoXsProvider<'a> {
     fn precompute_nuclide_tables(
         m: &atome_data::Manifest,
         nuclides: &[NuclideData],
-    ) -> (Vec<f64>, Vec<PrecomputedNuclideScatter>) {
+    ) -> NuclideTablePair {
         let ng = m.num_groups;
         let n_rx_ss = m.rx_ss_names.len();
         let n_t = m.temperature_grid_k.len();
@@ -557,7 +560,7 @@ impl<'a> BondarenkoXsProvider<'a> {
                 .map(|nuc| PrecomputedNuclideScatter::from_nuclide(nuc, ng))
                 .collect()
         };
-        (pchip_derivs, nuc_scatter)
+        (Arc::from(pchip_derivs), Arc::from(nuc_scatter))
     }
 
     // constructors
@@ -640,20 +643,21 @@ impl<'a> BondarenkoXsProvider<'a> {
             zai_to_idx.insert(nuc.zai, idx);
         }
         let ng = m.num_groups;
-        let pchip_derivs = prev.pchip_derivs.clone();
-        let nuc_scatter = if bundle
+        let pchip_derivs = Arc::clone(&prev.pchip_derivs);
+        let nuc_scatter: Arc<[PrecomputedNuclideScatter]> = if bundle
             .nuclides()
             .iter()
             .zip(prev.bundle.nuclides())
             .all(|(a, b)| a.scatter_l == b.scatter_l)
         {
-            prev.nuc_scatter.clone()
+            Arc::clone(&prev.nuc_scatter)
         } else {
             bundle
                 .nuclides()
                 .iter()
                 .map(|nuc| PrecomputedNuclideScatter::from_nuclide(nuc, ng))
-                .collect()
+                .collect::<Vec<_>>()
+                .into()
         };
         let region_tables = if bundle.has_region_nuclides() {
             (0..m.region_ids.len())
@@ -671,19 +675,20 @@ impl<'a> BondarenkoXsProvider<'a> {
                             },
                         )
                     {
-                        let scat = if reg_nucs
+                        let scat: Arc<[PrecomputedNuclideScatter]> = if reg_nucs
                             .iter()
                             .zip(prev.bundle.nuclides_for_region(r))
                             .all(|(a, b)| a.scatter_l == b.scatter_l)
                         {
-                            prev_scat.clone()
+                            Arc::clone(prev_scat)
                         } else {
                             reg_nucs
                                 .iter()
                                 .map(|n| PrecomputedNuclideScatter::from_nuclide(n, ng))
-                                .collect()
+                                .collect::<Vec<_>>()
+                                .into()
                         };
-                        Some((prev_derivs.clone(), scat))
+                        Some((Arc::clone(prev_derivs), scat))
                     } else {
                         Some(Self::precompute_nuclide_tables(m, reg_nucs))
                     }
@@ -996,13 +1001,13 @@ impl<'a> BondarenkoXsProvider<'a> {
         ) = match self.region_tables.get(region_idx).and_then(Option::as_ref) {
             Some((r_derivs, r_scats)) => (
                 self.bundle.nuclides_for_region(region_idx),
-                r_derivs.as_slice(),
-                r_scats.as_slice(),
+                r_derivs.as_ref(),
+                r_scats.as_ref(),
             ),
             None => (
                 self.bundle.nuclides(),
-                self.pchip_derivs.as_slice(),
-                self.nuc_scatter.as_slice(),
+                self.pchip_derivs.as_ref(),
+                self.nuc_scatter.as_ref(),
             ),
         };
         zais.iter()
@@ -1042,13 +1047,13 @@ impl<'a> BondarenkoXsProvider<'a> {
         ) = match self.region_tables.get(region_idx).and_then(Option::as_ref) {
             Some((r_derivs, r_scats)) => (
                 self.bundle.nuclides_for_region(region_idx),
-                r_derivs.as_slice(),
-                r_scats.as_slice(),
+                r_derivs.as_ref(),
+                r_scats.as_ref(),
             ),
             None => (
                 self.bundle.nuclides(),
-                self.pchip_derivs.as_slice(),
-                self.nuc_scatter.as_slice(),
+                self.pchip_derivs.as_ref(),
+                self.nuc_scatter.as_ref(),
             ),
         };
         temps_k

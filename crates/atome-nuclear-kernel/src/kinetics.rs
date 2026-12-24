@@ -70,24 +70,24 @@ pub struct ExpDiffWeightsF64 {
 /// Exact `Real` prior-step weight `w0(tau, e) = (1 - e) / tau - e` where `e = exp(-tau)`.
 #[logic(open)]
 pub fn exp_diff_w0_real(tau: Real, exp_neg_tau: Real) -> Real {
-    pearlite! { (Real::from_int(1) - exp_neg_tau) / tau - exp_neg_tau }
+    pearlite! { (Real::one() - exp_neg_tau) / tau - exp_neg_tau }
 }
 
 /// Exact `Real` end-of-step weight `w1(tau, e) = 1 - (1 - e) / tau` where `e = exp(-tau)`.
 #[logic(open)]
 pub fn exp_diff_w1_real(tau: Real, exp_neg_tau: Real) -> Real {
-    pearlite! { Real::from_int(1) - (Real::from_int(1) - exp_neg_tau) / tau }
+    pearlite! { Real::one() - (Real::one() - exp_neg_tau) / tau }
 }
 
 /// 6-term Taylor series for `q1(tau) = (tau - (1 - e^{-tau})) / tau^2` on `0 <= tau <= 0.05`.
 #[logic(open)]
 pub fn exp_diff_q1_taylor_real(tau: Real) -> Real {
     pearlite! {
-        Real::from_int(1) / Real::from_int(2)
-            - tau * (Real::from_int(1) / Real::from_int(6)
-                - tau * (Real::from_int(1) / Real::from_int(24)
-                    - tau * (Real::from_int(1) / Real::from_int(120)
-                        - tau * (Real::from_int(1) / Real::from_int(720)
+        Real::one() / Real::from_int(2)
+            - tau * (Real::one() / Real::from_int(6)
+                - tau * (Real::one() / Real::from_int(24)
+                    - tau * (Real::one() / Real::from_int(120)
+                        - tau * (Real::one() / Real::from_int(720)
                             - tau / Real::from_int(5040)))))
     }
 }
@@ -96,11 +96,11 @@ pub fn exp_diff_q1_taylor_real(tau: Real) -> Real {
 #[logic(open)]
 pub fn exp_diff_q0_taylor_real(tau: Real) -> Real {
     pearlite! {
-        Real::from_int(1) / Real::from_int(2)
-            - tau * (Real::from_int(1) / Real::from_int(3)
-                - tau * (Real::from_int(1) / Real::from_int(8)
-                    - tau * (Real::from_int(1) / Real::from_int(30)
-                        - tau * (Real::from_int(1) / Real::from_int(144)
+        Real::one() / Real::from_int(2)
+            - tau * (Real::one() / Real::from_int(3)
+                - tau * (Real::one() / Real::from_int(8)
+                    - tau * (Real::one() / Real::from_int(30)
+                        - tau * (Real::one() / Real::from_int(144)
                             - tau / Real::from_int(840)))))
     }
 }
@@ -109,19 +109,19 @@ pub fn exp_diff_q0_taylor_real(tau: Real) -> Real {
 /// `w0 > 0 && w1 > 0` for `tau > 0` under standard exponential convexity bounds
 /// `1 - tau < exp(-tau)` and `(1 + tau) * exp(-tau) < 1` (`C40`).
 #[logic]
-#[requires(tau > Real::from_int(0))]
-#[requires(Real::from_int(0) < exp_neg_tau && exp_neg_tau < Real::from_int(1))]
-#[requires(Real::from_int(1) - tau < exp_neg_tau)]
-#[requires((Real::from_int(1) + tau) * exp_neg_tau < Real::from_int(1))]
+#[requires(tau > Real::zero())]
+#[requires(Real::zero() < exp_neg_tau && exp_neg_tau < Real::one())]
+#[requires(Real::one() - tau < exp_neg_tau)]
+#[requires((Real::one() + tau) * exp_neg_tau < Real::one())]
 #[ensures({
     let w0 = exp_diff_w0_real(tau, exp_neg_tau);
     let w1 = exp_diff_w1_real(tau, exp_neg_tau);
-    exp_neg_tau + w0 + w1 == Real::from_int(1)
-        && w0 > Real::from_int(0)
-        && w1 > Real::from_int(0)
+    exp_neg_tau + w0 + w1 == Real::one()
+        && w0 > Real::zero()
+        && w1 > Real::zero()
 })]
 pub fn exp_diff_weights_positive_and_conserved(tau: Real, exp_neg_tau: Real) {
-    let one = Real::from_int(1);
+    let one = Real::one();
     proof_assert! { (one - exp_neg_tau) / tau < one };
     proof_assert! { (one - exp_neg_tau) > tau * exp_neg_tau };
     proof_assert! { (one - exp_neg_tau) / tau > exp_neg_tau };
@@ -130,8 +130,8 @@ pub fn exp_diff_weights_positive_and_conserved(tau: Real, exp_neg_tau: Real) {
 /// Proves the 6-term Taylor polynomials `q1(tau)` (`0 <= tau <= 0.05`) and `q0(tau)`
 /// (`0 <= tau <= 0.01`) are strictly positive with wide safety margin (`> 4/10`) (`C40`).
 #[logic]
-#[requires(Real::from_int(0) <= tau_q1 && tau_q1 <= exp_diff_q1_cutoff_real())]
-#[requires(Real::from_int(0) <= tau_q0 && tau_q0 <= exp_diff_q0_cutoff_real())]
+#[requires(Real::zero() <= tau_q1 && tau_q1 <= exp_diff_q1_cutoff_real())]
+#[requires(Real::zero() <= tau_q0 && tau_q0 <= exp_diff_q0_cutoff_real())]
 #[ensures(exp_diff_q1_taylor_real(tau_q1) > Real::from_int(2) / Real::from_int(5))]
 #[ensures(exp_diff_q0_taylor_real(tau_q0) > Real::from_int(2) / Real::from_int(5))]
 pub fn exp_diff_taylor_positive(tau_q1: Real, tau_q0: Real) {}

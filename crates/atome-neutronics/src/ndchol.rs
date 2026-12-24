@@ -526,7 +526,6 @@ pub(crate) struct NdSymbolic {
     /// Cell position of every below-diagonal row inside its parent's front (aligned with `rows`).
     rows_pos: Vec<u32>,
     storage_blocks: usize,
-    factor_macs: usize,
 }
 
 impl NdSymbolic {
@@ -608,7 +607,6 @@ impl NdSymbolic {
             front_ptr: costs.front_ptr,
             rows_pos,
             storage_blocks: costs.storage_blocks,
-            factor_macs: costs.factor_macs,
         })
     }
 
@@ -1000,7 +998,7 @@ fn dot2(a: &[f64], b: &[f64], x: &[f64]) -> (f64, f64) {
 /// bijection (Creusot `C15`), offsets are exact prefix sums (`C16`), and the dissection tree is
 /// postordered with ascending below-diagonal rows (`C22`).
 #[derive(Clone, Debug)]
-pub struct BlockNdCholesky {
+pub(crate) struct BlockNdCholesky {
     sym: Arc<NdSymbolic>,
     /// Supernode panels (column-major, `2k` columns of `2(k + b)` rows, diagonal included).
     panels: Vec<f64>,
@@ -1055,22 +1053,11 @@ impl BlockNdCholesky {
         Ok(Some(Self { sym, panels, dinv }))
     }
 
-    /// Number of cells (2x2 block rows) in the factor.
-    #[must_use]
-    pub fn n_cells(&self) -> usize {
-        self.sym.nc
-    }
-
     /// Stored 2x2 blocks of `L` (dense supernode panels, diagonal blocks included).
+    #[cfg_attr(not(test), allow(dead_code, reason = "used in tests"))]
     #[must_use]
-    pub fn stored_blocks(&self) -> usize {
+    pub(crate) fn stored_blocks(&self) -> usize {
         self.sym.storage_blocks
-    }
-
-    /// Estimated factorization work in 2x2 block multiply-adds.
-    #[must_use]
-    pub fn factor_block_macs(&self) -> usize {
-        self.sym.factor_macs
     }
 
     /// Returns `(panel, col_offset, n_own_scalars, below_rows)` for supernode `s`.
@@ -1304,7 +1291,7 @@ impl BlockNdCholesky {
     ///
     /// # Panics
     /// Panics if `r.len()` or `z.len()` does not match `2 * n_cells`.
-    pub fn apply(&self, r: &[f64], z: &mut [f64]) {
+    pub(crate) fn apply(&self, r: &[f64], z: &mut [f64]) {
         assert!(r.len() == 2 * self.sym.nc && z.len() == 2 * self.sym.nc);
         let mut y = self.permute_in(r);
         let mut ws = vec![0.0_f64; self.sym.front_ptr[self.sym.n_supernodes()]];
@@ -1475,7 +1462,7 @@ mod tests {
         let off2 = u32::try_from(n1).unwrap();
         let mut indptr = g1.indptr.clone();
         let mut indices = g1.indices.clone();
-        let mut blocks = g1.blocks.clone();
+        let mut blocks = g1.blocks;
         let base = *indptr.last().unwrap();
         indptr.extend(g2.indptr[1..].iter().map(|&p| p + base));
         indices.extend(g2.indices.iter().map(|&c| c + off2));

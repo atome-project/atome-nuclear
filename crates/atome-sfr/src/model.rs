@@ -436,19 +436,8 @@ impl SfrCoreSpec {
         let (act_lo, act_hi) = self.axial.active_range;
         let active_dz_total: f64 = self.axial.dz_cm[act_lo..act_hi].iter().sum();
 
-        let mut region_index: BTreeMap<String, usize> = BTreeMap::new();
+        let mut region_index: BTreeMap<&str, usize> = BTreeMap::new();
         let mut region_table: Vec<String> = Vec::new();
-        let mut intern = |label: &str| -> usize {
-            if let Some(&idx) = region_index.get(label) {
-                idx
-            } else {
-                let idx = region_table.len();
-                let owned = label.to_string();
-                region_index.insert(owned.clone(), idx);
-                region_table.push(owned);
-                idx
-            }
-        };
 
         let mut bank_by_type: BTreeMap<&str, &ControlBankSpec> = BTreeMap::new();
         for cb in &self.control_banks {
@@ -480,7 +469,14 @@ impl SfrCoreSpec {
                 } else {
                     sa.region_id.as_str()
                 };
-                let rid = intern(reg_label);
+                let rid = if let Some(&idx) = region_index.get(reg_label) {
+                    idx
+                } else {
+                    let idx = region_table.len();
+                    region_index.insert(reg_label, idx);
+                    region_table.push(reg_label.to_string());
+                    idx
+                };
                 let base_cell = layer_off + sa_idx * cells_per_hex;
                 for slot in &mut cell_regions_3d[base_cell..base_cell + cells_per_hex] {
                     *slot = rid;

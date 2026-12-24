@@ -79,12 +79,12 @@ pub fn sn_octant_angle_index(
 /// and inverse velocity `mu * inv_v > 0` strictly positive and preserves reaction-rate equivalence
 /// `(mu * sigma) * (phi / mu) == sigma * phi`.
 #[logic]
-#[requires(Real::from_int(0) < mu_min && mu_min <= mu && mu <= mu_max)]
-#[requires(sigma > Real::from_int(0) && d > Real::from_int(0) && inv_v > Real::from_int(0))]
-#[ensures(mu > Real::from_int(0))]
-#[ensures(mu * sigma > Real::from_int(0))]
-#[ensures(d / mu > Real::from_int(0))]
-#[ensures(mu * inv_v > Real::from_int(0))]
+#[requires(Real::zero() < mu_min && mu_min <= mu && mu <= mu_max)]
+#[requires(sigma > Real::zero() && d > Real::zero() && inv_v > Real::zero())]
+#[ensures(mu > Real::zero())]
+#[ensures(mu * sigma > Real::zero())]
+#[ensures(d / mu > Real::zero())]
+#[ensures(mu * inv_v > Real::zero())]
 #[ensures((mu * sigma) * (phi / mu) == sigma * phi)]
 pub fn sph_scaling_preserves_positivity(
     mu: Real,
@@ -103,7 +103,7 @@ pub fn sph_scaling_preserves_positivity(
 pub fn sn_weight_sum_real(w: Seq<Real>, k: Int) -> Real {
     pearlite! {
         if k <= 0 {
-            Real::from_int(0)
+            Real::zero()
         } else {
             sn_weight_sum_real(w, k - 1) + w[k - 1]
         }
@@ -114,8 +114,8 @@ pub fn sn_weight_sum_real(w: Seq<Real>, k: Int) -> Real {
 /// has a strictly positive sum.
 #[logic]
 #[requires(1 <= k && k <= w.len())]
-#[requires(forall<i: Int> 0 <= i && i < k ==> w[i] > Real::from_int(0))]
-#[ensures(sn_weight_sum_real(w, k) > Real::from_int(0))]
+#[requires(forall<i: Int> 0 <= i && i < k ==> w[i] > Real::zero())]
+#[ensures(sn_weight_sum_real(w, k) > Real::zero())]
 #[variant(k)]
 pub fn sn_weight_sum_positive(w: Seq<Real>, k: Int) {
     if k > 1 {

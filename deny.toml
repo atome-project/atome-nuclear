@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: MIT
+# cargo-deny v2 policy for atome-nuclear (and crates/atome-cuda via --config).
+
+[graph]
+all-features = false
+
+[advisories]
+ignore = []
+
+[licenses]
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "ISC",
+  "Zlib",
+  "0BSD",
+  "Unlicense",
+  "Unicode-3.0",
+  "MPL-2.0",
+]
+
+[[licenses.exceptions]]
+# Creusot proof-annotation crates (compile-time specs / deductive proofs only).
+crate = "creusot-std"
+allow = ["LGPL-2.1-or-later"]
+
+[[licenses.exceptions]]
+crate = "creusot-std-proc"
+allow = ["LGPL-2.1-or-later"]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+deny = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

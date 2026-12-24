@@ -1,20 +1,20 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1406 0 1412 1 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
 let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1394 11 1394 111
-let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1395 11 1395 90
+let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1395 11 1395 85
 let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1396 11 1396 87
 let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1397 11 1397 36
-let%span sclosures'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1398 11 1398 37
-let%span sclosures'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1399 10 1399 80
+let%span sclosures'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1398 11 1398 32
+let%span sclosures'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1399 10 1399 69
 let%span sclosures'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1400 10 1400 90
 let%span sclosures'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1401 10 1401 59
-let%span sclosures'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1402 10 1402 58
+let%span sclosures'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1402 10 1402 53
 let%span sclosures'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1403 10 1403 76
 let%span sclosures'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1404 10 1404 99
 let%span sclosures'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1405 10 1405 55
-let%span sclosures'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1094 16 1094 98
+let%span sclosures'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1094 16 1094 92
 let%span sclosures'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1099 16 1099 55
 let%span sclosures'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1104 16 1104 63
 let%span sclosures'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1109 16 1109 55
@@ -84,8 +84,7 @@ constant const_MIK_PE_OFFSET_DEN: Int64.t = [%#srat'15] (1: Int64.t)
 constant mik_pe_offset_real: Real.real = [%#srat'3] Real.(/) (FromInt.from_int (Int64.to_int const_MIK_PE_OFFSET_NUM)) (FromInt.from_int (Int64.to_int const_MIK_PE_OFFSET_DEN))
 
 function mikityuk_nusselt_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1093 0 1093 65] (exp_neg: Real.real) (pe_pow: Real.real) : Real.real
- =
-  [%#sclosures'11] Real.(*) (Real.(*) mik_coeff_real (Real.(-) (FromInt.from_int 1) exp_neg)) (Real.(+) pe_pow mik_pe_offset_real)
+ = [%#sclosures'11] Real.(*) (Real.(*) mik_coeff_real (Real.(-) Real.one exp_neg)) (Real.(+) pe_pow mik_pe_offset_real)
 
 constant const_USH_C1_NUM: Int64.t = [%#srat'16] (151: Int64.t)
 
@@ -166,16 +165,16 @@ function liquid_metal_nusselt_positive [#"/Users/ugo/Info_projet_perso/atome-pro
 goal vc_liquid_metal_nusselt_positive:
   ([%#sclosures] Real.(<=) (Real.(/) (FromInt.from_int 11) (FromInt.from_int 10)) r_mik
     /\ Real.(<=) r_mik (Real.(/) (FromInt.from_int 39) (FromInt.from_int 20)))
-  -> ([%#sclosures'0] Real.(<) (FromInt.from_int 0) exp_neg
+  -> ([%#sclosures'0] Real.(<) Real.zero exp_neg
     /\ Real.(<=) exp_neg (Real.(/) (FromInt.from_int 3) (FromInt.from_int 4)))
   -> ([%#sclosures'1] Real.(<=) (Real.(/) (FromInt.from_int 6) (FromInt.from_int 5)) r_ush
     /\ Real.(<=) r_ush (FromInt.from_int 2))
   -> ([%#sclosures'2] ge_log_Real r13 (FromInt.from_int 10))
-  -> ([%#sclosures'3] gt_log_Real pe_pow (FromInt.from_int 0))
-  -> ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures] ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #0] [%#sclosures'4] gt_log_Real (Real.(*) mik_exp_coeff_real (Real.(-) r_mik (FromInt.from_int 1))) (FromInt.from_int 0))
+  -> ([%#sclosures'3] gt_log_Real pe_pow Real.zero)
+  -> ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures] ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #0] [%#sclosures'4] gt_log_Real (Real.(*) mik_exp_coeff_real (Real.(-) r_mik Real.one)) Real.zero)
   /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #1] [%#sclosures'5] gt_log_Real (mikityuk_nusselt_real exp_neg pe_pow) (Real.(/) (FromInt.from_int 29) (FromInt.from_int 10)))
   /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #2] [%#sclosures'6] gt_log_Real (ushakov_base_real r_ush r13) (FromInt.from_int 7))
-  /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #3] [%#sclosures'7] gt_log_Real (ushakov_pe_coeff_real r_ush) (FromInt.from_int 0))
+  /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #3] [%#sclosures'7] gt_log_Real (ushakov_pe_coeff_real r_ush) Real.zero)
   /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #4] [%#sclosures'8] gt_log_Real (ushakov_pe_exp_real r_ush) (Real.(/) (FromInt.from_int 3) (FromInt.from_int 4)))
   /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #5] [%#sclosures'9] gt_log_Real (Real.(+) (ushakov_base_real r_ush r13) (Real.(*) (ushakov_pe_coeff_real r_ush) pe_pow)) (FromInt.from_int 7))
   /\ ([@stop_split] [@expl:liquid_metal_nusselt_positive ensures #6] [%#sclosures'10] gt_log_Real (lyon_nusselt_real pe_pow) (FromInt.from_int 7)))

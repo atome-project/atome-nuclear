@@ -521,7 +521,7 @@ fn multi_channel_global_steady_energy_balance_and_flow_reversal() {
         1.0,
     )
     .unwrap();
-    let ch3 = ChannelSpec::try_bypass(blanket, dz.clone(), 85.0, 10.0, 1.0).unwrap();
+    let ch3 = ChannelSpec::try_bypass(blanket, dz, 85.0, 10.0, 1.0).unwrap();
 
     // Skew-symmetric inter-wrapper thermal links across core zones.
     let iwf_links = vec![
@@ -617,8 +617,7 @@ fn boiling_melt_alarms_and_step_implicit_rollback_purity() {
     .unwrap();
 
     let model =
-        MultiChannelThModel::try_new(vec![ch.clone()], vec![], ThModelConfig::default())
-            .unwrap();
+        MultiChannelThModel::try_new(vec![ch], vec![], ThModelConfig::default()).unwrap();
     let bc_nom = CoreBoundaryInputs {
         t_in: vec![Kelvin::new(668.15)],
         mdot_core: KgPerS::new(42.0),

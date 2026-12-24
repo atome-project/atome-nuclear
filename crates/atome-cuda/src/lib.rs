@@ -1,9 +1,26 @@
 // SPDX-License-Identifier: MIT
 
-//! Isolated Blackwell RTX / `cudarc` GPU backend crate for Atome (`M8b`/`M8c`).
+//! Isolated Blackwell RTX / `cudarc` GPU backend crate for Atome.
 //!
 //! All CUDA driver / NVRTC / `cuSPARSE` / `cuBLAS` dependencies live strictly in this crate and
 //! behind `--features cuda`, leaving default macOS builds 100% pure Rust and Creusot/Kani-safe.
+//!
+//! # Examples
+//!
+//! ```
+//! use atome_cuda::{CudaError, cram_chunk_zones};
+//!
+//! # fn main() -> Result<(), CudaError> {
+//! let chunk = cram_chunk_zones(16, 128)?;
+//! assert!((1..=128).contains(&chunk));
+//! # Ok(())
+//! # }
+//! ```
+
+#![allow(
+    unsafe_code,
+    reason = "Sole CUDA/cudarc FFI boundary isolated strictly to atome-cuda"
+)]
 
 use std::path::PathBuf;
 

@@ -1,8 +1,8 @@
 (* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1324 0 1324 59 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1320 11 1320 72
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sclosures = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1320 11 1320 61
 let%span sclosures'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1321 10 1321 50
 let%span sclosures'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1322 10 1322 50
 let%span sclosures'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1323 10 1323 47
@@ -61,8 +61,8 @@ constant u2 : Real.real
 
 function sodium_rho_positive_and_monotone [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/closures.rs" 1324 0 1324 59] (u1: Real.real) (u2: Real.real) : ()
 
-goal vc_sodium_rho_positive_and_monotone: ([%#sclosures] Real.(<=) (FromInt.from_int 0) u2
-    /\ Real.(<) u2 u1 /\ Real.(<=) u1 (FromInt.from_int 1))
+goal vc_sodium_rho_positive_and_monotone: ([%#sclosures] Real.(<=) Real.zero u2
+    /\ Real.(<) u2 u1 /\ Real.(<=) u1 Real.one)
   -> ([@stop_split] [@expl:sodium_rho_positive_and_monotone ensures] ([@stop_split] [@expl:sodium_rho_positive_and_monotone ensures #0] [%#sclosures'0] ge_log_Real (na_rho_u_real u1) (FromInt.from_int 219))
   /\ ([@stop_split] [@expl:sodium_rho_positive_and_monotone ensures #1] [%#sclosures'1] ge_log_Real (na_rho_u_real u2) (FromInt.from_int 219))
   /\ ([@stop_split] [@expl:sodium_rho_positive_and_monotone ensures #2] [%#sclosures'2] gt_log_Real (na_rho_u_real u1) (na_rho_u_real u2)))

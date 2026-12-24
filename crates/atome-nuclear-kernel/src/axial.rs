@@ -55,7 +55,7 @@ pub fn axial_zone_layers(n: usize) -> Option<(usize, usize, usize, usize, usize)
 // - tests section                                                                    - //
 // ------------------------------------------------------------------------------------ //
 
-#[cfg(test)]
+#[cfg(all(test, not(creusot)))]
 mod tests {
     use super::*;
 

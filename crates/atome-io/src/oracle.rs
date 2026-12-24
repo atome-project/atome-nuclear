@@ -327,6 +327,24 @@ fn write_json_and_hash<T: Serialize>(path: &Path, value: &T) -> Result<String, I
     writer.finish()
 }
 
+/// Borrowed manifest entry avoiding string clones during serialization.
+#[derive(Serialize)]
+struct OracleSuiteManifestEntryRef<'a> {
+    suite: &'a str,
+    file: &'a str,
+    sha256: &'a str,
+    tolerance_note: &'a str,
+}
+
+/// Borrowed manifest root avoiding string clones during serialization.
+#[derive(Serialize)]
+struct CpuOracleManifestRef<'a> {
+    schema_version: &'static str,
+    generator: &'a str,
+    host_hardware: &'a str,
+    suites: [OracleSuiteManifestEntryRef<'a>; 4],
+}
+
 /// Writes all 4 CPU-oracle golden fixture suites and seals them into `manifest.json` with SHA-256.
 ///
 /// # Errors
@@ -348,36 +366,34 @@ pub fn write_cpu_oracle_dir(
     let cram_sha = write_json_and_hash(&dir.join(cram_file), &artifacts.cram16)?;
     let m8a_sha = write_json_and_hash(&dir.join(m8a_file), &artifacts.subchannel_slot)?;
 
-    let manifest = CpuOracleManifest {
-        schema_version: "1.0.0".to_owned(),
-        generator: artifacts.manifest_generator.clone(),
-        host_hardware: artifacts.host_hardware.clone(),
-        suites: vec![
-            OracleSuiteManifestEntry {
-                suite: artifacts.spmv.suite.clone(),
-                file: spmv_file.to_owned(),
-                sha256: spmv_sha,
-                tolerance_note: "||y_gpu - y_cpu||_inf / ||y_cpu||_inf <= 1e-13".to_owned(),
+    let manifest = CpuOracleManifestRef {
+        schema_version: "1.0.0",
+        generator: &artifacts.manifest_generator,
+        host_hardware: &artifacts.host_hardware,
+        suites: [
+            OracleSuiteManifestEntryRef {
+                suite: &artifacts.spmv.suite,
+                file: spmv_file,
+                sha256: &spmv_sha,
+                tolerance_note: "||y_gpu - y_cpu||_inf / ||y_cpu||_inf <= 1e-13",
             },
-            OracleSuiteManifestEntry {
-                suite: artifacts.full_core.suite.clone(),
-                file: full_core_file.to_owned(),
-                sha256: full_core_sha,
-                tolerance_note: "|dk_eff| <= 1e-10; max |dP_pin|/P_pin <= 1e-8".to_owned(),
+            OracleSuiteManifestEntryRef {
+                suite: &artifacts.full_core.suite,
+                file: full_core_file,
+                sha256: &full_core_sha,
+                tolerance_note: "|dk_eff| <= 1e-10; max |dP_pin|/P_pin <= 1e-8",
             },
-            OracleSuiteManifestEntry {
-                suite: artifacts.cram16.suite.clone(),
-                file: cram_file.to_owned(),
-                sha256: cram_sha,
-                tolerance_note: "atom conservation < 1e-13; GPU rel diff <= 1e-12".to_owned(),
+            OracleSuiteManifestEntryRef {
+                suite: &artifacts.cram16.suite,
+                file: cram_file,
+                sha256: &cram_sha,
+                tolerance_note: "atom conservation < 1e-13; GPU rel diff <= 1e-12",
             },
-            OracleSuiteManifestEntry {
-                suite: artifacts.subchannel_slot.suite.clone(),
-                file: m8a_file.to_owned(),
-                sha256: m8a_sha,
-                tolerance_note:
-                    "max |dT| <= 1e-8 K across 546 subchannels & 271 pins; energy bal < 1e-12"
-                        .to_owned(),
+            OracleSuiteManifestEntryRef {
+                suite: &artifacts.subchannel_slot.suite,
+                file: m8a_file,
+                sha256: &m8a_sha,
+                tolerance_note: "max |dT| <= 1e-8 K across 546 subchannels & 271 pins; energy bal < 1e-12",
             },
         ],
     };

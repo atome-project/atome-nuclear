@@ -1377,7 +1377,7 @@ pub(super) fn build_nodal_operator(
     cell_volumes: Vec<f64>,
     within_group: Vec<WithinGroupOperator>,
     preconds: Vec<NemPrecond>,
-    scat_flat: FlatScatter,
+    scat_flat: std::sync::Arc<FlatScatter>,
     has_upscatter: bool,
     first_upscatter_group: usize,
     xs: &MacroXsField,

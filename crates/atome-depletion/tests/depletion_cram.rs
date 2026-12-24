@@ -832,7 +832,7 @@ fn post_shutdown_i135_xe135_peaking_and_sm149_poison_chains() {
 
     let b_exp = BundleBatemanBuilder::new(
         &bundle,
-        explicit_chain.clone(),
+        explicit_chain,
         vec![0],
         vec![0],
         BatemanOptions::default(),
@@ -1119,8 +1119,8 @@ fn closed_chain_atom_conservation_and_hm_burnup_and_breeding_metrics() {
         &[ZoneKind::Core, ZoneKind::Blanket],
         &vols,
         &zone_dens_0,
-        &[micro_core.clone(), micro_blank.clone()],
-        &[phi_core.clone(), phi_blank.clone()],
+        &[micro_core.clone(), micro_blank],
+        &[phi_core.clone(), phi_blank],
         &BreedingWeights::default(),
     )
     .unwrap();
@@ -2115,7 +2115,7 @@ fn explicit_precursor_breeding_bol_matches_equilibrium() {
         &[ZoneKind::Core, ZoneKind::Blanket],
         &vols,
         &dens_bol,
-        &[m0.clone(), m1.clone()],
+        &[m0, m1],
         &fluxes,
         &weights,
     )

@@ -28,10 +28,6 @@ static TMP_NONCE: AtomicU64 = AtomicU64::new(0);
 /// Queries the active NVRTC `(major, minor)` version tag for cache-key provenance (`--features cuda`).
 #[cfg(feature = "cuda")]
 fn active_nvrtc_version_tag() -> String {
-    #[allow(
-        unsafe_code,
-        reason = "cudarc exposes its NVRTC library probe as an unsafe fn; it only checks dlopen"
-    )]
     // ------------------------------------ UNSAFE ------------------------------------ //
     // SAFETY: `is_culib_present` only attempts to `dlopen` `libnvrtc` and reports success;
     // it dereferences nothing and has no preconditions.
@@ -42,10 +38,6 @@ fn active_nvrtc_version_tag() -> String {
     }
     let mut major = 0_i32;
     let mut minor = 0_i32;
-    #[allow(
-        unsafe_code,
-        reason = "read-only NVRTC version query into valid local out-pointers"
-    )]
     // ------------------------------------ UNSAFE ------------------------------------ //
     // SAFETY: `libnvrtc` is present and `major`/`minor` are valid aligned local `i32`s
     // exclusively borrowed for the duration of the `nvrtcVersion` call.

@@ -1156,7 +1156,7 @@ fn lazy_scatter_transpose_is_bitwise_identical_to_cellwise_csr_transpose() {
     let xs = upscatter_test_xs();
     let ng = xs.n_groups;
     let state = StateScatter::build(&xs).unwrap();
-    let mut xs_t = xs.clone();
+    let mut xs_t = xs;
     for m in xs_t.state_sig_s0_mut() {
         *m = Arc::new(m.transpose().unwrap());
     }

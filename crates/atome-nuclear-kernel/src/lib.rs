@@ -9,6 +9,15 @@
 //! depletion/CRAM (`zai`, `bateman`, `cram_ctrl`, `cram_lu`), multiphysics coupling & control
 //! (`pcqm_ctrl`, `coupling`, `stall`), and thermal-hydraulic closures (`closures`, `channel`,
 //! `subchannel`).
+//!
+//! # Examples
+//!
+//! ```
+//! use atome_nuclear_kernel::zai::{zai_decode_checked, zai_encode_checked};
+//!
+//! assert_eq!(zai_encode_checked(92, 238, 0), Some(922_380));
+//! assert_eq!(zai_decode_checked(922_380), Some((92, 238, 0)));
+//! ```
 
 #![cfg_attr(
     creusot,
@@ -42,7 +51,7 @@ pub use atome_kernel::{KernelError, KernelResult, SolverErr};
 // - tests section                                                                    - //
 // ------------------------------------------------------------------------------------ //
 
-#[cfg(test)]
+#[cfg(all(test, not(creusot)))]
 mod tests {
     use atome_kernel::units::SolverErr;
 

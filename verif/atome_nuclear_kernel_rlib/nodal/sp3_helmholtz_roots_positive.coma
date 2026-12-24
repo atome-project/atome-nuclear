@@ -1,11 +1,11 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 275 0 275 82 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 285 0 285 82 *)
 
-let%span sord = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 22 8 22 20
-let%span sord'0 = "/Users/ugo/.cargo/git/checkouts/creusot-1ab658fd39688aa3/c2dea58/creusot-std/src/logic/ord.rs" 34 8 34 21
-let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 263 11 263 59
-let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 264 11 264 66
-let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 266 4 266 75
-let%span snodal'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 251 8 251 29
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span snodal = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 273 11 273 49
+let%span snodal'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 274 11 274 56
+let%span snodal'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 276 4 276 75
+let%span snodal'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 261 8 261 29
 
 use real.Real
 use real.FromInt
@@ -16,7 +16,7 @@ meta "rewrite_def" predicate gt_log_Real
 
 type tup4_Real_Real_Real_Real = { f0: Real.real; f1: Real.real; f2: Real.real; f3: Real.real }
 
-function sp3_helmholtz_matrix [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 244 0 249 29] (d0: Real.real) (d2: Real.real) (sig_r: Real.real) (sig_t2: Real.real) : tup4_Real_Real_Real_Real
+function sp3_helmholtz_matrix [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 254 0 259 29] (d0: Real.real) (d2: Real.real) (sig_r: Real.real) (sig_t2: Real.real) : tup4_Real_Real_Real_Real
  =
   [%#snodal'2] let a11 = Real.(/) sig_r d0 in let a12 = Real.(/) (Real.(*) (Real.(-_) (FromInt.from_int 2)) sig_r) d0 in let a21 = Real.(/) (Real.(*) (Real.(-_) (FromInt.from_int 2)) sig_r) (Real.(*) (FromInt.from_int 5) d2) in let a22 = Real.(/) (Real.(+) (Real.(/) (Real.(*) (FromInt.from_int 4) sig_r) (FromInt.from_int 5)) sig_t2) d2 in { f0 = a11;
                                                                                                                                                                                                                                                                                                                                                        f1 = a12;
@@ -39,25 +39,18 @@ constant sig_r : Real.real
 
 constant sig_t2 : Real.real
 
-function sp3_helmholtz_roots_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 275 0 275 82] (d0: Real.real) (d2: Real.real) (sig_r: Real.real) (sig_t2: Real.real) : ()
+function sp3_helmholtz_roots_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/nodal.rs" 285 0 285 82] (d0: Real.real) (d2: Real.real) (sig_r: Real.real) (sig_t2: Real.real) : ()
 
-goal vc_sp3_helmholtz_roots_positive: ([%#snodal] gt_log_Real d0 (FromInt.from_int 0)
-    /\ gt_log_Real d2 (FromInt.from_int 0))
-  -> ([%#snodal'0] gt_log_Real sig_r (FromInt.from_int 0) /\ gt_log_Real sig_t2 (FromInt.from_int 0))
-  -> (let {f0 = a11; f1 = a12; f2 = a21; f3 = a22} = sp3_helmholtz_matrix d0 d2 sig_r sig_t2 in if gt_log_Real a11 (FromInt.from_int 0) then
-    gt_log_Real a22 (FromInt.from_int 0)
-    && ge_log_Real (Real.(*) (Real.(-) a11 a22) (Real.(-) a11 a22)) (FromInt.from_int 0)
+goal vc_sp3_helmholtz_roots_positive: ([%#snodal] gt_log_Real d0 Real.zero /\ gt_log_Real d2 Real.zero)
+  -> ([%#snodal'0] gt_log_Real sig_r Real.zero /\ gt_log_Real sig_t2 Real.zero)
+  -> (let {f0 = a11; f1 = a12; f2 = a21; f3 = a22} = sp3_helmholtz_matrix d0 d2 sig_r sig_t2 in if gt_log_Real a11 Real.zero then
+    gt_log_Real a22 Real.zero
+    && ge_log_Real (Real.(*) (Real.(-) a11 a22) (Real.(-) a11 a22)) Real.zero
     && Real.(*) a12 a21
       = Real.(/) (Real.(*) (Real.(*) (FromInt.from_int 4) sig_r) sig_r) (Real.(*) (Real.(*) (FromInt.from_int 5) d0) d2)
-    && ([@stop_split] [@expl:sp3_helmholtz_roots_positive ensures] [%#snodal'1] let {f0 = a11'0; f1 = a12'0; f2 = a21'0; f3 = a22'0} = sp3_helmholtz_matrix d0 d2 sig_r sig_t2 in let tr = Real.(+) a11'0 a22'0 in let det = Real.(-) (Real.(*) a11'0 a22'0) (Real.(*) a12'0 a21'0) in let disc = Real.(+) (Real.(*) (Real.(-) a11'0 a22'0) (Real.(-) a11'0 a22'0)) (Real.(*) (Real.(*) (FromInt.from_int 4) a12'0) a21'0) in gt_log_Real tr (FromInt.from_int 0)
-    /\ gt_log_Real det (FromInt.from_int 0)
-    /\ det = Real.(/) (Real.(*) sig_r sig_t2) (Real.(*) d0 d2) /\ gt_log_Real disc (FromInt.from_int 0))
+    && ([@stop_split] [@expl:sp3_helmholtz_roots_positive ensures] [%#snodal'1] let {f0 = a11'0; f1 = a12'0; f2 = a21'0; f3 = a22'0} = sp3_helmholtz_matrix d0 d2 sig_r sig_t2 in let tr = Real.(+) a11'0 a22'0 in let det = Real.(-) (Real.(*) a11'0 a22'0) (Real.(*) a12'0 a21'0) in let disc = Real.(+) (Real.(*) (Real.(-) a11'0 a22'0) (Real.(-) a11'0 a22'0)) (Real.(*) (Real.(*) (FromInt.from_int 4) a12'0) a21'0) in gt_log_Real tr Real.zero
+    /\ gt_log_Real det Real.zero
+    /\ det = Real.(/) (Real.(*) sig_r sig_t2) (Real.(*) d0 d2) /\ gt_log_Real disc Real.zero)
   else
     false
-    && ge_log_Real (Real.(*) (Real.(-) a11 a22) (Real.(-) a11 a22)) (FromInt.from_int 0)
-    && Real.(*) a12 a21
-      = Real.(/) (Real.(*) (Real.(*) (FromInt.from_int 4) sig_r) sig_r) (Real.(*) (Real.(*) (FromInt.from_int 5) d0) d2)
-    && ([@stop_split] [@expl:sp3_helmholtz_roots_positive ensures] [%#snodal'1] let {f0 = a11'0; f1 = a12'0; f2 = a21'0; f3 = a22'0} = sp3_helmholtz_matrix d0 d2 sig_r sig_t2 in let tr = Real.(+) a11'0 a22'0 in let det = Real.(-) (Real.(*) a11'0 a22'0) (Real.(*) a12'0 a21'0) in let disc = Real.(+) (Real.(*) (Real.(-) a11'0 a22'0) (Real.(-) a11'0 a22'0)) (Real.(*) (Real.(*) (FromInt.from_int 4) a12'0) a21'0) in gt_log_Real tr (FromInt.from_int 0)
-    /\ gt_log_Real det (FromInt.from_int 0)
-    /\ det = Real.(/) (Real.(*) sig_r sig_t2) (Real.(*) d0 d2) /\ gt_log_Real disc (FromInt.from_int 0))
   )

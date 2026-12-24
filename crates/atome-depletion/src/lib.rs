@@ -8,6 +8,14 @@
 //! substepped CRAM-14/16 matrix exponentials (`cram`) -> couple time-varying fluxes via `CE/LI` /
 //! `LE/QI` CF4 integrators and poison substepping (`coupling`) -> report breeding and burnup
 //! metrics (`metrics`).
+//!
+//! # Examples
+//!
+//! ```
+//! let z = atome_depletion::C64::new(3.0, 4.0);
+//! assert_eq!(z.re, 3.0);
+//! assert_eq!(z.im, 4.0);
+//! ```
 
 pub mod bateman;
 pub mod c64;
