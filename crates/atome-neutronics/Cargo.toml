@@ -15,7 +15,7 @@ documentation = "https://docs.rs/atome-neutronics"
 readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
-description = "SP3/P1 FVM, Trigonal-Z NEM, eigenvalue, adjoint, and PCQM solvers for Atome"
+description = "Multi-group SP3/P1 FVM, Trigonal-Z NEM, DGFEM SN, 2D/1D MOC, odCMFD, adjoint, GPT/GLLS, and PCQM solvers for Atome"
 exclude = [
   "why3find.proofs/",
   "verif/",

@@ -1,0 +1,12 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_len_u16": { "prover": "alt-ergo", "time": 0.011 },
+      "vc_validate_isotope_chain_dims": {
+        "prover": "alt-ergo",
+        "time": 0.023
+      }
+    }
+  }
+}

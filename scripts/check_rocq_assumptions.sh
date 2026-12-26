@@ -12,7 +12,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 BUILD_THEORIES="${ROOT_DIR}/rocq/_build/default/theories"
 ROCQ_SWITCH="${ROCQ_SWITCH:-atome-rocq}"
-EXPECTED_THEOREMS="${EXPECTED_THEOREMS:-48}"
+EXPECTED_THEOREMS="${EXPECTED_THEOREMS:-69}"
 
 if [[ ! -d "${BUILD_THEORIES}" ]]; then
   echo "error: Dune build output not found at '${BUILD_THEORIES}' — run 'make rocq' first." >&2
@@ -77,14 +77,18 @@ PROBE_FILE="${TMP_DIR}/_assumption_probe.v"
 cat > "${PROBE_FILE}" <<'EOF'
 From AtomeNuclear Require Import
   MoxKCoeffs
-  L1_1_ChebyshevClosures
+  L1_1a_ChebyshevBase
+  L1_1b_ChebyshevBounds
   L1_2_ZaiCodec
   L1_3_Bateman
   L1_4_CramCtrl
   L1_5_Damping
   L1_6_Stall
   L1_7_PcqmCtrl
-  L1_8_Axial.
+  L1_8_Axial
+  L1_9_WaterSaltEos
+  L1_10_MocBurnup
+  OpgraphFlocqAst.
 
 Print Assumptions mox_k_coeffs_panel_count.
 Print Assumptions mox_k_coeffs_all_len10.
@@ -141,6 +145,30 @@ Print Assumptions axial_zone_layers_exact_sum.
 Print Assumptions axial_zone_layers_all_pos_and_sym.
 Print Assumptions axial_zone_layers_proportional_bounds.
 Print Assumptions axial_zone_layers_uniform_mult20.
+
+Print Assumptions water_subcooled_density_pos.
+Print Assumptions water_enthalpy_strictly_increasing.
+Print Assumptions helium_ideal_density_pos.
+Print Assumptions salt_flibe_density_pos_and_decreasing.
+Print Assumptions salt_nafzrf4_density_pos_and_decreasing.
+Print Assumptions salt_arrhenius_viscosity_pos.
+Print Assumptions lead_density_pos_and_decreasing.
+Print Assumptions adf_ratio_bounds_and_identity.
+Print Assumptions boron_bracket_midpoint_preserves.
+Print Assumptions boron_bracket_halving_terminates.
+
+Print Assumptions moc_cyclic_spacing_pos_and_le.
+Print Assumptions moc_attenuation_factor_bounds.
+Print Assumptions moc_flux_update_nonneg.
+Print Assumptions shuffle_map_bijection_count_eq.
+Print Assumptions cooling_decay_nucleon_conservation.
+
+Print Assumptions opgraph_flocq_ast_count.
+Print Assumptions opgraph_all_consts_binary64_format.
+Print Assumptions opgraph_sp3_axpy_real_eq.
+Print Assumptions opgraph_clad_k_real_pos.
+Print Assumptions opgraph_sp3_axpy_rnd_format.
+Print Assumptions opgraph_clad_k_rnd_format.
 EOF
 
 OUT_FILE="${TMP_DIR}/assumptions.out"

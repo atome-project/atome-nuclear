@@ -34,7 +34,7 @@ const MAX_CHUNKS: usize = 8;
 /// Fixed parallel slab count independent of thread count (`docs/FP_DETERMINISM.md`).
 const FIXED_SLABS: usize = 4;
 
-// - functions section                                                                - //
+// - threading helpers section                                                        - //
 
 /// Returns `true` when already running on a rayon worker thread (avoids nested-pool thrashing).
 #[inline]
@@ -48,7 +48,7 @@ fn host_slab_count(n: usize) -> usize {
     if n < PAR_ROWS { 1 } else { FIXED_SLABS }
 }
 
-// - structures section                                                               - //
+// - csr pattern section                                                              - //
 
 /// Borrowed sorted CSR sparsity pattern with the diagonal entry slot of every row.
 #[derive(Clone, Copy)]
@@ -145,7 +145,7 @@ pub(crate) enum PivotRule {
     },
 }
 
-// - structures section                                                               - //
+// - slab job section                                                                 - //
 
 /// One slab of rows `[lo, hi)` with its factor rows and inverse pivots.
 struct SlabJob<'a> {
@@ -155,7 +155,7 @@ struct SlabJob<'a> {
     inv: &'a mut [f64],
 }
 
-// - functions section                                                                - //
+// - ilu elimination section                                                          - //
 
 /// Eliminates the in-slab lower entries of row `i` (offsets `base` into `lu`, `lo` into `inv`).
 /// Returns `false` if a multiplier is non-finite.
@@ -464,7 +464,7 @@ pub(crate) fn dot_tt_ts(n: usize, t: &[f64], s: &[f64]) -> (f64, f64) {
     (tt, ts)
 }
 
-// - structures section                                                               - //
+// - update descriptor section                                                        - //
 
 /// Mutable `BiCGSTAB` solution/residual pair and read-only step vectors.
 pub(crate) struct XrUpdate<'a> {
@@ -482,7 +482,7 @@ pub(crate) struct XrUpdate<'a> {
     pub(crate) t: &'a [f64],
 }
 
-// - functions section                                                                - //
+// - vector update helpers section                                                    - //
 
 /// `BiCGSTAB` update `x += alpha y + omega z`, `r = s - omega t`, returning `||r||_2^2`.
 pub(crate) fn update_x_r(n: usize, u: XrUpdate<'_>, alpha: f64, omega: f64) -> f64 {
@@ -585,10 +585,14 @@ pub(crate) fn residual_into(n: usize, r: &mut [f64], b: &[f64], v: &[f64]) {
         });
 }
 
-// - structures section                                                               - //
+// - gmres scratch section                                                            - //
 
-/// Reusable Arnoldi/Hessenberg workspace for zero-allocation right-preconditioned `GMRES(m)`.
+/// Reusable Arnoldi/Hessenberg workspace for right-preconditioned `GMRES(m)`.
+///
+/// Backing buffers are allocated lazily on the first [`gmres_inplace`] call so solves that
+/// converge inside `BiCGSTAB` pay zero GMRES memory overhead.
 pub(crate) struct GmresScratch {
+    n: usize,
     pub(crate) m_cap: usize,
     pub(crate) x: Vec<f64>,
     w: Vec<f64>,
@@ -603,21 +607,40 @@ pub(crate) struct GmresScratch {
 
 impl GmresScratch {
     // constructors
-    /// Allocates Arnoldi basis `v`, preconditioned vectors `z`, and Hessenberg buffers for
-    /// subspace capacity `m_cap`.
+    /// Creates a lazy workspace for vector length `n` and subspace capacity `m_cap`.
     pub(crate) fn new(n: usize, m_cap: usize) -> Self {
         let mc = m_cap.max(1);
         Self {
+            n,
             m_cap: mc,
-            x: vec![0.0_f64; n],
-            w: vec![0.0_f64; n],
-            v: vec![0.0_f64; (mc + 1) * n],
-            z: vec![0.0_f64; mc * n],
-            h: vec![0.0_f64; (mc + 1) * mc],
-            cs: vec![0.0_f64; mc],
-            sn: vec![0.0_f64; mc],
-            g: vec![0.0_f64; mc + 1],
-            y: vec![0.0_f64; mc],
+            x: Vec::new(),
+            w: Vec::new(),
+            v: Vec::new(),
+            z: Vec::new(),
+            h: Vec::new(),
+            cs: Vec::new(),
+            sn: Vec::new(),
+            g: Vec::new(),
+            y: Vec::new(),
+        }
+    }
+
+    // functions
+    /// Materializes backing buffers on demand prior to running `GMRES(m)`.
+    fn ensure_allocated(&mut self, n: usize) {
+        let target_n = self.n.max(n);
+        let mc = self.m_cap;
+        if self.x.len() < target_n {
+            self.n = target_n;
+            self.x.resize(target_n, 0.0_f64);
+            self.w.resize(target_n, 0.0_f64);
+            self.v.resize((mc + 1) * target_n, 0.0_f64);
+            self.z.resize(mc * target_n, 0.0_f64);
+            self.h.resize((mc + 1) * mc, 0.0_f64);
+            self.cs.resize(mc, 0.0_f64);
+            self.sn.resize(mc, 0.0_f64);
+            self.g.resize(mc + 1, 0.0_f64);
+            self.y.resize(mc, 0.0_f64);
         }
     }
 }
@@ -672,7 +695,7 @@ impl GmresParams {
     }
 }
 
-// - functions section                                                                - //
+// - gmres cycle section                                                              - //
 
 /// Executes one right-preconditioned Arnoldi cycle of up to `m` steps using twice-applied
 /// modified Gram-Schmidt (`DGKS`) orthogonalization and Givens rotations.
@@ -801,6 +824,7 @@ where
     FMat: FnMut(&[f64], &mut [f64]),
     FPrec: FnMut(&[f64], &mut [f64]),
 {
+    ws.ensure_allocated(n);
     let m = params.restart.min(ws.m_cap).min(n).max(1);
     let b_norm = dot(&b[..n], &b[..n]).sqrt();
     if !b_norm.is_finite() {

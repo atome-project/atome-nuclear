@@ -4,10 +4,12 @@
 //! (`1` CUDA thread-block per subassembly over shared memory; `1` thread per fuel/blanket pin).
 
 use crate::CudaError;
+use atome_nuclear_kernel::subchannel::{pin_shell_soa_len, subchannel_soa_len};
+#[cfg(any(feature = "cuda", test))]
 use atome_nuclear_kernel::subchannel::{
-    pin_shell_soa_len, subchannel_soa_len, validate_pin_subchannel_map_i32,
-    validate_subchannel_csr_symmetric_i32,
+    validate_pin_subchannel_map_i32, validate_subchannel_csr_symmetric_i32,
 };
+#[cfg(any(feature = "cuda", test))]
 use atome_th::{ClosureScales, SubchannelAssemblySpec, SubchannelConfig};
 #[cfg(feature = "cuda")]
 use atome_th::{NusseltModel, SubchannelAssemblySolution};
@@ -31,7 +33,7 @@ type PinTdmaSlices = (
     cudarc::driver::CudaSlice<f64>,
 );
 
-// - functions section                                                                - //
+// - kernel launch helpers section                                                    - //
 
 /// Encodes [`NusseltModel`] into the kernel's `(mode_tag, constant_h)` pair (`[W/(m^2 K)]`).
 #[cfg(feature = "cuda")]
@@ -140,7 +142,8 @@ pub fn transpose_sa_device_to_item_axial(
 ///
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] if `n_sub` exceeds [`MAX_SHMEM_SUBCHANNELS`] or overflows `u32`.
-pub fn subchannel_dynamic_shmem_bytes(n_sub: usize) -> Result<u32, CudaError> {
+#[cfg(any(feature = "cuda", test))]
+fn subchannel_dynamic_shmem_bytes(n_sub: usize) -> Result<u32, CudaError> {
     if n_sub == 0 || n_sub > MAX_SHMEM_SUBCHANNELS {
         return Err(CudaError::InvalidInput(format!(
             "subchannel dynamic shmem requires 1..={MAX_SHMEM_SUBCHANNELS} subchannels, got {n_sub}"
@@ -210,11 +213,13 @@ pub fn estimate_tier2b_th_vram_bytes(
 
 /// Subchannels per assembly the axial-march kernel stages in shared memory
 /// (`ATOME_MAX_SUB_SHMEM` in `subchannel_th.cu`).
-pub const MAX_SHMEM_SUBCHANNELS: usize = 600;
+#[cfg(any(feature = "cuda", test))]
+const MAX_SHMEM_SUBCHANNELS: usize = 600;
 /// Maximum radial pin shells supported by `subchannel_th.cu` (`ATOME_MAX_NR`).
-pub const MAX_RADIAL_SHELLS: usize = 64;
+#[cfg(any(feature = "cuda", test))]
+const MAX_RADIAL_SHELLS: usize = 64;
 
-// - functions section                                                                - //
+// - spec validation section                                                          - //
 
 /// Validates subchannel CSR topology (`C29`) and radial pin shell bounds (`2 <= nr <= 64`,
 /// `1 <= nf < nr`) on the host before any GPU subchannel or pin `TDMA` launch.
@@ -222,7 +227,8 @@ pub const MAX_RADIAL_SHELLS: usize = 64;
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] if any `C29` CSR check fails, edge/weight arrays differ
 /// in length, `n_sub > MAX_SHMEM_SUBCHANNELS`, or pin radial shell bounds exceed `subchannel_th.cu`.
-pub fn validate_subchannel_gpu_spec(
+#[cfg(any(feature = "cuda", test))]
+fn validate_subchannel_gpu_spec(
     spec: &SubchannelAssemblySpec,
     cfg: &SubchannelConfig,
 ) -> Result<(), CudaError> {
@@ -315,7 +321,7 @@ fn shmem_subchannels(n_sub: usize) -> Result<i32, CudaError> {
 
 // - structures section                                                               - //
 
-/// Device-reduced per-`(sa, iz)` summary output for M8c Regime A coupled Tier 2b TH feedback.
+/// Device-reduced per-`(sa, iz)` summary output for coupled pin-resolved TH feedback.
 /// Eliminates GB-scale `PCIe` downloads and sequential CPU subchannel/pin reduction loops.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GpuSubchannelBatchSummaryOut {
@@ -337,7 +343,8 @@ pub struct GpuSubchannelBatchSummaryOut {
     pub bytes_moved: usize,
 }
 
-/// Batched homogeneous-bundle GPU solve output for M8a parity & M8b full-core Tier 2b TH.
+/// Batched homogeneous-bundle GPU solve output for single-assembly parity and full-core
+/// pin-resolved subchannel TH.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GpuSubchannelBatchOut {
     /// Assembly count solved in this batch.
@@ -380,7 +387,7 @@ struct BatchHostInputs {
     delta_gap_m: f64,
 }
 
-// - functions section                                                                - //
+// - batch preparation section                                                        - //
 
 /// Evaluates inlet sodium properties, subchannel flow split, and Cheng-Todreas wire-wrap mixing
 /// parameters on the host for each assembly in the homogeneous batch.
@@ -1328,13 +1335,14 @@ impl<'a> GpuSubchannelEngine<'a> {
     }
 }
 
-// - functions section                                                                - //
+// - closure validation section                                                       - //
 
 /// Validates per-SA UQ closure multiplier vectors for scaled Tier 2b GPU TH launches.
 ///
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] on length mismatch or non-finite / non-positive scale.
-pub fn validate_sa_closures(
+#[cfg(any(feature = "cuda", test))]
+fn validate_sa_closures(
     closures_sa: &[ClosureScales],
     n_sa: usize,
 ) -> Result<(), CudaError> {

@@ -65,7 +65,7 @@ impl NemPrecond {
     }
 }
 
-// - structures section                                                               - //
+// - flat scatter section                                                             - //
 
 /// Material-deduplicated off-diagonal scattering operator (`cell -> mat_id -> CSR rows`).
 /// On full-core hexagonal meshes (~100k cells, ~10 unique materials) this shrinks scatter storage from
@@ -82,7 +82,7 @@ pub(super) struct FlatScatter {
     pub(super) contig_start: Vec<u16>,
 }
 
-// - functions section                                                                - //
+// - contiguous layout helpers section                                                - //
 
 /// Detects CSR rows whose column indices form a contiguous range `[g0..g0+len]`, returning
 /// `g0` (or `u16::MAX` when non-contiguous or `g0` overflows `u16`).
@@ -109,7 +109,7 @@ pub(super) fn build_contig_starts(indptr: &[u32], other: &[u32]) -> Vec<u16> {
     out
 }
 
-// - structures section                                                               - //
+// - nodal operator section                                                           - //
 
 impl FlatScatter {
     // constructors
@@ -461,7 +461,7 @@ impl FlatScatter {
     }
 }
 
-// - structures section                                                               - //
+// - adjoint parts section                                                            - //
 
 /// Lazily materialized exact algebraic discrete transpose `((M^{NEM})^T, S^T)` owned by
 /// [`NodalOperator`].
@@ -499,7 +499,7 @@ impl AdjointNodalParts {
     }
 }
 
-/// Safe compact `SP3` within-group NEM operator (`toward-m10.md` §3.2 Row A): diagonal blocks
+/// Safe compact `SP3` within-group NEM operator: diagonal blocks
 /// stay full 2x2 while off-diagonal face blocks omit the structurally zero `b[1]` entry
 /// (`[b0, b2, b3]`, 28 B/nnz vs 36 B/nnz, bit-exact for finite `x`).
 #[derive(Clone, Debug)]
@@ -1305,9 +1305,130 @@ impl NodalOperator {
         }
     }
 
+    /// Performs a single nodal Gauss-Seidel sweep across all groups with zero initial guess,
+    /// serving as a stationary linear right preconditioner for stiff upscatter `GMRES(m)`.
+    fn apply_one_gs_sweep_prec(
+        &self,
+        adjoint: bool,
+        flat: &FlatScatter,
+        rhs: &[f64],
+        within_tol: f64,
+        prec_ws: &mut NemSweepWorkspace,
+        z_out: &mut [f64],
+    ) -> Result<(), NeutronicsError> {
+        let dof_g = self.dof_per_group();
+        let nc = self.n_cells;
+        let ng = self.n_groups;
+        prec_ws.ensure_phi0_cell(nc * ng);
+        z_out.fill(0.0);
+        prec_ws.phi0_cell.fill(0.0);
+        for step in 0..ng {
+            let g = if adjoint {
+                reverse_group_index(ng, step)
+            } else {
+                step
+            };
+            let g_off = g * dof_g;
+            self.build_group_rhs_cached(
+                flat,
+                g,
+                &rhs[g_off..g_off + dof_g],
+                &prec_ws.phi0_cell,
+                &mut prec_ws.group_rhs,
+            );
+            self.solve_within_group_into(
+                (adjoint, g),
+                &prec_ws.group_rhs,
+                None,
+                within_tol,
+                &mut prec_ws.krylov,
+                &mut z_out[g_off..g_off + dof_g],
+            )?;
+            if step + 1 < ng {
+                update_phi0_grp(
+                    self.mode,
+                    nc,
+                    &z_out[g_off..g_off + dof_g],
+                    &mut prec_ws.phi0_cell[g * nc..(g + 1) * nc],
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Escalates stiff nodal thermal upscatter solves to right-preconditioned matrix-free
+    /// `GMRES(m)` solving `M x = rhs` (or `M^T x = rhs`) preconditioned by 1 Gauss-Seidel sweep.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "escalated matrix-free GMRES(m) nodal upscatter solver"
+    )]
+    fn solve_upscatter_gmres_into(
+        &self,
+        adjoint: bool,
+        flat: &FlatScatter,
+        rhs: &[f64],
+        x_init: &[f64],
+        rel_tol: f64,
+        within_tol: f64,
+        x_out: &mut [f64],
+    ) -> Result<usize, NeutronicsError> {
+        let total = self.total_dof();
+        let restart = 20_usize.min(total).max(1);
+        let max_restarts = 15_usize;
+        let mut gm_ws = GmresScratch::new(total, restart);
+        let mut prec_ws = NemSweepWorkspace::new(self.dof_per_group());
+        let mut mat_err: Option<NeutronicsError> = None;
+        let mut prec_err: Option<NeutronicsError> = None;
+        let params = GmresParams::strict(restart, rel_tol, max_restarts);
+        let iters = gmres_inplace(
+            total,
+            |v, y| {
+                let res = if adjoint {
+                    self.apply_m_transpose(v)
+                } else {
+                    self.apply_m(v)
+                };
+                match res {
+                    Ok(vec) => y.copy_from_slice(&vec),
+                    Err(e) => {
+                        if mat_err.is_none() {
+                            mat_err = Some(e);
+                        }
+                        y.fill(0.0);
+                    }
+                }
+            },
+            |r, z| {
+                if let Err(e) = self.apply_one_gs_sweep_prec(
+                    adjoint,
+                    flat,
+                    r,
+                    within_tol,
+                    &mut prec_ws,
+                    z,
+                ) {
+                    if prec_err.is_none() {
+                        prec_err = Some(e);
+                    }
+                    z.fill(0.0);
+                }
+            },
+            rhs,
+            Some(x_init),
+            params,
+            &mut gm_ws,
+        )?;
+        if let Some(e) = mat_err.or(prec_err) {
+            return Err(e);
+        }
+        x_out.copy_from_slice(&gm_ws.x[..total]);
+        Ok(iters)
+    }
+
     /// Solves the full multi-group scattering system `M x = rhs` (or `M^T x = rhs`) via
-    /// Gauss-Seidel group sweeps (single down-scatter pass when upscatter is absent, up to `120`
-    /// sweeps otherwise) reusing `ws`.
+    /// Gauss-Seidel group sweeps (single down-scatter pass when upscatter is absent; when
+    /// `allow_upscatter && has_upscatter` and GS contracts slowly after 25 sweeps or hits its
+    /// cap, escalates automatically to right-preconditioned matrix-free `GMRES(m)`).
     #[allow(
         clippy::too_many_lines,
         reason = "multigroup Gauss-Seidel/upscatter sweep with direct downscatter fast path"
@@ -1375,6 +1496,7 @@ impl NodalOperator {
         }
 
         let mut total_krylov_iters = 0_usize;
+        let mut prev_delta = f64::INFINITY;
         for sweep in 0..max_sweeps {
             let mut max_delta = 0.0_f64;
             let mut max_norm = 0.0_f64;
@@ -1463,6 +1585,33 @@ impl NodalOperator {
                     return Ok(total_krylov_iters);
                 }
             }
+            if sweep >= 25 && prev_delta.is_finite() && max_delta > 0.85 * prev_delta {
+                let x_seed = x.to_vec();
+                total_krylov_iters += self.solve_upscatter_gmres_into(
+                    adjoint,
+                    flat,
+                    rhs,
+                    &x_seed,
+                    upscat_tol * 4.0,
+                    within_tol,
+                    x,
+                )?;
+                return Ok(total_krylov_iters);
+            }
+            prev_delta = max_delta;
+        }
+        if upscat_active {
+            let x_seed = x.to_vec();
+            total_krylov_iters += self.solve_upscatter_gmres_into(
+                adjoint,
+                flat,
+                rhs,
+                &x_seed,
+                upscat_tol * 4.0,
+                within_tol,
+                x,
+            )?;
+            return Ok(total_krylov_iters);
         }
         Err(NeutronicsError::NonConverged(
             "nodal upscatter sweep did not converge".to_string(),
@@ -1592,7 +1741,7 @@ impl NodalOperator {
     }
 }
 
-// - functions section                                                                - //
+// - flux projection helpers section                                                  - //
 
 /// Populates group-major scalar flux `phi0_grp[g * nc + cell]` for all groups in parallel.
 pub(super) fn fill_phi0_grp_all(
@@ -1655,7 +1804,7 @@ pub(super) fn matvec_within_nem(op: &WithinGroupOperator, x: &[f64], y: &mut [f6
     }
 }
 
-// - structures section                                                               - //
+// - bicgstab scratch section                                                         - //
 
 /// Reusable length-`n` work vectors for zero-allocation right-preconditioned `BiCGSTAB`.
 pub(super) struct NemBicgScratch {
@@ -1748,7 +1897,7 @@ impl NemSweepWorkspace {
     }
 }
 
-// - functions section                                                                - //
+// - parallel vector helpers section                                                  - //
 
 /// Deterministic 4-slab parallel dot product matching `dot` precision without thread-order jitter.
 pub(super) fn par_dot(a: &[f64], b: &[f64]) -> f64 {
@@ -2124,7 +2273,7 @@ pub fn compute_nodal_kinetics_params(
     })
 }
 
-// - structures section                                                               - //
+// - nodal solution section                                                           - //
 
 /// Output of a Level 2 Trigonal-Z NEM eigenvalue solve.
 #[derive(Clone, Debug)]
@@ -2145,7 +2294,7 @@ pub struct NodalEigenSolution {
     pub nem_operator: NodalOperator,
 }
 
-// - functions section                                                                - //
+// - dhat update config section                                                       - //
 
 /// Configuration of the next `D_hat` update: smoothly ramps `d_hat_damping` toward `1.0` once the
 /// previous update's residual drops below `max(d_hat_release_res, 0.25)` over one decade (while

@@ -3,11 +3,12 @@
 //! Bateman assembly and substepped CRAM-14/16 isotopic depletion engine (`ATOME-SPEC-01` Ch. 4,
 //! `ATOME-SPEC-02` Ch. 4).
 //!
-//! Data flow: assemble canonical `C9` Bateman CSR matrices (`bateman`) -> compute fill-reducing
-//! `SymbolicOrdering` and complex LU factors with Smith division (`c64`, `sparse_lu`) -> apply
-//! substepped CRAM-14/16 matrix exponentials (`cram`) -> couple time-varying fluxes via `CE/LI` /
-//! `LE/QI` CF4 integrators and poison substepping (`coupling`) -> report breeding and burnup
-//! metrics (`metrics`).
+//! Data flow: assemble canonical Bateman CSR matrices (contract `C9`, `bateman`) -> compute
+//! fill-reducing `SymbolicOrdering` and sparse complex LU factors with Smith division (`c64`,
+//! `sparse_lu`) -> apply substepped CRAM-14/16 matrix exponentials (`cram`) -> couple
+//! time-varying fluxes via `CE/LI` / `LE/QI` CF4 integrators and poison substepping (`coupling`)
+//! or drive multi-cycle burnup, cooling, and refueling shuffles (`multicycle`) -> report
+//! breeding and burnup metrics (`metrics`).
 //!
 //! # Examples
 //!
@@ -15,6 +16,11 @@
 //! let z = atome_depletion::C64::new(3.0, 4.0);
 //! assert_eq!(z.re, 3.0);
 //! assert_eq!(z.im, 4.0);
+//!
+//! let chain = atome_depletion::build_reference_180_nuclide_chain()?;
+//! assert_eq!(chain.n_nuclides(), 180);
+//! assert!(chain.nucleon_column_balance_decay() < 1.0e-14);
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 pub mod bateman;
@@ -23,6 +29,7 @@ pub mod coupling;
 pub mod cram;
 pub mod error;
 pub mod metrics;
+pub mod multicycle;
 pub mod sparse_lu;
 
 use atome_data::{FluxSnapshot, ThField};
@@ -48,6 +55,13 @@ pub use metrics::{
     AVOGADRO_MOL_INV, BreedingMetrics, BreedingWeights, JOULE_PER_KG_PER_GWD_THM,
     ZoneKind, compute_breeding_metrics, heavy_metal_mass_kg, hm_consumption_g_per_mwd,
     specific_burnup_gwd_per_thm,
+};
+pub use multicycle::{
+    ATOMS_PER_CM3_PER_BARN_CM, CycleOperation, DEFAULT_ASSEMBLY_VOLUME_CM3,
+    DEFAULT_MASS_BALANCE_TOL_REL, FuelBatchInventory, HEAVY_METAL_MIN_Z, JOULE_PER_MEV,
+    MultiCycleChain, MultiCycleDriver, MultiCycleReport, MultiCycleSchedule,
+    REFERENCE_CHAIN_NUCLIDES, StepKind, StepSummary, build_reference_180_nuclide_chain,
+    build_reference_fresh_fuel_inventory,
 };
 pub use sparse_lu::{SparseComplexLu, SymbolicOrdering};
 

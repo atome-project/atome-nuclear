@@ -62,7 +62,7 @@ use crate::{
     PtxDiskCache, ResidentGpuStats,
 };
 
-// - structures section                                                               - //
+// - test harness section                                                             - //
 
 // Fixtures
 
@@ -466,7 +466,7 @@ fn cell_level(c: Core) -> Core {
     (format!("{label} cell"), mesh, xs, op, cfg, ecfg)
 }
 
-// - functions section                                                                - //
+// - slot parity helpers section                                                      - //
 
 // Coarse solver primitives and eigensolves (bit for bit against the host mirror)
 
@@ -767,7 +767,7 @@ impl<B: ResidentCmfdBackend> ResidentCmfdBackend for Recorder<'_, B> {
     }
 }
 
-// - structures section                                                               - //
+// - lockstep stats section                                                           - //
 
 // Lockstep: every device operation repeated on the CPU backend's state
 
@@ -1090,7 +1090,7 @@ fn gpu_resident_lockstep_matches_cpu_backend() {
     }
 }
 
-// - functions section                                                                - //
+// - depletion and cmfd tests section                                                 - //
 
 // End to end: device solves against the CPU CMFD
 
@@ -1438,9 +1438,9 @@ fn gpu_coarse_solver_rejects_bad_inputs() {
     assert!(coarse_eigen_iterate(&mut host, &sys.view(), &bad_req, &mut phi).is_err());
 }
 
-// - structures section                                                               - //
+// - wielandt lockstep section                                                        - //
 
-// Device Wielandt solve (the M7b reference eigensolve on the GPU)
+// Device Wielandt solve (reference shifted eigensolve on the GPU)
 
 /// Worst deviations of the device primitives from the host ones seen by the Wielandt lockstep.
 #[derive(Debug, Default)]
@@ -2028,7 +2028,7 @@ fn gpu_wielandt_rejects_bad_inputs() {
     assert!(out.iter().all(|&v| v == 0.0));
 }
 
-// - functions section                                                                - //
+// - nem offload tests section                                                        - //
 
 // NEM accelerator 1G eigensolves on the device
 
@@ -2188,10 +2188,10 @@ fn gpu_resident_wielandt_fallback_matches_cpu_fallback() {
     }
 }
 
-/// M8c Phase 2 on the device: a batch of perturbed `RZ` replicas (cold and warm lanes) solved by
-/// the lockstep batched driver on `GpuBatchedResidentCmfd` (lane-batched PCG). Every lane matches
-/// its single-lane device resident solve (same cycles, |Δk| <= 1e-12; reported bit for bit) and
-/// the CPU batched reference (the M8c parity gate, |Δk| <= 1e-10).
+/// Device lane-batched sweep parity: a batch of perturbed `RZ` replicas (cold and warm lanes)
+/// solved by the lockstep batched driver on `GpuBatchedResidentCmfd` (lane-batched PCG). Every
+/// lane matches its single-lane device resident solve (same cycles, |Δk| <= 1e-12; reported bit
+/// for bit) and the CPU batched reference (parity gate |Δk| <= 1e-10).
 #[test]
 fn gpu_batched_lanes_match_single_lane_device_solves() {
     let Some(g) = gpu("gpu_batched_lanes_match_single_lane_device_solves") else {

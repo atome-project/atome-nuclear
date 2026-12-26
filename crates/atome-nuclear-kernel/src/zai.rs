@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Creusot-verified canonical `ZAI` nuclide encoding and decoding (Milestone 1, `C1`).
+//! Creusot-verified canonical `ZAI` nuclide encoding and decoding (contract `C1`).
 //!
 //! Encodes `(Z, A, M)` triples into `ZAI = 10000 * Z + 10 * A + M` with zero overflow,
 //! proves encode/decode bijectivity over valid IUPAC bounds (`Z <= 118, A <= 300, M <= 9`),

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-//! Milestone 6 Space-Time Neutronics Verification Tests (`ATOME-SPEC-02` Ch. 3 & Ch. 7):
+//! Space-Time Neutronics Verification Tests (`ATOME-SPEC-02` Ch. 3 & Ch. 7):
 //! - 3-stage 5th-order Radau IIA PRK temporal convergence (`p_obs >= 4.7`) and SFR stiffness stability;
 //! - 23-group ANSI/ANS-5.1 decay-heat histories (`Fresh`, finite `T_irr`, `Equilibrium`) & shutdown;
 //! - Verification-mode null-transient conservation (`< 1e-10` over 100 steps for PCQM & Direct BDF-2);
-//! - C14 rejection halving, `MinStepExceeded`, and rollback purity;
+//! - PCQM adaptive rejection halving, `MinStepExceeded`, and rollback purity;
 //! - Direct BDF-2 4-level space-time MMS convergence (`O(h^2 + dt^2)`, `p_obs >= 1.90`) on RZ `SP3`.
 
 #![allow(
@@ -29,6 +29,8 @@ use atome_neutronics::{
     decay_heat_power_from_precursors, init_decay_heat_precursors,
     integrate_prk_radau_iia,
 };
+
+// - tests section                                                                    - //
 
 fn uniform_edges(max_cm: f64, n: usize) -> Vec<f64> {
     (0..=n)

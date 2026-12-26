@@ -29,7 +29,7 @@ use crate::coarse_krylov::{BicgParams, CsrPattern, GmresParams, gmres_inplace};
 use crate::krylov::{dot, eisenstat_walker_tol};
 use crate::sp3::{MeshSparsityPattern, TransportMode, WithinGroupOperator};
 
-// - structures section                                                               - //
+// - coarse face structures section                                                   - //
 
 /// Interior coarse-graph face entry aggregated across `fine_start..fine_end` fine mesh faces.
 pub(super) struct CoarseIntFace {
@@ -105,7 +105,7 @@ pub(super) struct Nem1gCmfdAccel {
 /// preconditioning needs more iterations than the CPU path's `ILU(0)`).
 pub(super) const NEM_OFFLOAD_MAX_INNER: usize = 500;
 
-// - functions section                                                                - //
+// - coarse operator kernels section                                                  - //
 
 pub(super) fn csr_1g_matvec(
     n: usize,
@@ -304,7 +304,7 @@ pub(super) type CoarseGraphParts = (
     Vec<(usize, f64)>,
 );
 
-// - structures section                                                               - //
+// - fine face mapping section                                                        - //
 
 /// Temporary descriptor of one fine interior face mapped onto an ordered coarse node pair `(na < nb)`.
 pub(super) struct FineIntEntry {
@@ -315,7 +315,7 @@ pub(super) struct FineIntEntry {
     pub(super) db: f64,
 }
 
-// - functions section                                                                - //
+// - coarse graph builders section                                                    - //
 
 /// Builds a 1:1 unaggregated coarse `CMFD` graph reusing the fine mesh CSR sparsity and slots.
 pub(super) fn build_coarse_graph_unaggregated(
@@ -416,7 +416,6 @@ pub(super) fn build_coarse_graph_aggregated(
     }
     let mut int_map: HashMap<(usize, usize), Vec<FineIntEntry>> = HashMap::new();
     let mut bnd_map: HashMap<usize, Vec<(usize, f64)>> = HashMap::new();
-    let mut adj: Vec<Vec<usize>> = (0..n_nodes).map(|a| vec![a]).collect();
     for (f_idx, f) in faces.iter().enumerate() {
         if f.area_cm2 <= 0.0 {
             continue;
@@ -449,28 +448,48 @@ pub(super) fn build_coarse_graph_aggregated(
                         db: f.d_owner_cm,
                     });
                 }
-                adj[na].push(nb);
-                adj[nb].push(na);
             }
             FaceKind::Boundary(_) => {
                 bnd_map.entry(na).or_default().push((f_idx, f.area_cm2));
             }
         }
     }
+    let mut int_keys: Vec<(usize, usize)> = int_map.keys().copied().collect();
+    int_keys.sort_unstable();
+    // Build flat counting-sorted CSR directly from deduplicated undirected `int_keys`.
+    let mut deg = vec![1_usize; n_nodes];
+    for &(na, nb) in &int_keys {
+        deg[na] += 1;
+        deg[nb] += 1;
+    }
     let mut indptr = Vec::with_capacity(n_nodes + 1);
-    let mut indices = Vec::new();
-    let mut diag_slots = vec![0_usize; n_nodes];
     indptr.push(0_u32);
-    for (a, nbrs) in adj.iter_mut().enumerate() {
-        nbrs.sort_unstable();
-        nbrs.dedup();
-        for &b in nbrs.iter() {
-            if b == a {
-                diag_slots[a] = indices.len();
-            }
-            indices.push(u32::try_from(b).unwrap_or(u32::MAX));
-        }
-        indptr.push(u32::try_from(indices.len()).unwrap_or(u32::MAX));
+    let mut total_nnz = 0_usize;
+    for &d in &deg {
+        total_nnz += d;
+        indptr.push(u32::try_from(total_nnz).unwrap_or(u32::MAX));
+    }
+    let mut cursor: Vec<usize> =
+        indptr[..n_nodes].iter().map(|&p| u32_to_usize(p)).collect();
+    let mut indices = vec![0_u32; total_nnz];
+    for (a, cur) in cursor.iter_mut().enumerate() {
+        indices[*cur] = u32::try_from(a).unwrap_or(u32::MAX);
+        *cur += 1;
+    }
+    for &(na, nb) in &int_keys {
+        indices[cursor[na]] = u32::try_from(nb).unwrap_or(u32::MAX);
+        cursor[na] += 1;
+        indices[cursor[nb]] = u32::try_from(na).unwrap_or(u32::MAX);
+        cursor[nb] += 1;
+    }
+    let mut diag_slots = vec![0_usize; n_nodes];
+    for (a, slot) in diag_slots.iter_mut().enumerate() {
+        let (rs, re) = csr_row_range(&indptr, a);
+        indices[rs..re].sort_unstable();
+        let target = u32::try_from(a).unwrap_or(u32::MAX);
+        *slot = indices[rs..re]
+            .binary_search(&target)
+            .map_or(rs, |p| rs + p);
     }
     let find_slot = |row: usize, col: usize| -> usize {
         let (rs, re) = csr_row_range(&indptr, row);
@@ -480,8 +499,6 @@ pub(super) fn build_coarse_graph_aggregated(
             .map_or(diag_slots[row], |pos| rs + pos)
     };
     let mut coarse_fine_refs = Vec::new();
-    let mut int_keys: Vec<(usize, usize)> = int_map.keys().copied().collect();
-    int_keys.sort_unstable();
     let mut c_int = Vec::with_capacity(int_keys.len());
     for (na, nb) in int_keys {
         let list = &int_map[&(na, nb)];

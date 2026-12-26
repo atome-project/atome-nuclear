@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_enthalpy_monotone_real": { "prover": "z3", "time": 0.004 }
+    }
+  }
+}

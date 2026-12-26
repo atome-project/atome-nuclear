@@ -15,7 +15,7 @@ documentation = "https://docs.rs/atome-cuda"
 readme = "README.md"
 keywords = ["nuclear", "physics", "cuda", "blackwell", "simulation"]
 categories.workspace = true
-description = "Isolated CUDA / cudarc Blackwell RTX backend scaffold and NVRTC PTX cache for Atome"
+description = "Isolated CUDA / cudarc GPU backend, header-free C++20 kernels, CheckedLaunch descriptors, and NVRTC PTX cache for Atome"
 exclude = [
   "why3find.proofs/",
   "verif/",

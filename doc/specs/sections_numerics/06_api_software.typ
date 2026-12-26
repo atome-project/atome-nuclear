@@ -68,7 +68,7 @@ val map_with_main : ('a : value mod contended portable) 'b 'c.
 
 === Commands and the JEFF-3.3 Processing Chain
 
-The executable `atome_service_a` exposes the commands of @tab:service-a-cmds.
+The executable `atome-ndgen` exposes the commands of @tab:service-a-cmds.
 
 #figure(
   table(

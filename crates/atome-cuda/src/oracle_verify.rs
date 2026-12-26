@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Full 4-suite CPU-oracle parity verification harness for Blackwell RTX (`M8b`).
+//! Full 4-suite CPU-oracle parity verification harness for CUDA GPU kernels.
 //!
 //! Validates every GPU kernel directly against SHA-256-verified fixtures from
 //! `export/cpu_oracle/` (`make dump-oracle`):
@@ -13,7 +13,7 @@ use std::path::Path;
 
 use crate::CudaError;
 
-// - structures section                                                               - //
+// - parity report section                                                            - //
 
 /// Exact parity metrics across all 4 CPU-vs-GPU golden oracle suites.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,7 +44,7 @@ pub struct GpuOracleParityReport {
     pub bytes_moved: usize,
 }
 
-// - functions section                                                                - //
+// - parity helpers section                                                           - //
 
 /// Relative `L_inf` discrepancy `||a - b||_inf / max(||b||_inf, 1e-30)`.
 #[cfg(feature = "cuda")]
@@ -286,7 +286,7 @@ fn verify_suite4_subchannel(
     Ok((max_dt_na, max_dt_pin, bal_err))
 }
 
-// - structures section                                                               - //
+// - oracle context section                                                           - //
 
 /// Full-core operator, core map, mesh, and cross-section bundle context passed into Suite 2 parity checks.
 #[cfg(feature = "cuda")]
@@ -304,7 +304,7 @@ pub struct OracleCoreCtx<'a> {
     pub cells_per_hex: usize,
 }
 
-// - functions section                                                                - //
+// - oracle verification section                                                      - //
 
 /// Runs Suites 1, 3, and 4 + pin reconstruction from Suite 2 on GPU against `oracle_dir`
 /// (executing the full `1G-odCMFD` neutronics solve when supplied with [`OracleCoreCtx`]),
@@ -414,12 +414,13 @@ pub fn verify_gpu_against_cpu_oracle(
 
 /// Evaluates all 4-suite CPU-vs-GPU oracle parity gates, requiring every metric to be finite
 /// so a skipped suite (e.g. `core_ctx == None` yielding `NaN`) can never falsely pass.
+#[cfg(any(feature = "cuda", test))]
 #[must_use]
 #[allow(
     clippy::too_many_arguments,
     reason = "evaluates the complete 4-suite oracle parity gate vector against fixture tolerances"
 )]
-pub fn evaluate_oracle_gates(
+fn evaluate_oracle_gates(
     spmv_max_rel_inf: f64,
     precond_f32_max_rel_inf: f64,
     full_core_dk_eff: f64,

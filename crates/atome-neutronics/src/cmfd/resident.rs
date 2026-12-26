@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Device-resident `odCMFD` driver (`M8b` GPU path, host-emulated for verification).
+//! Device-resident `odCMFD` driver (GPU path, host-emulated for verification).
 //!
 //! [`solve_eigenvalue_cmfd_resident`] runs the cycle of [`super::solve_eigenvalue_cmfd`] on the
 //! aggregated `1G` coarse problem (`CmfdConfig::spatial_block` cells per node, Creusot `C27`), but
@@ -67,7 +67,7 @@ pub use batched::{
     solve_eigenvalue_cmfd_resident_batched_streaming_pipelined,
 };
 
-// - structures section                                                               - //
+// - restriction structures section                                                   - //
 
 /// `1G` restriction of the fine flux onto the aggregation nodes: node flux and collapsed cross
 /// sections (one entry per node) and coarse-face currents `j0` (coarse interior faces, then the
@@ -384,7 +384,7 @@ pub trait ResidentCmfdBackend {
     }
 }
 
-// - structures section                                                               - //
+// - host resident backend section                                                    - //
 
 /// CPU [`ResidentCmfdBackend`] in the CPU driver's exact arithmetic (reference for device backends).
 pub struct HostResidentBackend<'a> {
@@ -746,7 +746,7 @@ impl ResidentCmfdBackend for HostResidentBackend<'_> {
     }
 }
 
-// - functions section                                                                - //
+// - prolongation helpers section                                                     - //
 
 /// Node-level multiplicative prolongation ratios of the `1G` aggregated step: exactly the per-cell
 /// ratios of `prolong_multiplicative` on the node fluxes expanded to their `block` cells (same
@@ -824,7 +824,7 @@ pub fn resident_cmfd_unsupported(
     None
 }
 
-// - structures section                                                               - //
+// - resident buffers section                                                         - //
 
 /// Per-cycle host buffers of the resident driver.
 struct ResidentBuffers {
@@ -861,7 +861,7 @@ struct ResidentProblem<'a> {
     keff_fwd: Option<f64>,
 }
 
-// - functions section                                                                - //
+// - resident drivers section                                                         - //
 
 /// Packs host-side aggregation tables, fine/node geometry, cross sections, and face-member CSR
 /// indices into [`ResidentTables`] for backend upload.

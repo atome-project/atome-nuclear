@@ -14,6 +14,9 @@ members = [
   "crates/atome-th",
   "crates/atome-cuda",
   "crates/atome-sfr",
+  "crates/atome-pwr",
+  "crates/atome-htgr",
+  "crates/atome-msr",
   "crates/atome-sdk",
   "crates/atome-cli",
 ]

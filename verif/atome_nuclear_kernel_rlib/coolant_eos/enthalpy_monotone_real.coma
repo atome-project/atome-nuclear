@@ -1,0 +1,26 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 394 0 394 59 *)
+
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span scoolant_eos = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 392 11 392 39
+let%span scoolant_eos'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 393 10 393 39
+
+use real.Real
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant cp : Real.real
+
+constant t1 : Real.real
+
+constant t2 : Real.real
+
+function enthalpy_monotone_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 394 0 394 59] (cp: Real.real) (t1: Real.real) (t2: Real.real) : ()
+
+goal vc_enthalpy_monotone_real: ([%#scoolant_eos] gt_log_Real cp Real.zero /\ Real.(<) t1 t2)
+  -> ([@stop_split] [@expl:enthalpy_monotone_real ensures] [%#scoolant_eos'0] gt_log_Real (Real.(*) cp (Real.(-) t2 t1)) Real.zero)

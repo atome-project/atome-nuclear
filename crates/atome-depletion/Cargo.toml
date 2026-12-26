@@ -15,7 +15,7 @@ documentation = "https://docs.rs/atome-depletion"
 readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
-description = "Substepped CRAM-14/16 depletion engine and burnup coupling for Atome"
+description = "Substepped CRAM-14/16 depletion engine, multi-cycle burnup, and flux coupling for Atome"
 exclude = [
   "why3find.proofs/",
   "verif/",

@@ -44,6 +44,11 @@ const PSAT_A: f64 = na_psat_c0_f64();
 const PSAT_B: f64 = na_psat_c1_f64();
 const PSAT_C: f64 = na_psat_c2_f64();
 
+/// Reference indefinite enthalpy integral `H(T_m)` `[J/kg]` evaluated at compile time.
+const H_AT_TM: f64 = raw_enthalpy_integral(NA_T_MELT_K);
+/// Upper single-phase specific enthalpy bound `h(T_cp_max)` `[J/kg]` evaluated at compile time.
+const H_MAX: f64 = raw_enthalpy_integral(NA_T_CP_MAX_K) - H_AT_TM;
+
 // - statics section                                                                  - //
 
 /// Cached `(p_sat_min, p_sat_max)` `[MPa]` corresponding to `[NA_T_MELT_K, NA_T_CRIT_K]`.
@@ -52,6 +57,21 @@ static PSAT_MPA_BOUNDS: OnceLock<(f64, f64)> = OnceLock::new();
 // - structures section                                                               - //
 
 /// Pure single-phase liquid sodium EOS (`Fink & Leibowitz, ANL/RE-95/2`).
+///
+/// # Examples
+///
+/// ```
+/// use atome_data::{Kelvin, Pascal};
+/// use atome_th::{CoolantEos, SodiumFinkLeibowitz};
+///
+/// let eos = SodiumFinkLeibowitz;
+/// let t = Kelvin::new(700.0);
+/// let p = Pascal::new(1.0e5);
+/// let h = eos.enthalpy_from_tp(t, p)?;
+/// let t_back = eos.temp_from_hp(h, p)?;
+/// assert!((t_back.get() - 700.0).abs() < 1.0e-9);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SodiumFinkLeibowitz;
 
@@ -61,6 +81,7 @@ impl SodiumFinkLeibowitz {
     ///
     /// # Errors
     /// Returns `ThError` if `t` lies outside `[371.0, 1644.0] K`.
+    #[inline]
     pub fn specific_heat(&self, t: Kelvin) -> Result<f64, ThError> {
         Ok(na_cp_f64(t.get())?)
     }
@@ -71,6 +92,7 @@ impl SodiumFinkLeibowitz {
     ///
     /// # Errors
     /// Returns `ThError::InvalidInput` if `rho_kg_m3` is not finite and strictly positive.
+    #[inline]
     pub fn atom_density_b_cm(rho_kg_m3: f64) -> Result<f64, ThError> {
         if !rho_kg_m3.is_finite() || rho_kg_m3 <= 0.0 {
             return Err(ThError::InvalidInput(format!(
@@ -81,17 +103,17 @@ impl SodiumFinkLeibowitz {
     }
 
     /// Minimum and maximum specific enthalpies `(h_min, h_max)` over `[371.0, 1644.0] K`.
+    #[inline]
     #[must_use]
-    pub fn enthalpy_bounds() -> (JPerKg, JPerKg) {
-        let h0 = raw_enthalpy_integral(NA_T_MELT_K);
-        let h_max = raw_enthalpy_integral(NA_T_CP_MAX_K) - h0;
-        (JPerKg::new(0.0), JPerKg::new(h_max))
+    pub const fn enthalpy_bounds() -> (JPerKg, JPerKg) {
+        (JPerKg::new(0.0), JPerKg::new(H_MAX))
     }
 
     /// Inverts enthalpy `h` at pressure `p` into temperature `[K]`, seeded from `t_guess_k`.
     ///
     /// # Errors
     /// Returns `ThError::InvalidInput` if `p` or `h` lies outside the single-phase sodium domain.
+    #[inline]
     pub fn temp_from_hp_with_guess(
         &self,
         h: JPerKg,
@@ -105,35 +127,31 @@ impl SodiumFinkLeibowitz {
                 "sodium enthalpy {h_val} J/kg must be finite"
             )));
         }
-        let (h_min, h_max) = Self::enthalpy_bounds();
-        let h_lo_val = h_min.get();
-        let h_hi_val = h_max.get();
-        let eps = 1.0e-8 * h_hi_val.max(1.0);
+        let eps = 1.0e-8 * H_MAX;
         // Tiny tolerance accommodates floating-point round-trip noise at the `[T_m, T_cp_max]` edges.
-        if h_val < h_lo_val - eps || h_val > h_hi_val + eps {
+        if h_val < -eps || h_val > H_MAX + eps {
             return Err(ThError::InvalidInput(format!(
-                "sodium enthalpy {h_val} J/kg outside single-phase [0, {h_hi_val:.6}] J/kg"
+                "sodium enthalpy {h_val} J/kg outside single-phase [0, {H_MAX:.6}] J/kg"
             )));
         }
-        if h_val <= h_lo_val {
+        if h_val <= 0.0 {
             return Ok(Kelvin::new(NA_T_MELT_K));
         }
-        if h_val >= h_hi_val {
+        if h_val >= H_MAX {
             return Ok(Kelvin::new(NA_T_CP_MAX_K));
         }
 
-        let h0 = raw_enthalpy_integral(NA_T_MELT_K);
         let mut lo = NA_T_MELT_K;
         let mut hi = NA_T_CP_MAX_K;
         let seed = if t_guess_k.is_finite() {
             t_guess_k
         } else {
-            NA_T_MELT_K + h_val / 1300.0
+            NA_T_MELT_K + (NA_T_CP_MAX_K - NA_T_MELT_K) * (h_val / H_MAX)
         };
         let mut t = seed.clamp(lo + 1.0e-6, hi - 1.0e-6);
 
         for _ in 0..48 {
-            let f = (raw_enthalpy_integral(t) - h0) - h_val;
+            let f = (raw_enthalpy_integral(t) - H_AT_TM) - h_val;
             if f < 0.0 {
                 lo = t;
             } else {
@@ -162,29 +180,36 @@ impl SodiumFinkLeibowitz {
 
 impl CoolantEos for SodiumFinkLeibowitz {
     // required functions
+    #[inline]
     fn enthalpy_from_tp(&self, t: Kelvin, p: Pascal) -> Result<JPerKg, ThError> {
         validate_sodium_pressure(p)?;
-        // Reuse kernel domain validation (`371.0 <= T <= 1644.0 K`).
-        let _ = na_cp_f64(t.get())?;
-        let h = raw_enthalpy_integral(t.get()) - raw_enthalpy_integral(NA_T_MELT_K);
+        let t_k = t.get();
+        if !t_k.is_finite() || !(NA_T_MELT_K..=NA_T_CP_MAX_K).contains(&t_k) {
+            let _ = na_cp_f64(t_k)?;
+        }
+        let h = raw_enthalpy_integral(t_k) - H_AT_TM;
         Ok(JPerKg::new(h))
     }
 
+    #[inline]
     fn temp_from_hp(&self, h: JPerKg, p: Pascal) -> Result<Kelvin, ThError> {
-        let t_guess_k = NA_T_MELT_K + h.get() / 1300.0;
+        let t_guess_k = NA_T_MELT_K + (NA_T_CP_MAX_K - NA_T_MELT_K) * (h.get() / H_MAX);
         self.temp_from_hp_with_guess(h, p, t_guess_k)
     }
 
+    #[inline]
     fn density(&self, t: Kelvin, p: Pascal) -> Result<f64, ThError> {
         validate_sodium_pressure(p)?;
         Ok(na_rho_f64(t.get())?)
     }
 
+    #[inline]
     fn thermal_conductivity(&self, t: Kelvin, p: Pascal) -> Result<f64, ThError> {
         validate_sodium_pressure(p)?;
         Ok(na_k_f64(t.get())?)
     }
 
+    #[inline]
     fn viscosity(&self, t: Kelvin, p: Pascal) -> Result<f64, ThError> {
         validate_sodium_pressure(p)?;
         Ok(na_mu_f64(t.get())?)
@@ -247,11 +272,12 @@ fn psat_mpa_bounds() -> Result<(f64, f64), ThError> {
 
 /// Indefinite integral of `c_p(T)` `[J/kg]` up to an additive constant (`h(T) = H(T) - H(T_m)`).
 #[inline]
-fn raw_enthalpy_integral(t_k: f64) -> f64 {
+const fn raw_enthalpy_integral(t_k: f64) -> f64 {
     CP_C0 * t_k + 0.5 * CP_C1 * t_k * t_k + (CP_C2 / 3.0) * t_k * t_k * t_k - CP_CM2 / t_k
 }
 
 /// Validates that sodium pressure `[Pa]` is finite and strictly positive.
+#[inline]
 fn validate_sodium_pressure(p: Pascal) -> Result<f64, ThError> {
     let p_pa = p.get();
     if !p_pa.is_finite() || p_pa <= 0.0 {

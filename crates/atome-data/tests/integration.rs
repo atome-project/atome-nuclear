@@ -7,9 +7,10 @@
 use std::sync::Arc;
 
 use atome_data::{
-    AssemblyEntry, AssemblyZone, Bsr2x2MatrixF64, ControlRodBank, CoreMap, CsrMatrixF64,
-    DataError, DecayBranching, DecayHeatMetadata, EscapeXsMetadata, FissionYields,
-    MacroXsField, MacroXsState, Manifest, NuclearDataBundle, NuclideData,
+    AssemblyEntry, AssemblyZone, Bsr2x2MatrixF64, COV_MT_ELASTIC, COV_MT_INELASTIC,
+    ControlRodBank, CoreMap, CovarianceReactionTag, CsrMatrixF64, DataError,
+    DecayBranching, DecayHeatMetadata, EscapeXsMetadata, FissionYields, MacroXsField,
+    MacroXsState, Manifest, NuclearDataBundle, NuclideCovariance, NuclideData,
     TransmutationBranching, canonical_sector120_coord,
     encode_strictly_ascending_f64_keys, f64_order_key, find_bracket_f64,
 };
@@ -270,5 +271,133 @@ fn nuclear_data_bundle_and_macro_xs_field_public_roundtrip() -> Result<(), DataE
     assert_eq!(xs.n_cells, 4);
     assert!((xs.sig_t(1, 0) - 0.2).abs() < 1.0e-15);
     assert!(xs.sig_t(0, 0).abs() < 1.0e-15);
+    Ok(())
+}
+
+#[test]
+fn schema_210_and_300_upscatter_and_separate_covariance_tags() -> Result<(), DataError> {
+    let escape = EscapeXsMetadata {
+        bell_factor: 1.2,
+        mean_chord_cm: vec![1.0],
+        dancoff: vec![0.2; 2],
+        sigma_e_cm_inv: vec![0.8; 2],
+    };
+
+    for schema in ["2.1.0", "3.0.0"] {
+        let mut manifest = minimal_manifest(vec![1.0e7, 1.0e5, 1.0e-5]);
+        manifest.schema_version = schema.to_string();
+        manifest.legendre_order_max = 1;
+        manifest.allow_upscatter = true;
+
+        let mut nuc = minimal_nuclide();
+        // g0 diag = 10 - 3 = 7.0; g1 diag = 12 - 6 - 0.5 = 5.5, P0 upscatter (1->0) = 0.5.
+        nuc.scatter_l = vec![
+            CsrMatrixF64 {
+                n_rows: 2,
+                n_cols: 2,
+                indptr: vec![0, 2, 3],
+                indices: vec![0, 1, 1],
+                values: vec![7.0, 0.5, 5.5],
+            },
+            CsrMatrixF64 {
+                n_rows: 2,
+                n_cols: 2,
+                indptr: vec![0, 2, 3],
+                indices: vec![0, 1, 1],
+                values: vec![0.3, -0.1, 0.2],
+            },
+        ];
+
+        let mut rel_cov = vec![0.0_f64; 16];
+        let mut factor = vec![0.0_f64; 16];
+        for (i, s) in [0.02_f64, 0.04, 0.06, 0.08].into_iter().enumerate() {
+            rel_cov[i * 4 + i] = s * s;
+            factor[i * 4 + i] = s;
+        }
+        let cov = NuclideCovariance {
+            zai: 922_350,
+            reactions: vec![COV_MT_ELASTIC, COV_MT_INELASTIC],
+            n_groups: 2,
+            rel_cov,
+            factor,
+            clip_frobenius_rel: 0.0,
+        };
+
+        let bundle = NuclearDataBundle::try_new(
+            manifest.clone(),
+            vec![1.0e-9, 1.0e-7],
+            escape.clone(),
+            DecayHeatMetadata::ans51_default_23(),
+            None,
+            vec![nuc.clone()],
+        )?
+        .with_covariances(vec![cov])?;
+
+        assert!(bundle.manifest().supports_covariances());
+        assert!(bundle.manifest().supports_thermal_upscatter_schema());
+        assert!(bundle.has_upscatter_entries());
+        let stored_cov = &bundle.covariances()[0];
+        assert!(stored_cov.has_separate_elastic_inelastic());
+        assert_eq!(
+            stored_cov.reaction_tags(),
+            vec![
+                CovarianceReactionTag::Elastic,
+                CovarianceReactionTag::Inelastic
+            ]
+        );
+        let el_std = stored_cov
+            .reaction_group_rel_std(COV_MT_ELASTIC)
+            .ok_or_else(|| DataError::InvalidBundle("missing MT=2 std".to_string()))?;
+        assert!((el_std[0] - 0.02).abs() < 1.0e-12);
+        let inel_blk = stored_cov
+            .reaction_block_rel_cov(COV_MT_INELASTIC)
+            .ok_or_else(|| DataError::InvalidBundle("missing MT=4 block".to_string()))?;
+        assert!((inel_blk[3] - 0.0064).abs() < 1.0e-12);
+
+        // Negative P0 upscatter rejected on 2.1.0 and 3.0.0.
+        let mut neg_nuc = nuc.clone();
+        neg_nuc.scatter_l[0].values = vec![7.0, -0.2, 6.2];
+        assert!(matches!(
+            NuclearDataBundle::try_new(
+                manifest.clone(),
+                vec![1.0e-9, 1.0e-7],
+                escape.clone(),
+                DecayHeatMetadata::ans51_default_23(),
+                None,
+                vec![neg_nuc],
+            ),
+            Err(DataError::InvalidBundle(_))
+        ));
+
+        // allow_upscatter = false rejects nonzero upscatter.
+        let mut dis_manifest = manifest;
+        dis_manifest.allow_upscatter = false;
+        assert!(matches!(
+            NuclearDataBundle::try_new(
+                dis_manifest,
+                vec![1.0e-9, 1.0e-7],
+                escape.clone(),
+                DecayHeatMetadata::ans51_default_23(),
+                None,
+                vec![nuc],
+            ),
+            Err(DataError::InvalidBundle(_))
+        ));
+    }
+
+    // Unsupported schema 4.0.0 rejected.
+    let mut bad_manifest = minimal_manifest(vec![1.0e7, 1.0e5, 1.0e-5]);
+    bad_manifest.schema_version = "4.0.0".to_string();
+    assert!(matches!(
+        NuclearDataBundle::try_new(
+            bad_manifest,
+            vec![1.0e-9, 1.0e-7],
+            escape,
+            DecayHeatMetadata::ans51_default_23(),
+            None,
+            vec![minimal_nuclide()],
+        ),
+        Err(DataError::InvalidBundle(_))
+    ));
     Ok(())
 }

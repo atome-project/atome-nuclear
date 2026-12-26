@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Creusot-verified Bateman matrix indexing and non-negative nuclide density clamping (Milestone 4, C9).
+//! Creusot-verified Bateman matrix indexing and non-negative nuclide density clamping (contract `C9`).
 //!
 //! Single source of truth for `ATOME-SPEC-01` Sec. 4.1 (`P2`) & `ATOME-SPEC-02` Sec. 4.2 (`alg:cram16`):
 //! - Proves assembled Bateman triplet and canonical CSR indices stay strictly `< N_nuc` with sorted rows
@@ -48,6 +48,15 @@ pub fn bateman_triplets_in_bounds(n_nuc: Int, rows: Seq<u32>, cols: Seq<u32>) ->
 
 /// Validates Bateman `(row, col)` triplet arrays in `O(nnz)` time and proves equivalence to
 /// `bateman_triplets_in_bounds`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_nuclear_kernel::bateman::validate_bateman_triplets;
+///
+/// assert!(validate_bateman_triplets(3, &[0, 1, 2], &[0, 0, 1]));
+/// assert!(!validate_bateman_triplets(3, &[0, 3], &[0, 1]));
+/// ```
 #[requires(n_nuc@ <= u32::MAX@)]
 #[ensures(result == bateman_triplets_in_bounds(n_nuc@, rows@, cols@))]
 #[must_use]

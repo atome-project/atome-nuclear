@@ -44,6 +44,16 @@ pub enum SnQuadrature {
 }
 
 /// Legendre scattering expansion order in `S_N`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_neutronics::SnScatterOrder;
+///
+/// assert_eq!(SnScatterOrder::P0Transport.n_moments(), 1);
+/// assert_eq!(SnScatterOrder::P1.n_moments(), 4);
+/// assert_eq!(SnScatterOrder::P3.n_moments(), 16);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SnScatterOrder {
     /// Isotropic (`l = 0`) using transport-corrected `Sigma_tr` and adjusted self-scatter.
@@ -74,7 +84,7 @@ impl SnScatterOrder {
     }
 }
 
-// - structures section                                                               - //
+// - anisotropic scatter section                                                      - //
 
 /// Material-deduplicated anisotropic Legendre scattering matrices `Sigma_{s,l}(g' -> g)`
 /// stored WITHOUT the `(2l + 1)` prefactor (matching `OpenMC` `LegendreFilter` and `NJOY` `GENDF`).
@@ -345,7 +355,7 @@ pub struct DiscreteAngle {
     pub sh: [f64; 16],
 }
 
-// - functions section                                                                - //
+// - spherical harmonics section                                                      - //
 
 /// Evaluates all `16` Schmidt semi-normalized real spherical harmonics `R_{l,m}(Omega)`
 /// for `l = 0..=3` such that `sum_{m} R_{l,m}(a) R_{l,m}(b) = P_l(a . b)` identically.
@@ -396,7 +406,7 @@ const fn moment_degree(idx: usize) -> usize {
     }
 }
 
-// - functions section                                                                - //
+// - quadrature builders section                                                      - //
 
 /// Computes `n`-point Gauss-Legendre nodes and weights on `[-1, 1]` via Newton-Raphson.
 fn gauss_legendre_nodes(n: usize) -> Result<(Vec<f64>, Vec<f64>), NeutronicsError> {
@@ -640,7 +650,7 @@ fn solve_3x3(mut a: [[f64; 3]; 3], mut b: [f64; 3]) -> Result<[f64; 3], Neutroni
 
 // 2D Polygon + 3D Extruded Prism Geometry & DAG Sweeping Order
 
-// - structures section                                                               - //
+// - polygon geometry section                                                         - //
 
 /// Precomputed 2D polygon edge geometry in centroid-centered coordinates normalized by `sqrt(area)`.
 #[derive(Clone, Copy, Debug)]
@@ -684,7 +694,7 @@ struct Geom2dCache {
     ax_face_3d_idx: Vec<usize>,
 }
 
-// - functions section                                                                - //
+// - polygon moments section                                                          - //
 
 /// Computes polygon area `[cm^2]` and dimensionless second moments `(I_xx, I_xy, I_yy)` by
 /// midpoint quadrature over centroid-fan sub-triangles (exact for quadratic polynomials).
@@ -898,6 +908,10 @@ fn build_geom_2d_cache(mesh: &HexZMesh) -> Result<Geom2dCache, NeutronicsError> 
 }
 
 /// Computes an acyclic Kahn topological sweep order of 2D cells for ordinate `(dx, dy)`.
+///
+/// Builds the directed downwind adjacency graph in two flat CSR passes (`out_deg` prefix
+/// sum + cursor fill into `adj_dst`) rather than `Vec<Vec<usize>>` to avoid per-cell heap
+/// allocations across all discrete angles.
 fn build_2d_topo_order(
     geom: &Geom2dCache,
     dx: f64,
@@ -905,16 +919,38 @@ fn build_2d_topo_order(
 ) -> Result<Vec<usize>, NeutronicsError> {
     let n2d = geom.n2d;
     let mut in_deg = vec![0_u32; n2d];
-    let mut adj: Vec<Vec<usize>> = vec![Vec::new(); n2d];
+    let mut out_deg = vec![0_u32; n2d];
     for lf in &geom.lat_faces {
         if let Some(nei) = lf.neighbor {
             let dot_val = dx * lf.n_own[0] + dy * lf.n_own[1];
             if dot_val > 1.0e-13 {
-                adj[lf.owner].push(nei);
+                out_deg[lf.owner] += 1;
                 in_deg[nei] += 1;
             } else if dot_val < -1.0e-13 {
-                adj[nei].push(lf.owner);
+                out_deg[nei] += 1;
                 in_deg[lf.owner] += 1;
+            }
+        }
+    }
+    let mut adj_ptr = Vec::with_capacity(n2d + 1);
+    adj_ptr.push(0_usize);
+    for &d in &out_deg {
+        adj_ptr.push(adj_ptr[adj_ptr.len() - 1] + u32_to_usize(d));
+    }
+    let total_edges = adj_ptr[n2d];
+    let mut adj_dst = vec![0_usize; total_edges];
+    let mut cursor = adj_ptr[..n2d].to_vec();
+    for lf in &geom.lat_faces {
+        if let Some(nei) = lf.neighbor {
+            let dot_val = dx * lf.n_own[0] + dy * lf.n_own[1];
+            if dot_val > 1.0e-13 {
+                let p = cursor[lf.owner];
+                adj_dst[p] = nei;
+                cursor[lf.owner] = p + 1;
+            } else if dot_val < -1.0e-13 {
+                let p = cursor[nei];
+                adj_dst[p] = lf.owner;
+                cursor[nei] = p + 1;
             }
         }
     }
@@ -927,7 +963,7 @@ fn build_2d_topo_order(
     let mut order = Vec::with_capacity(n2d);
     while let Some(u) = queue.pop_front() {
         order.push(u);
-        for &v in &adj[u] {
+        for &v in &adj_dst[adj_ptr[u]..adj_ptr[u + 1]] {
             in_deg[v] -= 1;
             if in_deg[v] == 0 {
                 queue.push_back(v);
@@ -1146,7 +1182,7 @@ fn solve_dgfem_prism(
 
 // SnProblem: precomputed mesh/XS/scattering/CMFD workspace
 
-// - structures section                                                               - //
+// - cmfd coupling data section                                                       - //
 
 /// Per-group scalar `CMFD` matrix and `IC(0)` preconditioner cached across `odCMFD` updates.
 struct GroupCmfdData {
@@ -1157,11 +1193,11 @@ struct GroupCmfdData {
 // - types section                                                                    - //
 
 /// Output of [`build_scaled_scatter_mats`]: `(cell_mat, mats_scaled, sig_t_eff)`.
-type ScaledMatsBuild = (Vec<u32>, Vec<Vec<Vec<f64>>>, Vec<f64>);
+type ScaledMatsBuild = (Vec<u32>, Vec<f64>, Vec<f64>);
 /// Output of [`SnProblem::solve_impl`]: `(solution, optional angular flux, angles)`.
 type SnSolveOut = (SnEigenSolution, Option<Vec<f64>>, Vec<DiscreteAngle>);
 
-// - structures section                                                               - //
+// - angle accumulators section                                                       - //
 
 /// Per-thread scratch accumulator for angular moments and lateral/axial net face currents.
 struct AngleGroupAcc {
@@ -1183,13 +1219,16 @@ struct SnProblem<'a> {
     nz: usize,
     geom2d: Geom2dCache,
     angles: Vec<DiscreteAngle>,
-    topo_orders: Vec<Vec<usize>>,
+    /// Contiguous flat topological sweep orders `[m_idx * n2d .. (m_idx + 1) * n2d]`.
+    topo_orders: Vec<usize>,
     n_moms: usize,
     l_max: usize,
     sig_t_eff: Vec<f64>,
     cell_mat: Vec<u32>,
-    /// `mats[mat][l][dst * ng + src]` already multiplied by `(2l + 1)`!
-    mats_scaled: Vec<Vec<Vec<f64>>>,
+    /// Contiguous flat `(2l + 1)`-scaled scattering tables:
+    /// `[(mat * (l_max + 1) + l) * ng * ng + dst * ng + src]`.
+    mats_scaled: Vec<f64>,
+    n_mats: usize,
     pattern: MeshSparsityPattern,
     config: &'a SnConfig,
 }
@@ -1215,9 +1254,9 @@ impl<'a> SnProblem<'a> {
         let nz = mesh.nz();
         let geom2d = build_geom_2d_cache(mesh)?;
         let angles = build_quadrature(config.quadrature)?;
-        let mut topo_orders = Vec::with_capacity(angles.len());
+        let mut topo_orders = Vec::with_capacity(angles.len() * geom2d.n2d);
         for ang in &angles {
-            topo_orders.push(build_2d_topo_order(&geom2d, ang.dir[0], ang.dir[1])?);
+            topo_orders.extend(build_2d_topo_order(&geom2d, ang.dir[0], ang.dir[1])?);
         }
 
         let l_max = config.scatter_order.max_l();
@@ -1242,6 +1281,7 @@ impl<'a> SnProblem<'a> {
 
         let (cell_mat, mats_scaled, sig_t_eff) =
             build_scaled_scatter_mats(xs, aniso, config.scatter_order)?;
+        let n_mats = mats_scaled.len() / ((l_max + 1) * ng * ng).max(1);
         let pattern = MeshSparsityPattern::build(mesh)?;
 
         Ok(Self {
@@ -1258,12 +1298,27 @@ impl<'a> SnProblem<'a> {
             sig_t_eff,
             cell_mat,
             mats_scaled,
+            n_mats,
             pattern,
             config,
         })
     }
 
     // functions
+    /// Borrows the flat `(2l + 1)`-scaled `ng x ng` scattering table for `(mat, l)`.
+    #[inline]
+    fn mat_l(&self, mat: usize, l: usize) -> &[f64] {
+        let ng_sq = self.ng * self.ng;
+        let off = (mat * (self.l_max + 1) + l) * ng_sq;
+        &self.mats_scaled[off..off + ng_sq]
+    }
+
+    /// Flat stride (`n_cells * n_moms`) between consecutive energy groups in `phi_lm`.
+    #[inline]
+    fn phi_g_stride(&self) -> usize {
+        self.n_cells * self.n_moms
+    }
+
     /// Assembles the parallel per-cell real-SH moment source (fission for `m == 0` plus `P_0..P_L`
     /// in-scatter) for group `g`.
     fn build_group_source(
@@ -1271,24 +1326,23 @@ impl<'a> SnProblem<'a> {
         g: usize,
         keff: f64,
         fiss_dofs: &[[f64; 4]],
-        phi_lm: &[Vec<[f64; 4]>],
+        phi_lm: &[[f64; 4]],
         out_src: &mut [[f64; 4]],
     ) {
         let inv_k = 1.0 / keff;
         let ng = self.ng;
         let n_moms = self.n_moms;
         let l_max = self.l_max;
+        let g_stride = self.phi_g_stride();
         out_src
             .par_chunks_mut(n_moms)
             .enumerate()
             .for_each(|(cell, dst_slice)| {
                 let chi_g = self.xs.chi(cell, g);
                 let mat = u32_to_usize(self.cell_mat[cell]);
-                let tables = &self.mats_scaled[mat];
                 for m in 0..n_moms {
                     let deg = moment_degree(m);
                     let row_off = g * ng;
-                    let s_row = &tables[deg][row_off..row_off + ng];
                     let mut acc = if m == 0 {
                         let f = fiss_dofs[cell];
                         let w = chi_g * inv_k;
@@ -1297,11 +1351,12 @@ impl<'a> SnProblem<'a> {
                         [0.0; 4]
                     };
                     if deg <= l_max {
+                        let s_row = &self.mat_l(mat, deg)[row_off..row_off + ng];
                         for (src_g, &sg) in s_row.iter().enumerate() {
                             if sg == 0.0 {
                                 continue;
                             }
-                            let p = phi_lm[src_g][cell * n_moms + m];
+                            let p = phi_lm[src_g * g_stride + cell * n_moms + m];
                             acc[0] += sg * p[0];
                             acc[1] += sg * p[1];
                             acc[2] += sg * p[2];
@@ -1354,7 +1409,7 @@ impl<'a> SnProblem<'a> {
             for m_idx in a_start..a_end {
                 let m_local = m_idx - a_start;
                 let ang = &self.angles[m_idx];
-                let order = &self.topo_orders[m_idx];
+                let order = &self.topo_orders[m_idx * n2d..(m_idx + 1) * n2d];
                 acc.ax_buf.fill([0.0; 3]);
                 let upward = ang.dir[2] >= 0.0;
                 let sigma_out = if upward { 1.0 } else { -1.0 };
@@ -1483,14 +1538,15 @@ impl<'a> SnProblem<'a> {
     }
 
     /// Computes cell-wise `4`-DOF fission source moments `sum_g nu_sig_f[c, g] * phi_0[c, g]`.
-    fn compute_fission_dofs(&self, phi_lm: &[Vec<[f64; 4]>], fiss_dofs: &mut [[f64; 4]]) {
+    fn compute_fission_dofs(&self, phi_lm: &[[f64; 4]], fiss_dofs: &mut [[f64; 4]]) {
         let n_moms = self.n_moms;
+        let g_stride = self.phi_g_stride();
         fiss_dofs.par_iter_mut().enumerate().for_each(|(cell, f)| {
             let nsf = self.xs.cell_nu_sig_f(cell);
             let mut acc = [0.0_f64; 4];
             for (g, &vg) in nsf.iter().enumerate() {
                 if vg != 0.0 {
-                    let p = phi_lm[g][cell * n_moms];
+                    let p = phi_lm[g * g_stride + cell * n_moms];
                     acc[0] += vg * p[0];
                     acc[1] += vg * p[1];
                     acc[2] += vg * p[2];
@@ -1504,7 +1560,7 @@ impl<'a> SnProblem<'a> {
     /// Normalizes flux moments and optional face currents so integrated `|fiss_dofs[0] * V|` is `1.0`.
     fn normalize_phi_and_currents(
         &self,
-        phi_lm: &mut [Vec<[f64; 4]>],
+        phi_lm: &mut [[f64; 4]],
         fiss_dofs: &mut [[f64; 4]],
         lat_j0: Option<&mut [f64]>,
         ax_j0: Option<&mut [f64]>,
@@ -1517,11 +1573,9 @@ impl<'a> SnProblem<'a> {
             .sum();
         if tot_f > 0.0 {
             let inv = 1.0 / tot_f;
-            for pg in phi_lm.iter_mut() {
-                for slot in pg.iter_mut() {
-                    for d in slot.iter_mut() {
-                        *d *= inv;
-                    }
+            for slot in phi_lm.iter_mut() {
+                for d in slot.iter_mut() {
+                    *d *= inv;
                 }
             }
             if let Some(lj) = lat_j0 {
@@ -1544,15 +1598,16 @@ impl<'a> SnProblem<'a> {
     /// worst `(cell, group, cur, old)` diagnostic tuple.
     fn compute_outer_diffs(
         &self,
-        phi_lm: &[Vec<[f64; 4]>],
+        phi_lm: &[[f64; 4]],
         fiss_dofs: &[[f64; 4]],
         prev_phi0: &[f64],
         prev_fiss0: &[f64],
     ) -> (f64, f64, usize, usize, f64, f64) {
         let ng = self.ng;
         let n_moms = self.n_moms;
+        let g_stride = self.phi_g_stride();
         let mut phi_max = 1.0e-30_f64;
-        for pg in phi_lm.iter().take(ng) {
+        for pg in phi_lm.chunks_exact(g_stride).take(ng) {
             for slot in pg.chunks_exact(n_moms) {
                 phi_max = phi_max.max(slot[0][0].abs());
             }
@@ -1565,7 +1620,7 @@ impl<'a> SnProblem<'a> {
         let mut worst_old = 0.0_f64;
         for (c, prev_cell) in prev_phi0.chunks_exact(ng).enumerate() {
             for (g, &old) in prev_cell.iter().enumerate() {
-                let cur = phi_lm[g][c * n_moms][0];
+                let cur = phi_lm[g * g_stride + c * n_moms][0];
                 let scale = cur.abs().max(old.abs()).max(phi_floor);
                 let rel = (cur - old).abs() / scale;
                 if rel > max_phi_diff {
@@ -1600,9 +1655,10 @@ impl<'a> SnProblem<'a> {
 
     /// Applies cell/group multiplicative `CMFD` prolongation ratios uniformly to all SH moments and
     /// `DGFEM` DOFs of each `(cell, group)`.
-    fn apply_cmfd_scales(&self, phi_lm: &mut [Vec<[f64; 4]>], scale_cg: &[f64]) {
+    fn apply_cmfd_scales(&self, phi_lm: &mut [[f64; 4]], scale_cg: &[f64]) {
         let ng = self.ng;
-        for (g, pg) in phi_lm.iter_mut().enumerate() {
+        let g_stride = self.phi_g_stride();
+        for (g, pg) in phi_lm.chunks_exact_mut(g_stride).enumerate() {
             for (c, cell_moms) in pg.chunks_exact_mut(self.n_moms).enumerate() {
                 let ratio = scale_cg[c * ng + g];
                 for mom_dofs in cell_moms {
@@ -1638,18 +1694,19 @@ impl<'a> SnProblem<'a> {
             None
         };
 
-        let mut phi_lm: Vec<Vec<[f64; 4]>> = vec![vec![[0.0; 4]; nc * self.n_moms]; ng];
+        let g_stride = self.phi_g_stride();
+        let mut phi_lm: Vec<[f64; 4]> = vec![[0.0; 4]; ng * g_stride];
         let valid_guess =
             init_guess.filter(|(p, k)| p.len() == nc * ng && *k > 0.0 && k.is_finite());
         let mut keff = if let Some((phi0_init, k_init)) = valid_guess {
-            for (g, pg) in phi_lm.iter_mut().enumerate() {
+            for (g, pg) in phi_lm.chunks_exact_mut(g_stride).enumerate() {
                 for (c, slot) in pg.chunks_exact_mut(self.n_moms).enumerate() {
                     slot[0][0] = phi0_init[c * ng + g];
                 }
             }
             k_init
         } else {
-            for (g, pg) in phi_lm.iter_mut().enumerate() {
+            for (g, pg) in phi_lm.chunks_exact_mut(g_stride).enumerate() {
                 let init_v = (0..self.xs.n_cells)
                     .map(|c| self.xs.chi(c, g))
                     .sum::<f64>()
@@ -1708,7 +1765,7 @@ impl<'a> SnProblem<'a> {
                 .for_each(|(p, f)| *p = f[0]);
             for (c, prev_cell) in prev_phi0.chunks_exact_mut(ng).enumerate() {
                 for (g, dst) in prev_cell.iter_mut().enumerate() {
-                    *dst = phi_lm[g][c * self.n_moms][0];
+                    *dst = phi_lm[g * g_stride + c * self.n_moms][0];
                 }
             }
             let k_prev = keff;
@@ -1738,7 +1795,7 @@ impl<'a> SnProblem<'a> {
                             None
                         },
                     );
-                    phi_lm[g].copy_from_slice(&phi_g_new);
+                    phi_lm[g * g_stride..(g + 1) * g_stride].copy_from_slice(&phi_g_new);
                 }
                 self.compute_fission_dofs(&phi_lm, &mut fiss_dofs);
             }
@@ -1822,7 +1879,7 @@ impl<'a> SnProblem<'a> {
         let mut phi0 = vec![0.0_f64; nc * ng];
         for (c, phi_cell) in phi0.chunks_exact_mut(ng).enumerate() {
             for (g, dst) in phi_cell.iter_mut().enumerate() {
-                *dst = phi_lm[g][c * self.n_moms][0];
+                *dst = phi_lm[g * g_stride + c * self.n_moms][0];
             }
         }
         let face_j0 = self.pack_face_j0(&lat_j0, &ax_j0);
@@ -1847,7 +1904,7 @@ impl<'a> SnProblem<'a> {
     /// Returns `(keff, total_leakage)` from exact global neutron balance `P / (net_removal + leakage)`.
     fn global_balance_keff(
         &self,
-        phi_lm: &[Vec<[f64; 4]>],
+        phi_lm: &[[f64; 4]],
         fiss_dofs: &[[f64; 4]],
         lat_j0: &[f64],
         ax_j0: &[f64],
@@ -1855,6 +1912,7 @@ impl<'a> SnProblem<'a> {
         let vols = self.mesh.cell_volumes();
         let ng = self.ng;
         let n_moms = self.n_moms;
+        let g_stride = self.phi_g_stride();
         let n2d = self.geom2d.n2d;
         let nz = self.nz;
         let nf2 = self.geom2d.lat_faces.len();
@@ -1862,11 +1920,9 @@ impl<'a> SnProblem<'a> {
         let p_tot: f64 = fiss_dofs.iter().zip(vols).map(|(f, &v)| f[0] * v).sum();
 
         let mut net_rem = 0.0_f64;
-        let mat_col_sums: Vec<f64> = self
-            .mats_scaled
-            .iter()
-            .flat_map(|m| {
-                let s0 = &m[0];
+        let mat_col_sums: Vec<f64> = (0..self.n_mats)
+            .flat_map(|mat| {
+                let s0 = self.mat_l(mat, 0);
                 (0..ng).map(move |g| {
                     let mut sum = 0.0_f64;
                     for dst in 0..ng {
@@ -1880,7 +1936,7 @@ impl<'a> SnProblem<'a> {
             let mat = u32_to_usize(self.cell_mat[c]);
             let cs_base = mat * ng;
             for g in 0..ng {
-                let p = phi_lm[g][c * n_moms][0];
+                let p = phi_lm[g * g_stride + c * n_moms][0];
                 let st = self.sig_t_eff[c * ng + g];
                 net_rem += v * (st - mat_col_sums[cs_base + g]) * p;
             }
@@ -1937,12 +1993,13 @@ impl<'a> SnProblem<'a> {
     fn cmfd_step(
         &self,
         keff_init: f64,
-        phi_lm: &[Vec<[f64; 4]>],
+        phi_lm: &[[f64; 4]],
         lat_j0: &[f64],
         ax_j0: &[f64],
     ) -> Result<(f64, Vec<f64>), NeutronicsError> {
         let nc = self.n_cells;
         let ng = self.ng;
+        let g_stride = self.phi_g_stride();
         let faces = self.mesh.faces();
         let vols = self.mesh.cell_volumes();
         let pat_indptr = self.pattern.indptr();
@@ -1953,7 +2010,7 @@ impl<'a> SnProblem<'a> {
         let mut phi_mg = vec![0.0_f64; nc * ng];
         for (c, dst_cell) in phi_mg.chunks_exact_mut(ng).enumerate() {
             for (g, dst) in dst_cell.iter_mut().enumerate() {
-                *dst = phi_lm[g][c * self.n_moms][0].max(1.0e-30);
+                *dst = phi_lm[g * g_stride + c * self.n_moms][0].max(1.0e-30);
             }
         }
 
@@ -2099,7 +2156,7 @@ impl<'a> SnProblem<'a> {
             for (g, g_op) in g_ops.iter().enumerate() {
                 for (c, &f_val) in fiss_mg.iter().enumerate() {
                     let mat = u32_to_usize(self.cell_mat[c]);
-                    let s_row = &self.mats_scaled[mat][0][g * ng..(g + 1) * ng];
+                    let s_row = &self.mat_l(mat, 0)[g * ng..(g + 1) * ng];
                     let mut s_off = 0.0_f64;
                     for (src_g, &val) in s_row.iter().enumerate() {
                         if src_g != g && val != 0.0 {
@@ -2132,7 +2189,7 @@ impl<'a> SnProblem<'a> {
         let mut scales = vec![1.0_f64; nc * ng];
         for (c, sc_cell) in scales.chunks_exact_mut(ng).enumerate() {
             for (g, dst) in sc_cell.iter_mut().enumerate() {
-                let raw_p = phi_lm[g][c * self.n_moms][0];
+                let raw_p = phi_lm[g * g_stride + c * self.n_moms][0];
                 if raw_p > 1.0e-30 {
                     let raw_ratio = (phi_mg[c * ng + g] / raw_p).clamp(0.1, 10.0);
                     *dst = 1.0 + omega * (raw_ratio - 1.0);
@@ -2173,7 +2230,7 @@ impl<'a> SnProblem<'a> {
             let mut f_sum = 0.0_f64;
             let mut abs_sum = 0.0_f64;
             let mat = u32_to_usize(self.cell_mat[c]);
-            let s0 = &self.mats_scaled[mat][0];
+            let s0 = self.mat_l(mat, 0);
             for g in 0..ng {
                 let p = phi_buf[c * ng + g];
                 p_sum += p;
@@ -2359,7 +2416,7 @@ impl<'a> SnProblem<'a> {
     }
 }
 
-// - functions section                                                                - //
+// - coarse bicgstab section                                                          - //
 
 /// Right-preconditioned `BiCGSTAB` on a square `CsrMatrixF64`.
 fn bicgstab_csr_precond(
@@ -2441,6 +2498,7 @@ fn bicgstab_csr_precond(
 /// `(2l + 1)` Legendre factors pre-multiplied and transport-corrected diagonal in `P0Transport`.
 #[allow(
     clippy::too_many_lines,
+    clippy::cognitive_complexity,
     reason = "deduplicates per-cell P0 and consistent Sigma_t1-adjusted P1/P3 scattering tables"
 )]
 fn build_scaled_scatter_mats(
@@ -2448,17 +2506,20 @@ fn build_scaled_scatter_mats(
     aniso: Option<&SnAnisoScatter>,
     order: SnScatterOrder,
 ) -> Result<ScaledMatsBuild, NeutronicsError> {
+    use std::hash::{Hash, Hasher};
     let ng = xs.n_groups;
     let nc = xs.n_cells;
+    let ng_sq = ng * ng;
     let l_max = order.max_l();
+    let stride_mat = (l_max + 1) * ng_sq;
     let mut sig_t_eff = xs.expand_state_array(xs.state_sig_t(), ng);
 
     if matches!(order, SnScatterOrder::P0Transport) {
-        use std::hash::{Hash, Hasher};
         // Deduplicate by s0 CSR bit-pattern + (sig_t - sig_tr) adjustment on the diagonal.
         let mut buckets: std::collections::HashMap<u64, Vec<u32>> =
             std::collections::HashMap::new();
-        let mut reps: Vec<(usize, Vec<u64>)> = Vec::new();
+        let mut rep_cells: Vec<usize> = Vec::new();
+        let mut rep_diags: Vec<u64> = Vec::new();
         let mut cell_mat = Vec::with_capacity(nc);
         let mut mats = Vec::new();
         let mut state_to_mid: Vec<Option<u32>> = vec![None; xs.n_states()];
@@ -2494,9 +2555,11 @@ fn build_scaled_scatter_mats(
             let h = hasher.finish();
             let hit = buckets.get(&h).and_then(|cands| {
                 cands.iter().copied().find(|&cid| {
-                    let (rep_c, ref rep_diag) = reps[u32_to_usize(cid)];
+                    let cu = u32_to_usize(cid);
+                    let rep_c = rep_cells[cu];
+                    let rep_diag = &rep_diags[cu * ng..(cu + 1) * ng];
                     let rep_csr = xs.sig_s0_cell(rep_c);
-                    rep_diag.as_slice() == diag_adj.as_slice()
+                    rep_diag == diag_adj.as_slice()
                         && rep_csr.indptr == s0_csr.indptr
                         && rep_csr.indices == s0_csr.indices
                         && rep_csr.values.len() == s0_csr.values.len()
@@ -2510,8 +2573,10 @@ fn build_scaled_scatter_mats(
             let mid = if let Some(id) = hit {
                 id
             } else {
-                let id = usize_to_u32(mats.len())?;
-                let mut dense0 = vec![0.0_f64; ng * ng];
+                let id = usize_to_u32(rep_cells.len())?;
+                let base_off = mats.len();
+                mats.resize(base_off + ng_sq, 0.0_f64);
+                let dense0 = &mut mats[base_off..base_off + ng_sq];
                 for dst in 0..ng {
                     let (rs, re) = csr_row_range(&s0_csr.indptr, dst);
                     for (&src_u, &v) in
@@ -2522,8 +2587,8 @@ fn build_scaled_scatter_mats(
                     let d_tr = st_c[dst] - sig_t_eff[c * ng + dst];
                     dense0[dst * ng + dst] -= d_tr;
                 }
-                mats.push(vec![dense0]);
-                reps.push((c, diag_adj.clone()));
+                rep_cells.push(c);
+                rep_diags.extend_from_slice(&diag_adj);
                 buckets.entry(h).or_default().push(id);
                 id
             };
@@ -2538,11 +2603,12 @@ fn build_scaled_scatter_mats(
             "SnScatterOrder::P1/P3 requires SnAnisoScatter".to_string(),
         )
     })?;
-    let mut s1_out_by_mat = Vec::with_capacity(an.mats.len());
-    let mut base_scaled = Vec::with_capacity(an.mats.len());
-    for m_tabs in &an.mats {
-        let mut s1_out = vec![0.0_f64; ng];
+    let n_aniso_mats = an.mats.len();
+    let mut s1_out_by_mat = vec![0.0_f64; n_aniso_mats * ng];
+    let mut base_scaled = vec![0.0_f64; n_aniso_mats * stride_mat];
+    for (mi, m_tabs) in an.mats.iter().enumerate() {
         let s1 = &m_tabs[1];
+        let s1_out = &mut s1_out_by_mat[mi * ng..(mi + 1) * ng];
         for g in 0..ng {
             let mut acc = 0.0_f64;
             for dst in 0..ng {
@@ -2550,23 +2616,21 @@ fn build_scaled_scatter_mats(
             }
             s1_out[g] = acc;
         }
-        s1_out_by_mat.push(s1_out);
-
-        let mut s_list = Vec::with_capacity(l_max + 1);
+        let m_dst = &mut base_scaled[mi * stride_mat..(mi + 1) * stride_mat];
         for (l, tbl) in m_tabs.iter().enumerate().take(l_max + 1) {
             let factor = usize_to_f64(2 * l + 1);
-            let scaled: Vec<f64> = tbl.iter().map(|&v| factor * v).collect();
-            s_list.push(scaled);
+            let dst_l = &mut m_dst[l * ng_sq..(l + 1) * ng_sq];
+            for (d, &v) in dst_l.iter_mut().zip(tbl.iter()) {
+                *d = factor * v;
+            }
         }
-        base_scaled.push(s_list);
     }
 
     // Apply consistent current-weighted Sigma_{t1} correction when `xs.sig_tr != xs.sig_t - s1_out`:
     // subtract the same `delta_t = sig_t - sig_t_j` from both `sig_t_eff` and `s0[g, g]`.
-    let mut key_map: std::collections::HashMap<
-        u32,
-        std::collections::HashMap<Vec<u64>, u32>,
-    > = std::collections::HashMap::new();
+    let mut key_map: std::collections::HashMap<(u32, u64), Vec<u32>> =
+        std::collections::HashMap::new();
+    let mut stored_deltas: Vec<u64> = Vec::new();
     let mut cell_mat = Vec::with_capacity(nc);
     let mut mats_scaled = Vec::new();
     let mut delta_g = vec![0.0_f64; ng];
@@ -2575,7 +2639,7 @@ fn build_scaled_scatter_mats(
         let base_id = an.cell_mat[c];
         let base_u = u32_to_usize(base_id);
         let s0_base = &an.mats[base_u][0];
-        let s1_out = &s1_out_by_mat[base_u];
+        let s1_out = &s1_out_by_mat[base_u * ng..(base_u + 1) * ng];
         let st_c = xs.cell_sig_t(c);
         let str_c = xs.cell_sig_tr(c);
         for g in 0..ng {
@@ -2595,19 +2659,28 @@ fn build_scaled_scatter_mats(
             delta_g[g] = dt;
             delta_bits[g] = dt.to_bits();
         }
-        let sub = key_map.entry(base_id).or_default();
-        let mid = if let Some(&id) = sub.get(delta_bits.as_slice()) {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        delta_bits.hash(&mut hasher);
+        let h = hasher.finish();
+        let cands = key_map.entry((base_id, h)).or_default();
+        let hit = cands.iter().copied().find(|&id| {
+            let iu = u32_to_usize(id);
+            &stored_deltas[iu * ng..(iu + 1) * ng] == delta_bits.as_slice()
+        });
+        let mid = if let Some(id) = hit {
             id
         } else {
-            let id = usize_to_u32(mats_scaled.len())?;
-            let mut m_copy = base_scaled[base_u].clone();
+            let id = usize_to_u32(stored_deltas.len() / ng)?;
+            let src = &base_scaled[base_u * stride_mat..(base_u + 1) * stride_mat];
+            let out_off = mats_scaled.len();
+            mats_scaled.extend_from_slice(src);
             for (g, &dt) in delta_g.iter().enumerate() {
                 if dt != 0.0 {
-                    m_copy[0][g * ng + g] -= dt;
+                    mats_scaled[out_off + g * ng + g] -= dt;
                 }
             }
-            mats_scaled.push(m_copy);
-            sub.insert(delta_bits.clone(), id);
+            stored_deltas.extend_from_slice(&delta_bits);
+            cands.push(id);
             id
         };
         cell_mat.push(mid);

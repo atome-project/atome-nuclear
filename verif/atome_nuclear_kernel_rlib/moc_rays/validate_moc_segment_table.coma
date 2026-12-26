@@ -1,0 +1,228 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 392 0 396 9 *)
+
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sslice = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 339 18 339 46
+let%span sslice'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 335 18 335 22
+let%span swell_founded = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/well_founded.rs" 43 8 43 33
+let%span smoc_rays = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 397 16 397 17
+let%span smoc_rays'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 397 21 397 43
+let%span smoc_rays'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 398 15 398 20
+let%span smoc_rays'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 400 20 400 21
+let%span smoc_rays'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 400 8 400 22
+let%span smoc_rays'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 400 36 400 37
+let%span smoc_rays'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 401 15 401 20
+let%span smoc_rays'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 403 19 403 36
+let%span smoc_rays'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 403 39 403 40
+let%span smoc_rays'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 403 19 403 40
+let%span smoc_rays'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 404 8 404 29
+let%span smoc_rays'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 404 43 404 60
+let%span smoc_rays'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 405 15 405 20
+let%span smoc_rays'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 407 23 407 24
+let%span smoc_rays'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 410 14 410 28
+let%span smoc_rays'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 409 16 409 16
+let%span smoc_rays'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 408 16 408 31
+let%span smoc_rays'16 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 412 11 412 25
+let%span smoc_rays'17 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 412 44 412 45
+let%span smoc_rays'18 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 412 40 412 45
+let%span smoc_rays'19 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 412 28 412 46
+let%span smoc_rays'20 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 415 13 415 14
+let%span smoc_rays'21 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 415 8 415 14
+let%span smoc_rays'22 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 413 19 413 24
+let%span smoc_rays'23 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 417 23 417 24
+let%span smoc_rays'24 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 418 16 418 33
+let%span smoc_rays'25 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 421 14 421 25
+let%span smoc_rays'26 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 420 16 420 16
+let%span smoc_rays'27 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 419 16 419 28
+let%span smoc_rays'28 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 423 12 423 26
+let%span smoc_rays'29 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 426 13 426 14
+let%span smoc_rays'30 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 426 8 426 14
+let%span smoc_rays'31 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 424 19 424 24
+let%span smoc_rays'32 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 428 4 428 8
+let%span smoc_rays'33 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 385 11 385 30
+let%span smoc_rays'34 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 386 10 386 79
+let%span smoc_rays'35 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 372 8 379 40
+
+use creusot.int.UInt64
+use creusot.slice.Slice64
+use creusot.int.UInt32
+use seq.Seq
+use creusot.prelude.Any
+use int.Int
+
+let is_empty_u32 (self: Slice64.slice UInt32.t) (return (x: bool)) = any
+  [ return (result: bool) -> {[@stop_split] [@expl:is_empty ensures] [%#sslice] result
+    = (Seq.length (Slice64.view self) = 0)}
+    (! return {result}) ]
+
+let len_u32 (self: Slice64.slice UInt32.t) (return (x: UInt64.t)) = any
+  [ return (result: UInt64.t) -> {[@stop_split] [@expl:len ensures] [%#sslice'0] Seq.length (Slice64.view self)
+    = UInt64.t'int result}
+    (! return {result}) ]
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
+  [%#swell_founded] ge_log_Int self 0 /\ gt_log_Int self other
+
+meta "rewrite_def" predicate well_founded_relation_Int
+
+constant const_MAX: UInt32.t = (4294967295: UInt32.t)
+
+predicate moc_segment_table_valid [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 366 0 370 9] (n_fsr: int) (ray_offsets: Seq.seq UInt32.t) (seg_fsr_ids: Seq.seq UInt32.t) =
+  [%#smoc_rays'35] gt_log_Int n_fsr 0
+  /\ ge_log_Int (Seq.length ray_offsets) 1
+  /\ UInt32.t'int (Seq.get ray_offsets 0) = 0
+  /\ UInt32.t'int (Seq.get ray_offsets (Seq.length ray_offsets - 1)) = Seq.length seg_fsr_ids
+  /\ (forall r: int. 0 <= r /\ r + 1 < Seq.length ray_offsets
+      -> UInt32.t'int (Seq.get ray_offsets r) <= UInt32.t'int (Seq.get ray_offsets (r + 1)))
+  /\ (forall k: int. 0 <= k /\ k < Seq.length seg_fsr_ids -> UInt32.t'int (Seq.get seg_fsr_ids k) < n_fsr)
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let validate_moc_segment_table [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 392 0 396 9]
+  (n_fsr: UInt64.t) (ray_offsets: Slice64.slice UInt32.t) (seg_fsr_ids: Slice64.slice UInt32.t) (return (x: bool)) =
+{[@stop_split] [@expl:validate_moc_segment_table requires] [%#smoc_rays'33] UInt64.t'int n_fsr
+  <= UInt32.t'int const_MAX}
+  (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_11 <- n_fsr = ([%#smoc_rays] (0: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_11 = false} (! bb2) | br1 -> {_11} (! bb5) ] ]
+  | bb2 = s0
+    [ s0 = is_empty_u32 [%#smoc_rays'0] {ray_offsets} (fun (_x: bool) -> [ &_13 <- _x ] s1)
+    | s1 = any [ br0 -> {_13 = false} (! bb6) | br1 -> {_13} (! bb5) ] ]
+  | bb5 = s0 [ s0 = [ &_ret <- [%#smoc_rays'1] false ] s1 | s1 = return {_ret} ]
+  | bb6 = s0
+    [ s0 = [ &_20 <- [%#smoc_rays'2] (0: UInt64.t) ] s1
+    | s1 = [ &_21 <- Slice64.length ray_offsets ] s2
+    | s2 = [ &_22 <- UInt64.lt _20 _21 ] s3
+    | s3 = {[@expl:index in bounds] [%#smoc_rays'3] _22} s4
+    | s4 = Slice64.get [%#smoc_rays'3] <UInt32.t> {ray_offsets} {_20} (fun (r'0: UInt32.t) -> [ &_19 <- r'0 ] s5)
+    | s5 = [ &_18 <- UInt64.of_int (UInt32.t'int _19) ] s6
+    | s6 = [ &_17 <- _18 <> ([%#smoc_rays'4] (0: UInt64.t)) ] s7
+    | s7 = any [ br0 -> {_17 = false} (! bb9) | br1 -> {_17} (! bb8) ] ]
+  | bb8 = s0 [ s0 = [ &_ret <- [%#smoc_rays'5] false ] s1 | s1 = return {_ret} ]
+  | bb9 = s0
+    [ s0 = len_u32 [%#smoc_rays'6] {ray_offsets} (fun (_x: UInt64.t) -> [ &_25 <- _x ] s1)
+    | s1 = UInt64.sub [%#smoc_rays'8] {_25} {[%#smoc_rays'7] (1: UInt64.t)}
+        (fun (_x: UInt64.t) -> [ &last_idx <- _x ] s2)
+    | s2 = [ &_31 <- last_idx ] s3
+    | s3 = [ &_32 <- Slice64.length ray_offsets ] s4
+    | s4 = [ &_33 <- UInt64.lt _31 _32 ] s5
+    | s5 = {[@expl:index in bounds] [%#smoc_rays'9] _33} s6
+    | s6 = Slice64.get [%#smoc_rays'9] <UInt32.t> {ray_offsets} {_31} (fun (r'0: UInt32.t) -> [ &_30 <- r'0 ] s7)
+    | s7 = [ &_29 <- UInt64.of_int (UInt32.t'int _30) ] s8
+    | s8 = len_u32 [%#smoc_rays'10] {seg_fsr_ids} (fun (_x: UInt64.t) -> [ &_34 <- _x ] s9)
+    | s9 = [ &_28 <- _29 <> _34 ] s10
+    | s10 = any [ br0 -> {_28 = false} (! bb14) | br1 -> {_28} (! bb13) ] ]
+  | bb13 = s0 [ s0 = [ &_ret <- [%#smoc_rays'11] false ] s1 | s1 = return {_ret} ]
+  | bb14 = s0 [ s0 = [ &r <- [%#smoc_rays'12] (0: UInt64.t) ] s1 | s1 = bb15 ]
+  | bb15 = bb15invariant
+    [ bb15 = {[@expl:loop variant] well_founded_relation_Int variant_old_bb15 ([%#smoc_rays'13] UInt64.t'int last_idx
+      - UInt64.t'int r)}
+      bb15invariant
+    | bb15invariant = {[@expl:loop invariant #0] [%#smoc_rays'15] UInt64.t'int r <= UInt64.t'int last_idx}
+      {[@expl:loop invariant #1] [%#smoc_rays'14] forall j: int. 0 <= j /\ j < UInt64.t'int r
+        -> UInt32.t'int (Seq.get (Slice64.view ray_offsets) j)
+        <= UInt32.t'int (Seq.get (Slice64.view ray_offsets) (j + 1))}
+      (! [ &variant_old_bb15 <- [%#smoc_rays'13] UInt64.t'int last_idx - UInt64.t'int r ] s0)
+      [ s0 = [ &_50 <- UInt64.lt r last_idx ] s1 | s1 = any [ br0 -> {_50 = false} (! bb22) | br1 -> {_50} (! bb17) ] ]
+      [ bb17 = s0
+        [ s0 = [ &_56 <- r ] s1
+        | s1 = [ &_57 <- Slice64.length ray_offsets ] s2
+        | s2 = [ &_58 <- UInt64.lt _56 _57 ] s3
+        | s3 = {[@expl:index in bounds] [%#smoc_rays'16] _58} s4
+        | s4 = Slice64.get [%#smoc_rays'16] <UInt32.t> {ray_offsets} {_56} (fun (r'0: UInt32.t) -> [ &_55 <- r'0 ] s5)
+        | s5 = UInt64.add [%#smoc_rays'18] {r} {[%#smoc_rays'17] (1: UInt64.t)}
+            (fun (_x: UInt64.t) -> [ &_60 <- _x ] s6)
+        | s6 = [ &_62 <- Slice64.length ray_offsets ] s7
+        | s7 = [ &_63 <- UInt64.lt _60 _62 ] s8
+        | s8 = {[@expl:index in bounds] [%#smoc_rays'19] _63} s9
+        | s9 = Slice64.get [%#smoc_rays'19] <UInt32.t> {ray_offsets} {_60} (fun (r'0: UInt32.t) -> [ &_59 <- r'0 ] s10)
+        | s10 = [ &_54 <- UInt32.gt _55 _59 ] s11
+        | s11 = any [ br0 -> {_54 = false} (! bb21) | br1 -> {_54} (! bb20) ] ]
+      | bb21 = s0
+        [ s0 = UInt64.add [%#smoc_rays'21] {r} {[%#smoc_rays'20] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &r <- _x ] s1)
+        | s1 = bb15 ] ] ]
+  | bb20 = s0 [ s0 = [ &_ret <- [%#smoc_rays'22] false ] s1 | s1 = return {_ret} ]
+  | bb22 = s0
+    [ s0 = [ &k <- [%#smoc_rays'23] (0: UInt64.t) ] s1
+    | s1 = len_u32 [%#smoc_rays'24] {seg_fsr_ids} (fun (_x: UInt64.t) -> [ &n_seg <- _x ] s2)
+    | s2 = bb24 ]
+  | bb24 = bb24invariant
+    [ bb24 = {[@expl:loop variant] well_founded_relation_Int variant_old_bb24 ([%#smoc_rays'25] UInt64.t'int n_seg
+      - UInt64.t'int k)}
+      bb24invariant
+    | bb24invariant = {[@expl:loop invariant #0] [%#smoc_rays'27] UInt64.t'int k <= UInt64.t'int n_seg}
+      {[@expl:loop invariant #1] [%#smoc_rays'26] forall j: int. 0 <= j /\ j < UInt64.t'int k
+        -> UInt32.t'int (Seq.get (Slice64.view seg_fsr_ids) j) < UInt64.t'int n_fsr}
+      (! [ &variant_old_bb24 <- [%#smoc_rays'25] UInt64.t'int n_seg - UInt64.t'int k ] s0)
+      [ s0 = [ &_81 <- UInt64.lt k n_seg ] s1 | s1 = any [ br0 -> {_81 = false} (! bb30) | br1 -> {_81} (! bb26) ] ]
+      [ bb26 = s0
+        [ s0 = [ &_88 <- k ] s1
+        | s1 = [ &_89 <- Slice64.length seg_fsr_ids ] s2
+        | s2 = [ &_90 <- UInt64.lt _88 _89 ] s3
+        | s3 = {[@expl:index in bounds] [%#smoc_rays'28] _90} s4
+        | s4 = Slice64.get [%#smoc_rays'28] <UInt32.t> {seg_fsr_ids} {_88} (fun (r'0: UInt32.t) -> [ &_87 <- r'0 ] s5)
+        | s5 = [ &_86 <- UInt64.of_int (UInt32.t'int _87) ] s6
+        | s6 = [ &_85 <- UInt64.ge _86 n_fsr ] s7
+        | s7 = any [ br0 -> {_85 = false} (! bb29) | br1 -> {_85} (! bb28) ] ]
+      | bb29 = s0
+        [ s0 = UInt64.add [%#smoc_rays'30] {k} {[%#smoc_rays'29] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &k <- _x ] s1)
+        | s1 = bb24 ] ] ]
+  | bb28 = s0 [ s0 = [ &_ret <- [%#smoc_rays'31] false ] s1 | s1 = return {_ret} ]
+  | bb30 = s0 [ s0 = [ &_ret <- [%#smoc_rays'32] true ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l ()
+  | & n_fsr: UInt64.t = n_fsr
+  | & ray_offsets: Slice64.slice UInt32.t = ray_offsets
+  | & seg_fsr_ids: Slice64.slice UInt32.t = seg_fsr_ids
+  | & _11: bool = Any.any_l ()
+  | & _13: bool = Any.any_l ()
+  | & _17: bool = Any.any_l ()
+  | & _18: UInt64.t = Any.any_l ()
+  | & _19: UInt32.t = Any.any_l ()
+  | & _20: UInt64.t = Any.any_l ()
+  | & _21: UInt64.t = Any.any_l ()
+  | & _22: bool = Any.any_l ()
+  | & last_idx: UInt64.t = Any.any_l ()
+  | & _25: UInt64.t = Any.any_l ()
+  | & _28: bool = Any.any_l ()
+  | & _29: UInt64.t = Any.any_l ()
+  | & _30: UInt32.t = Any.any_l ()
+  | & _31: UInt64.t = Any.any_l ()
+  | & _32: UInt64.t = Any.any_l ()
+  | & _33: bool = Any.any_l ()
+  | & _34: UInt64.t = Any.any_l ()
+  | & r: UInt64.t = Any.any_l ()
+  | & _50: bool = Any.any_l ()
+  | & _54: bool = Any.any_l ()
+  | & _55: UInt32.t = Any.any_l ()
+  | & _56: UInt64.t = Any.any_l ()
+  | & _57: UInt64.t = Any.any_l ()
+  | & _58: bool = Any.any_l ()
+  | & _59: UInt32.t = Any.any_l ()
+  | & _60: UInt64.t = Any.any_l ()
+  | & _62: UInt64.t = Any.any_l ()
+  | & _63: bool = Any.any_l ()
+  | & k: UInt64.t = Any.any_l ()
+  | & n_seg: UInt64.t = Any.any_l ()
+  | & _81: bool = Any.any_l ()
+  | & _85: bool = Any.any_l ()
+  | & _86: UInt64.t = Any.any_l ()
+  | & _87: UInt32.t = Any.any_l ()
+  | & _88: UInt64.t = Any.any_l ()
+  | & _89: UInt64.t = Any.any_l ()
+  | & _90: bool = Any.any_l ()
+  | & variant_old_bb15: int = Any.any_l ()
+  | & variant_old_bb24: int = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_moc_segment_table ensures] [%#smoc_rays'34] result
+    = moc_segment_table_valid (UInt64.t'int n_fsr) (Slice64.view ray_offsets) (Slice64.view seg_fsr_ids)}
+    (! return {result}) ]

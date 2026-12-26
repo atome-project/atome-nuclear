@@ -59,7 +59,7 @@ impl CellCollapseBuffers {
     }
 }
 
-// - functions section                                                                - //
+// - flux transpose section                                                           - //
 
 /// Transposes group-major flux slice `[g * dof_g + ...]` into cell-major `p0_cell`/`p0h_cell`
 /// (`[loc_i * ng + g]`) for a contiguous cell chunk.
@@ -213,7 +213,7 @@ type Collapse2gXsOut<'a> = (
     &'a mut [f64],
 );
 
-// - functions section                                                                - //
+// - cell collapse section                                                            - //
 
 pub(super) fn collapse_cell_1g_into(
     cache: &CmfdMeshCache,

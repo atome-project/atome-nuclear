@@ -57,6 +57,8 @@ use atome_neutronics::{
 // Emulator: C++ build of the kernel source + a script runner
 // ---------------------------------------------------------------------------------------------
 
+// - tests section                                                                    - //
+
 const SHIM: &str = r#"
 #include <math.h>
 #include <atomic>
@@ -4067,7 +4069,7 @@ fn emulated_compact_sp3_matches_bsr_bitwise() {
     );
 }
 
-/// Verifies all 6 fused multi-block coarse `BiCGSTAB` kernels (Track G2) match
+/// Verifies all 6 fused multi-block coarse `BiCGSTAB` kernels match
 /// `coarse_bicgstab_1block_f64` bit for bit across normal multi-block convergence,
 /// `||s|| <= abs_tol` early stop, `b == 0`, and breakdown.
 #[test]

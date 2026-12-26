@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use atome_data::{EigenTol, MacroXsField, MacroXsState, NuclearDataBundle};
+use atome_data::{EigenTol, MacroXsArrays, MacroXsField, NuclearDataBundle};
 use atome_mesh::GeometryEngine;
 use atome_neutronics::{
     EigenConfig, FvmNeutronicsSolver, MultiGroupOperator, TransportMode,
@@ -189,14 +189,15 @@ impl SfrPipeline {
             lookup.insert(name.as_str(), field);
         }
 
-        let mut states = Vec::with_capacity(region_table.len());
+        let mut arrays =
+            MacroXsArrays::with_capacity(region_table.len(), n_groups, delayed_groups);
         for reg_name in &region_table {
             let field = lookup.get(reg_name.as_str()).ok_or_else(|| {
                 SfrError::InvalidSpec(format!(
                     "missing MacroXsField for SFR model region '{reg_name}'"
                 ))
             })?;
-            states.push(extract_first_state(field));
+            push_first_state_into(&mut arrays, field);
         }
 
         let cell_to_state: Vec<u32> = mesh
@@ -209,8 +210,12 @@ impl SfrPipeline {
             })
             .collect::<Result<Vec<_>>>()?;
 
-        let xs =
-            MacroXsField::from_states(cell_to_state, n_groups, delayed_groups, &states)?;
+        let xs = MacroXsField::from_state_arrays(
+            cell_to_state,
+            n_groups,
+            delayed_groups,
+            arrays,
+        )?;
         Self::solve_on_mesh(&mesh, &xs, cfg)
     }
 
@@ -327,22 +332,26 @@ impl SfrPipeline {
 
 // - functions section                                                                - //
 
-fn extract_first_state(field: &MacroXsField) -> MacroXsState {
-    MacroXsState {
-        sig_t: field.state_sig_t().to_vec(),
-        sig_tr: field.state_sig_tr().to_vec(),
-        sig_t2: field.state_sig_t2().to_vec(),
-        d0: field.state_d0().to_vec(),
-        d2: field.state_d2().to_vec(),
-        sig_a: field.state_sig_a().to_vec(),
-        nu_sig_f: field.state_nu_sig_f().to_vec(),
-        kappa_prompt_sig_f: field.state_kappa_prompt_sig_f().to_vec(),
-        kappa_decay_sig_f: field.state_kappa_decay_sig_f().to_vec(),
-        chi: field.state_chi().to_vec(),
-        chi_p: field.state_chi_p().to_vec(),
-        chi_d: field.state_chi_d().to_vec(),
-        beta_i: field.state_beta_i().to_vec(),
-        inv_vel: field.state_inv_vel().to_vec(),
-        sig_s0: field.state_sig_s0()[0].clone(),
-    }
+/// Appends the single state of `field` directly into flat `arrays` without allocating an
+/// intermediate `MacroXsState` (avoids 14 temporary `Vec<f64>` allocations per region).
+fn push_first_state_into(arrays: &mut MacroXsArrays, field: &MacroXsField) {
+    arrays.sig_t.extend_from_slice(field.state_sig_t());
+    arrays.sig_tr.extend_from_slice(field.state_sig_tr());
+    arrays.sig_t2.extend_from_slice(field.state_sig_t2());
+    arrays.d0.extend_from_slice(field.state_d0());
+    arrays.d2.extend_from_slice(field.state_d2());
+    arrays.sig_a.extend_from_slice(field.state_sig_a());
+    arrays.nu_sig_f.extend_from_slice(field.state_nu_sig_f());
+    arrays
+        .kappa_prompt_sig_f
+        .extend_from_slice(field.state_kappa_prompt_sig_f());
+    arrays
+        .kappa_decay_sig_f
+        .extend_from_slice(field.state_kappa_decay_sig_f());
+    arrays.chi.extend_from_slice(field.state_chi());
+    arrays.chi_p.extend_from_slice(field.state_chi_p());
+    arrays.chi_d.extend_from_slice(field.state_chi_d());
+    arrays.beta_i.extend_from_slice(field.state_beta_i());
+    arrays.inv_vel.extend_from_slice(field.state_inv_vel());
+    arrays.sig_s0.push(field.state_sig_s0()[0].clone());
 }

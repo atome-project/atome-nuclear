@@ -1,0 +1,59 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 238 0 238 58 *)
+
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span smoc_rays = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 239 17 239 18
+let%span smoc_rays'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 239 31 239 45
+let%span smoc_rays'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 242 9 242 10
+let%span smoc_rays'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 242 9 242 19
+let%span smoc_rays'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 230 10 236 1
+let%span smoc_rays'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 238 0 238 58
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.ComputerDivision
+use int.Int
+
+constant const_MOC_MAX_N_HALF: UInt64.t = [%#smoc_rays'4] (1000000: UInt64.t)
+
+type t_Option_usize = None | Some UInt64.t
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let moc_azimuthal_count [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 238 0 238 58]
+  (n_half: UInt64.t) (return (x: t_Option_usize)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_5 <- n_half = ([%#smoc_rays] (0: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_5 = false} (! bb2) | br1 -> {_5} (! bb4) ] ]
+  | bb2 = s0
+    [ s0 = [ &_7 <- UInt64.gt n_half ([%#smoc_rays'0] const_MOC_MAX_N_HALF) ] s1
+    | s1 = any [ br0 -> {_7 = false} (! bb5) | br1 -> {_7} (! bb4) ] ]
+  | bb4 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ]
+  | bb5 = s0
+    [ s0 = UInt64.mul [%#smoc_rays'2] {[%#smoc_rays'1] (2: UInt64.t)} {n_half} (fun (_x: UInt64.t) -> [ &_10 <- _x ] s1)
+    | s1 = [ &_ret <- Some _10 ] s2
+    | s2 = return {_ret} ] ]
+  [ & _ret: t_Option_usize = Any.any_l ()
+  | & n_half: UInt64.t = n_half
+  | & _5: bool = Any.any_l ()
+  | & _7: bool = Any.any_l ()
+  | & _10: UInt64.t = Any.any_l () ])
+  [ return (result: t_Option_usize) ->
+  {[@stop_split] [@expl:moc_azimuthal_count ensures] [%#smoc_rays'3] match result with
+      | Some n_azim -> 1 <= UInt64.t'int n_half
+      /\ UInt64.t'int n_half <= UInt64.t'int const_MOC_MAX_N_HALF
+      /\ UInt64.t'int n_azim = 2 * UInt64.t'int n_half
+      /\ ge_log_Int (UInt64.t'int n_azim) 2 /\ ComputerDivision.mod (UInt64.t'int n_azim) 2 = 0
+      | None -> UInt64.t'int n_half = 0 \/ gt_log_Int (UInt64.t'int n_half) (UInt64.t'int const_MOC_MAX_N_HALF)
+      end}
+    (! return {result}) ]

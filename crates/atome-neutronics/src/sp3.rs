@@ -12,6 +12,7 @@
 //! - **`P1` mode:** emits scalar CSR matrices on `[cell]` unknowns with `d0` and `sig_r`.
 
 use crate::NeutronicsError;
+use crate::adf::FaceAdfTable;
 use atome_data::{Bsr2x2MatrixF64, CsrMatrixF64, MacroXsField};
 use atome_kernel::bsr::validate_bsr_symmetric_with_diag;
 use atome_kernel::cast::{u32_to_usize, usize_to_u32};
@@ -22,9 +23,17 @@ use atome_nuclear_kernel::marshak::{marshak_p1_robin_f64, marshak_surface_matrix
 use rayon::prelude::*;
 use std::sync::Arc;
 
-// - enumerations section                                                             - //
+// - transport mode section                                                           - //
 
 /// Runtime neutronics angular transport approximation mode.
+///
+/// # Examples
+///
+/// ```
+/// use atome_neutronics::TransportMode;
+///
+/// assert_ne!(TransportMode::TransportSp3, TransportMode::DiffusionP1);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransportMode {
     /// Simplified spherical harmonics `SP3` coupled `(phi0, phi2)` transport operator.
@@ -42,7 +51,7 @@ pub enum WithinGroupOperator {
     P1(CsrMatrixF64),
 }
 
-// - functions section                                                                - //
+// - within group assembly section                                                    - //
 
 /// Dispatches within-group assembly to `SP3` (2x2 BSR) or `P1` (scalar CSR) according to `mode`.
 ///
@@ -139,7 +148,7 @@ pub(crate) fn assemble_within_group_with_pattern_prevalidated_diag(
     }
 }
 
-// - enumerations section                                                             - //
+// - face sparsity slots section                                                      - //
 
 /// Precomputed BSR/CSR value-array indices touched by one mesh face during assembly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -162,7 +171,7 @@ pub(crate) enum CompactFaceSlots {
     Boundary,
 }
 
-// - structures section                                                               - //
+// - mesh sparsity pattern section                                                    - //
 
 /// Immutable precomputed BSR/CSR sparsity graph, face lookup slots, and `C7` transpose permutation
 /// for a [`GeometryEngine`] mesh (`Objective 5`).
@@ -181,7 +190,7 @@ pub struct MeshSparsityPattern {
     compact_valid: bool,
 }
 
-// - functions section                                                                - //
+// - sparsity lookup helpers section                                                  - //
 
 /// Returns the value-array index of entry `(row, col)` in sorted CSR/BSR `(indptr, indices)`.
 fn find_bsr_slot(
@@ -810,6 +819,47 @@ fn assemble_sp3_boundary_face(
     Ok(())
 }
 
+/// Assembles a within-group operator using prevalidated `xs`, pre-extracted flat
+/// `sig_s0_diag` (`[n_cells * n_groups]`), [`MeshSparsityPattern`], and optional [`FaceAdfTable`]
+/// (`GET` discontinuous interior coupling), skipping unused RHS allocation for `SP3`.
+pub(crate) fn assemble_within_group_with_pattern_prevalidated_diag_adf(
+    mode: TransportMode,
+    mesh: &dyn GeometryEngine,
+    xs: &MacroXsField,
+    sig_s0_diag: &[f64],
+    group: usize,
+    pattern: &MeshSparsityPattern,
+    adf: Option<&FaceAdfTable>,
+) -> Result<WithinGroupOperator, NeutronicsError> {
+    let active_adf = adf.filter(|t| !t.is_unity_for_group(group));
+    match (mode, active_adf) {
+        (_, None) => assemble_within_group_with_pattern_prevalidated_diag(
+            mode,
+            mesh,
+            xs,
+            sig_s0_diag,
+            group,
+            pattern,
+        ),
+        (TransportMode::TransportSp3, Some(table)) => {
+            let mat = assemble_sp3_with_pattern_no_rhs_adf(
+                mesh,
+                xs,
+                sig_s0_diag,
+                group,
+                pattern,
+                table,
+            )?;
+            Ok(WithinGroupOperator::Sp3(mat))
+        }
+        (TransportMode::DiffusionP1, Some(table)) => {
+            let (mat, _) =
+                assemble_p1_with_pattern_core_adf(mesh, xs, group, pattern, Some(table))?;
+            Ok(WithinGroupOperator::P1(mat))
+        }
+    }
+}
+
 /// Loops over all mesh faces and accumulates harmonic-average `SP3` interior coupling and boundary
 /// contributions into `blocks` and optional `rhs`.
 fn assemble_sp3_faces_with_pattern(
@@ -968,10 +1018,10 @@ pub(crate) fn assemble_compact_sp3_with_pattern_no_rhs(
     }
     let n_cells = mesh.num_cells();
     let ng = xs.n_groups;
+    let state_d0 = xs.state_d0();
+    let state_d2 = xs.state_d2();
     let mut diag = vec![[0.0_f64; 4]; n_cells];
     let mut off_vals = vec![[0.0_f64; 2]; pattern.compact_off_cols.len()];
-    let mut d0_g = Vec::with_capacity(n_cells);
-    let mut d2_g = Vec::with_capacity(n_cells);
     let volumes = mesh.cell_volumes();
     let bz2 = mesh.axial_buckling_sq().unwrap_or(0.0);
     for (i, (&v, blk)) in volumes
@@ -985,10 +1035,8 @@ pub(crate) fn assemble_compact_sp3_with_pattern_no_rhs(
         let sig_t = xs.state_sig_t()[idx];
         let sig_r = sig_t - sig_s0_diag[idx];
         let sig_t2 = xs.state_sig_t2()[idx];
-        let d0 = xs.state_d0()[idx];
-        let d2 = xs.state_d2()[idx];
-        d0_g.push(d0);
-        d2_g.push(d2);
+        let d0 = state_d0[idx];
+        let d2 = state_d2[idx];
         blk[0] += v * (sig_r + d0 * bz2);
         blk[1] += -2.0 * v * sig_r;
         blk[2] += -2.0 * v * sig_r;
@@ -1001,8 +1049,9 @@ pub(crate) fn assemble_compact_sp3_with_pattern_no_rhs(
             continue;
         }
         validate_face_geom(f)?;
-        let d0_i = d0_g[i];
-        let d2_i = d2_g[i];
+        let idx_i = xs.state_of_cell(i) * ng + group;
+        let d0_i = state_d0[idx_i];
+        let d2_i = state_d2[idx_i];
         match (&f.kind, *slot) {
             (
                 FaceKind::Interior {
@@ -1018,8 +1067,10 @@ pub(crate) fn assemble_compact_sp3_with_pattern_no_rhs(
                         "invalid interior neighbor distance".to_string(),
                     ));
                 }
-                let tau0 = area / (f.d_owner_cm / d0_i + dj / d0_g[j]);
-                let five_tau2 = 5.0 * (area / (f.d_owner_cm / d2_i + dj / d2_g[j]));
+                let idx_j = xs.state_of_cell(j) * ng + group;
+                let tau0 = area / (f.d_owner_cm / d0_i + dj / state_d0[idx_j]);
+                let five_tau2 =
+                    5.0 * (area / (f.d_owner_cm / d2_i + dj / state_d2[idx_j]));
                 diag[i][0] += tau0;
                 diag[i][3] += five_tau2;
                 diag[j][0] += tau0;
@@ -1342,6 +1393,237 @@ pub fn assemble_within_group_sp3_with_pattern(
     assemble_sp3_with_pattern_core(mesh, xs, group, pattern)
 }
 
+/// Loops over all mesh faces and accumulates Smith (1986) Generalized Equivalence Theory `SP3`
+/// interior coupling (`phi0` discontinuous via `adf`, `phi2` continuous) and boundary terms.
+fn assemble_sp3_faces_with_pattern_adf(
+    mesh: &dyn GeometryEngine,
+    grp: (usize, usize),
+    diff_g: (&[f64], &[f64]),
+    pattern: &MeshSparsityPattern,
+    adf: &FaceAdfTable,
+    blocks: &mut [[f64; 4]],
+    mut rhs: Option<&mut [f64]>,
+) -> Result<(), NeutronicsError> {
+    let (group, ng) = grp;
+    let (d0_g, d2_g) = diff_g;
+    for (f_idx, (f, slot)) in mesh
+        .faces()
+        .iter()
+        .zip(pattern.face_slots.iter())
+        .enumerate()
+    {
+        let i = f.owner;
+        let area = f.area_cm2;
+        if area == 0.0 {
+            continue;
+        }
+        validate_face_geom(f)?;
+        let d0_i = d0_g[i];
+        let d2_i = d2_g[i];
+
+        match (&f.kind, *slot) {
+            (
+                FaceKind::Interior {
+                    neighbor,
+                    d_neighbor_cm,
+                },
+                FaceSparsitySlots::Interior {
+                    k_ii,
+                    k_jj,
+                    k_ij,
+                    k_ji,
+                },
+            ) => {
+                let j = *neighbor;
+                let dj = *d_neighbor_cm;
+                if dj <= 0.0 || !dj.is_finite() {
+                    return Err(NeutronicsError::InvalidInput(
+                        "invalid interior neighbor distance".to_string(),
+                    ));
+                }
+                let (f_i, f_j) = adf.get(f_idx, group)?;
+                let tau0_adf = area / (f_i * f.d_owner_cm / d0_i + f_j * dj / d0_g[j]);
+                let five_tau2 = 5.0 * (area / (f.d_owner_cm / d2_i + dj / d2_g[j]));
+                blocks[k_ii][0] += tau0_adf * f_i;
+                blocks[k_ii][3] += five_tau2;
+                blocks[k_jj][0] += tau0_adf * f_j;
+                blocks[k_jj][3] += five_tau2;
+                blocks[k_ij][0] -= tau0_adf * f_j;
+                blocks[k_ij][3] -= five_tau2;
+                blocks[k_ji][0] -= tau0_adf * f_i;
+                blocks[k_ji][3] -= five_tau2;
+            }
+            (FaceKind::Boundary(bc), FaceSparsitySlots::Boundary { k_ii }) => {
+                assemble_sp3_boundary_face(
+                    bc,
+                    (group, ng),
+                    (area, f.d_owner_cm, d0_i, d2_i),
+                    i,
+                    &mut blocks[k_ii],
+                    rhs.as_deref_mut(),
+                )?;
+            }
+            _ => {
+                return Err(NeutronicsError::InvalidInput(
+                    "MeshSparsityPattern face kind mismatch".to_string(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Core prevalidated `SP3` within-group `2x2` BSR assembly with optional GET `ADF` coupling.
+fn assemble_sp3_with_pattern_core_adf(
+    mesh: &dyn GeometryEngine,
+    xs: &MacroXsField,
+    group: usize,
+    pattern: &MeshSparsityPattern,
+    adf: &FaceAdfTable,
+) -> Result<(Bsr2x2MatrixF64, Vec<f64>), NeutronicsError> {
+    let n_cells = pattern.n_cells;
+    let ng = xs.n_groups;
+    let mut blocks = vec![[0.0_f64; 4]; pattern.indices.len()];
+    let mut rhs = vec![0.0_f64; 2 * n_cells];
+    let mut d0_g = Vec::with_capacity(n_cells);
+    let mut d2_g = Vec::with_capacity(n_cells);
+    let volumes = mesh.cell_volumes();
+    let bz2 = mesh.axial_buckling_sq().unwrap_or(0.0);
+
+    for (i, (&v, &k)) in volumes
+        .iter()
+        .zip(pattern.diag_slot.iter())
+        .enumerate()
+        .take(n_cells)
+    {
+        let s = xs.state_of_cell(i);
+        let idx = s * ng + group;
+        let sig_t = xs.state_sig_t()[idx];
+        let sig_s0_gg = xs.state_sig_s0()[s].diag_entry(group);
+        let sig_r = sig_t - sig_s0_gg;
+        let sig_t2 = xs.state_sig_t2()[idx];
+        let d0 = xs.state_d0()[idx];
+        let d2 = xs.state_d2()[idx];
+        d0_g.push(d0);
+        d2_g.push(d2);
+        blocks[k][0] += v * (sig_r + d0 * bz2);
+        blocks[k][1] += -2.0 * v * sig_r;
+        blocks[k][2] += -2.0 * v * sig_r;
+        blocks[k][3] += v * (4.0 * sig_r + 5.0 * sig_t2 + 5.0 * d2 * bz2);
+    }
+
+    assemble_sp3_faces_with_pattern_adf(
+        mesh,
+        (group, ng),
+        (&d0_g, &d2_g),
+        pattern,
+        adf,
+        &mut blocks,
+        Some(&mut rhs),
+    )?;
+    if blocks.iter().any(|b| b.iter().any(|v| !v.is_finite())) {
+        return Err(NeutronicsError::InvalidInput(
+            "within-group SP3 (ADF): BSR contains non-finite block entry".to_string(),
+        ));
+    }
+
+    Ok((
+        Bsr2x2MatrixF64 {
+            n_cells: usize_to_u32(n_cells)?,
+            indptr: pattern.indptr.to_vec(),
+            indices: pattern.indices.to_vec(),
+            blocks,
+        },
+        rhs,
+    ))
+}
+
+/// Assembles the within-group `SP3` `2x2` BSR operator with GET `ADF` coupling and flat
+/// pre-extracted `sig_s0_diag`, bypassing unused RHS allocation.
+fn assemble_sp3_with_pattern_no_rhs_adf(
+    mesh: &dyn GeometryEngine,
+    xs: &MacroXsField,
+    sig_s0_diag: &[f64],
+    group: usize,
+    pattern: &MeshSparsityPattern,
+    adf: &FaceAdfTable,
+) -> Result<Bsr2x2MatrixF64, NeutronicsError> {
+    let n_cells = mesh.num_cells();
+    let ng = xs.n_groups;
+    let mut blocks = vec![[0.0_f64; 4]; pattern.indices.len()];
+    let mut d0_g = Vec::with_capacity(n_cells);
+    let mut d2_g = Vec::with_capacity(n_cells);
+    let volumes = mesh.cell_volumes();
+    let bz2 = mesh.axial_buckling_sq().unwrap_or(0.0);
+    for (i, (&v, &k)) in volumes
+        .iter()
+        .zip(pattern.diag_slot.iter())
+        .enumerate()
+        .take(n_cells)
+    {
+        let s = xs.state_of_cell(i);
+        let idx = s * ng + group;
+        let sig_t = xs.state_sig_t()[idx];
+        let sig_r = sig_t - sig_s0_diag[idx];
+        let sig_t2 = xs.state_sig_t2()[idx];
+        let d0 = xs.state_d0()[idx];
+        let d2 = xs.state_d2()[idx];
+        d0_g.push(d0);
+        d2_g.push(d2);
+        blocks[k][0] += v * (sig_r + d0 * bz2);
+        blocks[k][1] += -2.0 * v * sig_r;
+        blocks[k][2] += -2.0 * v * sig_r;
+        blocks[k][3] += v * (4.0 * sig_r + 5.0 * sig_t2 + 5.0 * d2 * bz2);
+    }
+    assemble_sp3_faces_with_pattern_adf(
+        mesh,
+        (group, ng),
+        (&d0_g, &d2_g),
+        pattern,
+        adf,
+        &mut blocks,
+        None,
+    )?;
+    if blocks.iter().any(|b| b.iter().any(|v| !v.is_finite())) {
+        return Err(NeutronicsError::InvalidInput(
+            "within-group SP3 (ADF): BSR contains non-finite block entry".to_string(),
+        ));
+    }
+    Ok(Bsr2x2MatrixF64 {
+        n_cells: usize_to_u32(n_cells)?,
+        indptr: pattern.indptr.to_vec(),
+        indices: pattern.indices.to_vec(),
+        blocks,
+    })
+}
+
+/// Assembles the `times-5` scaled within-group `2x2` BSR `SP3` operator with optional Smith (1986)
+/// Generalized Equivalence Theory assembly discontinuity factors (`ADF`).
+///
+/// When `adf` is `None` or identically `1.0` for `group`, this delegates directly to
+/// [`assemble_within_group_sp3`] with zero overhead and exact bit-identity. When `f_owner !=
+/// f_neighbor` on any interior face, the resulting operator is non-symmetric.
+///
+/// # Errors
+/// Returns [`NeutronicsError`] if `mesh`, `xs`, `adf`, or `group` fail validation or assembly.
+pub fn assemble_within_group_sp3_with_adf(
+    mesh: &dyn GeometryEngine,
+    xs: &MacroXsField,
+    group: usize,
+    adf: Option<&FaceAdfTable>,
+) -> Result<(Bsr2x2MatrixF64, Vec<f64>), NeutronicsError> {
+    let Some(table) = adf else {
+        return assemble_within_group_sp3(mesh, xs, group);
+    };
+    table.validate_for(mesh.faces().len(), xs.n_groups)?;
+    if table.is_unity_for_group(group) {
+        return assemble_within_group_sp3(mesh, xs, group);
+    }
+    let pattern = MeshSparsityPattern::build(mesh)?;
+    validate_xs_for_mesh(mesh, xs, group)?;
+    assemble_sp3_with_pattern_core_adf(mesh, xs, group, &pattern, table)
+}
+
 /// Assembles the symmetric `times-5` scaled within-group 2x2 BSR operator and boundary MMS RHS
 /// for group `group` on any `GeometryEngine`.
 ///
@@ -1521,6 +1803,144 @@ pub fn assemble_within_group_p1_with_pattern(
     assemble_p1_with_pattern_core(mesh, xs, group, pattern)
 }
 
+/// Core prevalidated `P1` within-group scalar CSR assembly with optional GET `ADF` coupling.
+fn assemble_p1_with_pattern_core_adf(
+    mesh: &dyn GeometryEngine,
+    xs: &MacroXsField,
+    group: usize,
+    pattern: &MeshSparsityPattern,
+    adf: Option<&FaceAdfTable>,
+) -> Result<(CsrMatrixF64, Vec<f64>), NeutronicsError> {
+    let Some(table) = adf else {
+        return assemble_p1_with_pattern_core(mesh, xs, group, pattern);
+    };
+    let n_cells = pattern.n_cells;
+    let ng = xs.n_groups;
+    let mut values = vec![0.0_f64; pattern.indices.len()];
+    let mut rhs = vec![0.0_f64; n_cells];
+    let mut d0_g = Vec::with_capacity(n_cells);
+    let volumes = mesh.cell_volumes();
+    let bz2 = mesh.axial_buckling_sq().unwrap_or(0.0);
+
+    for (i, (&v, &k)) in volumes
+        .iter()
+        .zip(pattern.diag_slot.iter())
+        .enumerate()
+        .take(n_cells)
+    {
+        let s = xs.state_of_cell(i);
+        let idx = s * ng + group;
+        let sig_t = xs.state_sig_t()[idx];
+        let sig_s0_gg = xs.state_sig_s0()[s].diag_entry(group);
+        let sig_r = sig_t - sig_s0_gg;
+        let d0 = xs.state_d0()[idx];
+        d0_g.push(d0);
+        values[k] += v * (sig_r + d0 * bz2);
+    }
+
+    for (f_idx, (f, slot)) in mesh
+        .faces()
+        .iter()
+        .zip(pattern.face_slots.iter())
+        .enumerate()
+    {
+        let i = f.owner;
+        let area = f.area_cm2;
+        if area == 0.0 {
+            continue;
+        }
+        validate_face_geom(f)?;
+        let d0_i = d0_g[i];
+        match (&f.kind, *slot) {
+            (
+                FaceKind::Interior {
+                    neighbor,
+                    d_neighbor_cm,
+                },
+                FaceSparsitySlots::Interior {
+                    k_ii,
+                    k_jj,
+                    k_ij,
+                    k_ji,
+                },
+            ) => {
+                let dj = *d_neighbor_cm;
+                if dj <= 0.0 || !dj.is_finite() {
+                    return Err(NeutronicsError::InvalidInput(
+                        "invalid interior neighbor distance".to_string(),
+                    ));
+                }
+                let (f_i, f_j) = table.get(f_idx, group)?;
+                let tau0_adf =
+                    area / (f_i * f.d_owner_cm / d0_i + f_j * dj / d0_g[*neighbor]);
+                values[k_ii] += tau0_adf * f_i;
+                values[k_jj] += tau0_adf * f_j;
+                values[k_ij] -= tau0_adf * f_j;
+                values[k_ji] -= tau0_adf * f_i;
+            }
+            (FaceKind::Boundary(bc), FaceSparsitySlots::Boundary { k_ii }) => {
+                assemble_p1_boundary_face(
+                    bc,
+                    (group, ng),
+                    (area, f.d_owner_cm, d0_i),
+                    i,
+                    &mut values[k_ii],
+                    &mut rhs,
+                )?;
+            }
+            _ => {
+                return Err(NeutronicsError::InvalidInput(
+                    "MeshSparsityPattern face kind mismatch".to_string(),
+                ));
+            }
+        }
+    }
+
+    if values.iter().any(|v| !v.is_finite()) {
+        return Err(NeutronicsError::InvalidInput(
+            "within-group P1 (ADF): CSR contains non-finite value".to_string(),
+        ));
+    }
+    let n_cells_u32 = usize_to_u32(n_cells)?;
+    Ok((
+        CsrMatrixF64 {
+            n_rows: n_cells_u32,
+            n_cols: n_cells_u32,
+            indptr: pattern.indptr.to_vec(),
+            indices: pattern.indices.to_vec(),
+            values,
+        },
+        rhs,
+    ))
+}
+
+/// Assembles the within-group scalar `P1` Diffusion CSR operator with optional Smith (1986)
+/// Generalized Equivalence Theory assembly discontinuity factors (`ADF`).
+///
+/// When `adf` is `None` or identically `1.0` for `group`, this delegates directly to
+/// [`assemble_within_group_p1`] with zero overhead and exact bit-identity. When `f_owner !=
+/// f_neighbor` on any interior face, the resulting operator is non-symmetric.
+///
+/// # Errors
+/// Returns [`NeutronicsError`] if `mesh`, `xs`, `adf`, or `group` fail validation or assembly.
+pub fn assemble_within_group_p1_with_adf(
+    mesh: &dyn GeometryEngine,
+    xs: &MacroXsField,
+    group: usize,
+    adf: Option<&FaceAdfTable>,
+) -> Result<(CsrMatrixF64, Vec<f64>), NeutronicsError> {
+    let Some(table) = adf else {
+        return assemble_within_group_p1(mesh, xs, group);
+    };
+    table.validate_for(mesh.faces().len(), xs.n_groups)?;
+    if table.is_unity_for_group(group) {
+        return assemble_within_group_p1(mesh, xs, group);
+    }
+    let pattern = MeshSparsityPattern::build(mesh)?;
+    validate_xs_for_mesh(mesh, xs, group)?;
+    assemble_p1_with_pattern_core_adf(mesh, xs, group, &pattern, Some(table))
+}
+
 /// Assembles the symmetric within-group scalar `P1` Diffusion CSR operator and boundary MMS RHS.
 ///
 /// # Errors
@@ -1539,7 +1959,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b.iter()).map(|(x, y)| x * y).sum()
 }
 
-// - structures section                                                               - //
+// - pcg workspace section                                                            - //
 
 /// Mutable vector state and refresh counter for the standalone `SP3`/`P1` `PCG` loops.
 struct PcgWork {
@@ -1552,7 +1972,7 @@ struct PcgWork {
     refreshes: u32,
 }
 
-// - enumerations section                                                             - //
+// - refresh status section                                                           - //
 
 /// Outcome of recomputing the true residual `b - A x` after recursive residual hits tolerance.
 #[derive(Clone, Copy)]
@@ -1562,7 +1982,7 @@ enum RefreshStatus {
     Stagnated,
 }
 
-// - functions section                                                                - //
+// - pcg solver kernels section                                                       - //
 
 /// Inverts every `2x2` diagonal block of `mat` to build the Block-Jacobi preconditioner.
 fn build_sp3_block_jacobi(

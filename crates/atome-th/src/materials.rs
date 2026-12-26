@@ -44,8 +44,8 @@ pub struct MoxFuelSpec {
     pub k_override_w_mk: Option<f64>,
     /// Optional constant specific heat override `[J/(kg*K)]` for analytical/MMS tests.
     pub cp_override_j_kgk: Option<f64>,
-    /// Multiplier on the evaluated thermal conductivity (the M8c BEPU closure uncertainty;
-    /// `1.0` nominal, which leaves every result bit-identical).
+    /// Multiplier on the evaluated thermal conductivity (BEPU closure uncertainty;
+    /// `1.0` nominal, preserving exact bit-identity).
     pub k_scale: f64,
 }
 
@@ -237,8 +237,8 @@ pub struct RossStouteParams {
     pub eps_fuel: f64,
     /// Cladding inner surface emissivity `eps_c` (`~ 0.30`).
     pub eps_clad: f64,
-    /// Multiplier on the evaluated conductance (the M8c BEPU closure uncertainty; `1.0`
-    /// nominal, which leaves every result bit-identical).
+    /// Multiplier on the evaluated conductance (BEPU closure uncertainty; `1.0`
+    /// nominal, preserving exact bit-identity).
     pub h_scale: f64,
 }
 

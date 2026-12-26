@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 
 //! GPU VRAM, driver/CUDA provenance, GDDR7 bandwidth, NVML energy, and oracle parity
-//! instrumentation populating the 18-column `run_meta.csv` contract (`M8b`/`M10` Feat 4).
+//! instrumentation populating the 18-column `run_meta.csv` contract.
 
 use atome_viz::telemetry::RunMetadataRow;
 
-// - structures section                                                               - //
+// - telemetry sample section                                                         - //
 
 /// Populated GPU hardware & parity telemetry attached to `RunMetadataRow`.
 #[derive(Clone, Debug, PartialEq)]
@@ -94,7 +94,7 @@ pub fn query_nvidia_smi_driver_and_power(
     (drv, pwr)
 }
 
-// - structures section                                                               - //
+// - telemetry tracker section                                                        - //
 
 /// Live GPU memory high-water mark, NVML power integration, and bandwidth tracker (`--features cuda`).
 #[cfg(feature = "cuda")]

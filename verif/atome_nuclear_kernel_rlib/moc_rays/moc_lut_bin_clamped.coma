@@ -1,0 +1,58 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 118 0 121 18 *)
+
+let%span smoc_rays = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 122 12 122 36
+let%span smoc_rays'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 113 10 116 1
+
+use creusot.float.Float64
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+predicate precondition_scaled_to_bin (self: ()) (args: Float64.t)
+
+axiom precondition_fndef: forall args: Float64.t [precondition_scaled_to_bin () args]. (let scaled = args in true)
+    -> precondition_scaled_to_bin () args
+
+predicate postcondition_scaled_to_bin (self: ()) (args: Float64.t) (result: UInt64.t)
+
+axiom postcondition_fndef:
+  forall args: Float64.t, result: UInt64.t [postcondition_scaled_to_bin () args result]. postcondition_scaled_to_bin () args result
+    -> (let scaled = args in true)
+
+predicate postcondition_once_scaled_to_bin (self: ()) (args: Float64.t) (result: UInt64.t) =
+  postcondition_scaled_to_bin self args result
+
+meta "rewrite_def" predicate postcondition_once_scaled_to_bin
+
+let scaled_to_bin_I (scaled: Float64.t) (return (x: UInt64.t)) =
+{[@stop_split] [@expl:scaled_to_bin requires] precondition_scaled_to_bin () scaled}
+  any
+  [ return (result: UInt64.t) ->
+  {[@stop_split] [@expl:scaled_to_bin ensures] postcondition_once_scaled_to_bin () scaled result}
+    (! return {result}) ]
+
+type t_Option_usize = None | Some UInt64.t
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let moc_lut_bin_clamped_I [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 118 0 121 18]
+  (scaled: Float64.t) (n_bins: UInt64.t) (return (x: t_Option_usize)) = (! bb0
+  [ bb0 = s0
+    [ s0 = scaled_to_bin_I [%#smoc_rays] {scaled} (fun (_x: UInt64.t) -> [ &k <- _x ] s1)
+    | s1 = [ &_7 <- UInt64.lt k n_bins ] s2
+    | s2 = any [ br0 -> {_7 = false} (! bb3) | br1 -> {_7} (! bb2) ] ]
+  | bb2 = s0 [ s0 = [ &_ret <- Some k ] s1 | s1 = return {_ret} ]
+  | bb3 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: t_Option_usize = Any.any_l ()
+  | & scaled: Float64.t = scaled
+  | & n_bins: UInt64.t = n_bins
+  | & k: UInt64.t = Any.any_l ()
+  | & _7: bool = Any.any_l () ])
+  [ return (result: t_Option_usize) ->
+  {[@stop_split] [@expl:moc_lut_bin_clamped ensures] [%#smoc_rays'0] match result with
+      | Some k -> UInt64.t'int k < UInt64.t'int n_bins
+      | None -> true
+      end}
+    (! return {result}) ]

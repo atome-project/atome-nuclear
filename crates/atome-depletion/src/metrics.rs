@@ -26,7 +26,7 @@ pub const AVOGADRO_MOL_INV: f64 = 6.022_140_76e23;
 pub const JOULE_PER_KG_PER_GWD_THM: f64 = 8.64e10;
 
 /// Exact energy conversion `8.64e10 J` per `MWd` (`1e6 W * 86400 s`).
-pub const JOULE_PER_MWD: f64 = 8.64e10;
+const JOULE_PER_MWD: f64 = 8.64e10;
 
 // - structures section                                                               - //
 
@@ -468,6 +468,16 @@ pub fn heavy_metal_mass_kg(
 /// Evaluates specific burnup in `GWd/tHM` from integrated thermal energy `e_th_joules` and
 /// initial heavy-metal mass `m_hm0_kg` (`ATOME-SPEC-01` Eq. 4.6).
 ///
+/// # Examples
+///
+/// ```
+/// use atome_depletion::{JOULE_PER_KG_PER_GWD_THM, specific_burnup_gwd_per_thm};
+///
+/// let bu = specific_burnup_gwd_per_thm(10.0 * JOULE_PER_KG_PER_GWD_THM, 1.0)?;
+/// assert!((bu - 10.0).abs() < 1.0e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 /// Returns [`DepletionError`] if `e_th_joules` is negative/non-finite or `m_hm0_kg <= 0`.
 pub fn specific_burnup_gwd_per_thm(
@@ -489,6 +499,16 @@ pub fn specific_burnup_gwd_per_thm(
 
 /// Evaluates heavy-metal consumption in `g / MWd` from mass loss `delta_m_hm_kg` (`m0 - m_t`)
 /// and thermal energy `e_th_joules` (physical expectation `~ 1.05 g/MWd`).
+///
+/// # Examples
+///
+/// ```
+/// use atome_depletion::hm_consumption_g_per_mwd;
+///
+/// let rate = hm_consumption_g_per_mwd(0.001_05, 8.64e10)?;
+/// assert!((rate - 1.05).abs() < 1.0e-12);
+/// # Ok::<(), atome_depletion::DepletionError>(())
+/// ```
 ///
 /// # Errors
 /// Returns [`DepletionError`] if inputs are non-finite or `e_th_joules <= 0`.

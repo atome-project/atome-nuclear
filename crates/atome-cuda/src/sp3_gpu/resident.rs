@@ -40,7 +40,7 @@ pub use batched::GpuBatchedResidentCmfd;
 /// Threads per block of every resident kernel launch.
 const BLOCK: u32 = 256;
 
-// - structures section                                                               - //
+// - resident stats section                                                           - //
 
 /// Cumulative timings and traffic of one resident solve (filled while the backend lives).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -74,7 +74,7 @@ pub struct ResidentGpuStats {
     pub pcg_iters: usize,
 }
 
-// - functions section                                                                - //
+// - device error helpers section                                                     - //
 
 /// Formats a resident-CMFD CUDA error as [`CudaError::Device`].
 fn dev_err(what: &str, e: impl std::fmt::Debug) -> CudaError {
@@ -99,7 +99,7 @@ fn to_i32_vec(src: &[u32], what: &str) -> Result<Vec<i32>, CudaError> {
         .collect()
 }
 
-// - structures section                                                               - //
+// - device counts section                                                            - //
 
 /// Kernel counts of one problem, checked to fit the kernels' `int` / `long long` parameters.
 struct Counts {
@@ -629,7 +629,7 @@ impl Kern<'_> {
     }
 }
 
-// - functions section                                                                - //
+// - device residual helpers section                                                  - //
 
 /// `sum_g ||A_g x_g - (rhs_g + S phi0)||^2` with `phi0` rebuilt from `x`: the residual of the
 /// multigroup system `M x = rhs` (in-scatter included), group by group on the device, summed in
@@ -689,7 +689,7 @@ fn device_residual_sq(
     Ok(sum)
 }
 
-// - structures section                                                               - //
+// - resident solver section                                                          - //
 
 /// Device-resident [`ResidentCmfdBackend`] (`--features cuda`).
 pub struct GpuResidentCmfd<'a> {

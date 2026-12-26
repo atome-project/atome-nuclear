@@ -28,7 +28,9 @@ use rayon::prelude::*;
 use std::borrow::Cow;
 
 use crate::c64::C64;
-use crate::sparse_lu::{SparseComplexLu, SymbolicOrdering};
+use crate::sparse_lu::{
+    CscMatrixC64, SparseComplexLu, SymbolicOrdering, TemplateRefacWork,
+};
 
 // - constants section                                                                - //
 
@@ -339,6 +341,27 @@ pub struct CramFactorizedStep {
 impl CramFactorizedStep {
     /// Computes (or reuses) `SymbolicOrdering` and factorizes `(h * A - theta_k * I)` for all `K/2` poles.
     ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_data::CsrMatrixF64;
+    /// use atome_depletion::{CramConfig, CramFactorizedStep};
+    ///
+    /// let a = CsrMatrixF64 {
+    ///     n_rows: 2,
+    ///     n_cols: 2,
+    ///     indptr: vec![0, 1, 3],
+    ///     indices: vec![0, 0, 1],
+    ///     values: vec![-1.0e-3, 1.0e-3, 0.0],
+    /// };
+    /// let (step, _ord) = CramFactorizedStep::factorize(&a, 100.0, CramConfig::default(), None)?;
+    /// let mut n = vec![1.0, 0.0];
+    /// step.apply(&mut n)?;
+    /// assert!((n[0] - (-0.1_f64).exp()).abs() < 1.0e-12);
+    /// assert!((n[0] + n[1] - 1.0).abs() < 1.0e-12);
+    /// # Ok::<(), atome_depletion::DepletionError>(())
+    /// ```
+    ///
     /// # Errors
     /// Returns [`DepletionError`] if `a_csr`, `dt_s`, or `config.m_sub` are invalid, or complex LU fails.
     pub fn factorize(
@@ -349,15 +372,6 @@ impl CramFactorizedStep {
     ) -> Result<(Self, SymbolicOrdering), DepletionError> {
         let canonical = canonicalize_bateman_csr_cow(a_csr)?;
         let n = u32_to_usize(canonical.n_rows);
-        let half = config.order.half_order();
-        let total_solves = cram_total_solves(half, config.m_sub).ok_or_else(|| {
-            DepletionError::InvalidInput(format!(
-                "invalid CRAM substep count m_sub={} (must be >= 1 without overflow)",
-                config.m_sub
-            ))
-        })?;
-        let h_s = cram_substep_f64(dt_s, config.m_sub)?;
-
         let ordering = match cached_ordering {
             Some(ord) if ord.is_valid_for(n) => ord.clone(),
             _ => SymbolicOrdering::compute_min_degree(
@@ -366,6 +380,39 @@ impl CramFactorizedStep {
                 &canonical.indices,
             )?,
         };
+
+        let mut csc_work = CscMatrixC64::new();
+        let mut refac_work = TemplateRefacWork::new();
+        let step = Self::factorize_canonical_with_work(
+            &canonical,
+            dt_s,
+            config,
+            &ordering,
+            &mut csc_work,
+            &mut refac_work,
+        )?;
+        Ok((step, ordering))
+    }
+
+    /// Factorizes an already-canonical `C9` Bateman matrix using caller-supplied CSC/refactor
+    /// scratch buffers to avoid per-assembly allocations across repeated multi-cycle solves.
+    pub(crate) fn factorize_canonical_with_work(
+        canonical: &CsrMatrixF64,
+        dt_s: f64,
+        config: CramConfig,
+        ordering: &SymbolicOrdering,
+        csc_work: &mut CscMatrixC64,
+        refac_work: &mut TemplateRefacWork,
+    ) -> Result<Self, DepletionError> {
+        let n = u32_to_usize(canonical.n_rows);
+        let half = config.order.half_order();
+        let total_solves = cram_total_solves(half, config.m_sub).ok_or_else(|| {
+            DepletionError::InvalidInput(format!(
+                "invalid CRAM substep count m_sub={} (must be >= 1 without overflow)",
+                config.m_sub
+            ))
+        })?;
+        let h_s = cram_substep_f64(dt_s, config.m_sub)?;
 
         let (alpha0, thetas, alphas) = cram_constants(config.order, config.form);
         if !atome_nuclear_kernel::cram_lu::cram_pole_count_matches_order(
@@ -381,42 +428,112 @@ impl CramFactorizedStep {
             )));
         }
 
+        if n >= u32_to_usize(u32::MAX) || u32_to_usize(canonical.n_cols) != n {
+            return Err(DepletionError::InvalidInput(
+                "CramFactorizedStep requires square matrix with n < u32::MAX".to_string(),
+            ));
+        }
+        if !validate_bateman_csr(n, &canonical.indptr, &canonical.indices)
+            || canonical.values.len() != canonical.indices.len()
+        {
+            return Err(DepletionError::InvalidInput(
+                "invalid canonical Bateman CSR in CramFactorizedStep".to_string(),
+            ));
+        }
+        if !ordering.is_valid_for(n) {
+            return Err(DepletionError::InvalidInput(
+                "SymbolicOrdering dimension mismatch in CramFactorizedStep".to_string(),
+            ));
+        }
+
+        // Build the permuted base CSC `P * (h * A) * P^T` ONCE, then apply `O(n)` diagonal
+        // pole shifts `-theta_k * I` across all `K / 2` poles (7/8 fewer CSC transposes).
+        csc_work.fill_permuted_base(canonical, h_s, ordering)?;
         let mut poles_lu: Vec<SparseComplexLu> = Vec::with_capacity(half);
-        // Pole 0 establishes the Gilbert-Peierls symbolic pattern; remaining poles share the same
-        // sparsity graph and attempt guarded numeric-only refactorization via that template.
         for &theta_k in thetas {
+            csc_work.apply_pole_shift(theta_k)?;
             let lu = match poles_lu.first() {
-                None => SparseComplexLu::factorize_shifted(
-                    &canonical, h_s, theta_k, &ordering,
-                )?,
-                Some(tpl) => SparseComplexLu::factorize_shifted_with_template(
-                    &canonical, h_s, theta_k, &ordering, tpl,
+                None => SparseComplexLu::factorize_from_csc(n, csc_work, ordering)?,
+                Some(tpl) => SparseComplexLu::factorize_from_csc_with_template(
+                    n, csc_work, ordering, tpl, refac_work,
                 )?,
             };
             poles_lu.push(lu);
         }
 
-        Ok((
-            Self {
-                n,
-                config,
-                h_s,
-                total_solves,
-                alpha0,
-                alphas,
-                poles_lu,
-            },
-            ordering,
-        ))
+        Ok(Self {
+            n,
+            config,
+            h_s,
+            total_solves,
+            alpha0,
+            alphas,
+            poles_lu,
+        })
+    }
+
+    /// Refactorizes an existing [`CramFactorizedStep`] in place for a new canonical Bateman
+    /// matrix of the same dimension and ordering, reusing all `(L, U)` buffers across all poles.
+    pub(crate) fn refactorize_canonical_in_place(
+        &mut self,
+        canonical: &CsrMatrixF64,
+        dt_s: f64,
+        config: CramConfig,
+        ordering: &SymbolicOrdering,
+        csc_work: &mut CscMatrixC64,
+        refac_work: &mut TemplateRefacWork,
+    ) -> Result<(), DepletionError> {
+        let n = u32_to_usize(canonical.n_rows);
+        let half = config.order.half_order();
+        if n != self.n || self.poles_lu.len() != half {
+            *self = Self::factorize_canonical_with_work(
+                canonical, dt_s, config, ordering, csc_work, refac_work,
+            )?;
+            return Ok(());
+        }
+        let total_solves = cram_total_solves(half, config.m_sub).ok_or_else(|| {
+            DepletionError::InvalidInput(format!(
+                "invalid CRAM substep count m_sub={} (must be >= 1 without overflow)",
+                config.m_sub
+            ))
+        })?;
+        let h_s = cram_substep_f64(dt_s, config.m_sub)?;
+        let (alpha0, thetas, alphas) = cram_constants(config.order, config.form);
+        if !atome_nuclear_kernel::cram_lu::cram_pole_count_matches_order(
+            config.order.order_u32(),
+            thetas.len(),
+        ) || alphas.len() != thetas.len()
+        {
+            return Err(DepletionError::InvalidInput(format!(
+                "CRAM pole/residue count ({}, {}) disagrees with order {}",
+                thetas.len(),
+                alphas.len(),
+                config.order.order_u32()
+            )));
+        }
+
+        csc_work.fill_permuted_base(canonical, h_s, ordering)?;
+        for (lu_k, &theta_k) in self.poles_lu.iter_mut().zip(thetas.iter()) {
+            csc_work.apply_pole_shift(theta_k)?;
+            lu_k.refactorize_from_csc_in_place(n, csc_work, ordering, refac_work)?;
+        }
+        self.config = config;
+        self.h_s = h_s;
+        self.total_solves = total_solves;
+        self.alpha0 = alpha0;
+        self.alphas = alphas;
+        Ok(())
     }
 
     /// Substep interval length `dt_s / M_sub` in seconds.
+    #[inline]
     #[must_use]
     pub fn substep_dt_s(&self) -> f64 {
         self.h_s
     }
 
     /// Total LU fill nonzeros summed over all `K / 2` complex conjugate poles.
+    #[inline]
     #[must_use]
     pub fn total_lu_nnz(&self) -> usize {
         self.poles_lu.iter().map(SparseComplexLu::nnz_lu).sum()
@@ -427,6 +544,26 @@ impl CramFactorizedStep {
     /// # Errors
     /// Returns [`DepletionError`] if `n_state` length mismatches, contains non-finite values, or clamping fails.
     pub fn apply(&self, n_state: &mut [f64]) -> Result<CramStepResult, DepletionError> {
+        let mut w = vec![C64::ZERO; self.n];
+        let mut y = vec![C64::ZERO; self.n];
+        let mut sol = vec![C64::ZERO; self.n];
+        let mut accum = if matches!(self.config.form, CramForm::Pfd) {
+            vec![0.0_f64; self.n]
+        } else {
+            Vec::new()
+        };
+        self.apply_with_work(n_state, &mut w, &mut y, &mut sol, &mut accum)
+    }
+
+    /// Applies `exp(A * dt_s) * n_state` reusing caller-supplied complex/real scratch buffers.
+    pub(crate) fn apply_with_work(
+        &self,
+        n_state: &mut [f64],
+        w: &mut [C64],
+        y: &mut [C64],
+        sol: &mut [C64],
+        accum: &mut Vec<f64>,
+    ) -> Result<CramStepResult, DepletionError> {
         if n_state.len() != self.n {
             return Err(DepletionError::InvalidInput(format!(
                 "CRAM state vector length {} != matrix dimension {}",
@@ -451,22 +588,20 @@ impl CramFactorizedStep {
         }
 
         let n = self.n;
-        let mut w = vec![C64::ZERO; n];
-        let mut y = vec![C64::ZERO; n];
-        let mut sol = vec![C64::ZERO; n];
+        debug_assert_eq!(w.len(), n);
+        debug_assert_eq!(y.len(), n);
+        debug_assert_eq!(sol.len(), n);
         let mut executed_solves = 0_usize;
 
         match self.config.form {
             // IPF product form updates `n_state` sequentially:
             //   n <- alpha_0 * prod_k (I + 2 * Re(alpha_k * (h * A - theta_k * I)^{-1})) * n.
             CramForm::Ipf => {
+                let _ = sol;
                 for _sub in 0..self.config.m_sub {
                     for (lu_k, &alpha_k) in self.poles_lu.iter().zip(self.alphas.iter()) {
-                        lu_k.solve_real_rhs_with_work(n_state, &mut sol, &mut w, &mut y);
+                        lu_k.solve_real_rhs_axpy_re_in_place(n_state, alpha_k, w, y);
                         executed_solves += 1;
-                        for i in 0..n {
-                            n_state[i] += 2.0 * (alpha_k * sol[i]).re;
-                        }
                     }
                     for v in n_state.iter_mut() {
                         *v *= self.alpha0;
@@ -476,19 +611,19 @@ impl CramFactorizedStep {
             // PFD additive form evaluates all poles against the fixed substep input `n_state`:
             //   n_next = alpha_0 * n_state + 2 * sum_k Re(alpha_k * (h * A - theta_k * I)^{-1} * n_state).
             CramForm::Pfd => {
-                let mut accum = vec![0.0_f64; n];
+                let _ = sol;
+                if accum.len() != n {
+                    accum.resize(n, 0.0_f64);
+                }
                 for _sub in 0..self.config.m_sub {
                     for (acc, &v) in accum.iter_mut().zip(n_state.iter()) {
                         *acc = self.alpha0 * v;
                     }
                     for (lu_k, &alpha_k) in self.poles_lu.iter().zip(self.alphas.iter()) {
-                        lu_k.solve_real_rhs_with_work(n_state, &mut sol, &mut w, &mut y);
+                        lu_k.solve_real_rhs_axpy_re(n_state, alpha_k, accum, w, y);
                         executed_solves += 1;
-                        for i in 0..n {
-                            accum[i] += 2.0 * (alpha_k * sol[i]).re;
-                        }
                     }
-                    n_state.copy_from_slice(&accum);
+                    n_state.copy_from_slice(accum);
                 }
             }
         }
@@ -497,9 +632,10 @@ impl CramFactorizedStep {
         let clamp = if self.config.clamp_negative {
             clamp_nuclide_densities_f64(n_state)?
         } else {
-            // Measure clamping diagnostics on a copy so `n_state` remains unmodified.
-            let mut copy = n_state.to_vec();
-            clamp_nuclide_densities_f64(&mut copy)?
+            // Reuse `accum` scratch to measure clamping diagnostics without allocating.
+            accum.clear();
+            accum.extend_from_slice(n_state);
+            clamp_nuclide_densities_f64(accum)?
         };
 
         Ok(CramStepResult {
@@ -529,6 +665,27 @@ pub fn cram_expm_vec_with_ordering(
 }
 
 /// Evaluates `exp(a_csr * dt_s) * n_init` with `CramConfig` in a single call.
+///
+/// # Examples
+///
+/// ```
+/// use atome_data::CsrMatrixF64;
+/// use atome_depletion::{CramConfig, cram_expm_vec};
+///
+/// let lambda = 0.01_f64;
+/// let a = CsrMatrixF64 {
+///     n_rows: 2,
+///     n_cols: 2,
+///     indptr: vec![0, 1, 3],
+///     indices: vec![0, 0, 1],
+///     values: vec![-lambda, lambda, 0.0],
+/// };
+/// let (n_end, stats) = cram_expm_vec(&a, 10.0, &[1.0, 0.0], CramConfig::default())?;
+/// assert!((n_end[0] - (-0.1_f64).exp()).abs() < 1.0e-12);
+/// assert!((n_end[0] + n_end[1] - 1.0).abs() < 1.0e-12);
+/// assert!(stats.total_solves > 0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 /// Returns [`DepletionError`] if factorization or CRAM application fails.

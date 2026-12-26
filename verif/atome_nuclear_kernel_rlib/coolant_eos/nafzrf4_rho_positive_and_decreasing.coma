@@ -1,0 +1,74 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 426 0 426 62 *)
+
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span srat = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 31 16 32 72
+let%span srat'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span srat'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 18 8 18 30
+let%span srat'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-core/crates/atome-kernel/src/rat.rs" 21 8 21 30
+let%span scoolant_eos = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 418 11 418 77
+let%span scoolant_eos'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 419 10 419 98
+let%span scoolant_eos'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 420 10 420 98
+let%span scoolant_eos'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 422 4 423 75
+let%span scoolant_eos'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 425 10 425 77
+let%span scoolant_eos'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 399 16 399 27
+
+use real.Real
+use real.FromInt
+use creusot.int.Int64
+
+predicate gt_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<) other self
+
+meta "rewrite_def" predicate gt_log_Real
+
+function linear_rho_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 398 0 398 59] (c0: Real.real) (c1: Real.real) (t: Real.real) : Real.real
+ = [%#scoolant_eos'4] Real.(-) c0 (Real.(*) c1 t)
+
+constant const_NAFZRF4_RHO_C0_NUM: Int64.t = [%#srat'3] (3540: Int64.t)
+
+constant const_NAFZRF4_RHO_C0_DEN: Int64.t = [%#srat'4] (1: Int64.t)
+
+constant nafzrf4_rho_c0_real: Real.real = [%#srat] Real.(/) (FromInt.from_int (Int64.to_int const_NAFZRF4_RHO_C0_NUM)) (FromInt.from_int (Int64.to_int const_NAFZRF4_RHO_C0_DEN))
+
+constant const_NAFZRF4_RHO_C1_NUM: Int64.t = [%#srat'5] (23: Int64.t)
+
+constant const_NAFZRF4_RHO_C1_DEN: Int64.t = [%#srat'6] (25: Int64.t)
+
+constant nafzrf4_rho_c1_real: Real.real = [%#srat'0] Real.(/) (FromInt.from_int (Int64.to_int const_NAFZRF4_RHO_C1_NUM)) (FromInt.from_int (Int64.to_int const_NAFZRF4_RHO_C1_DEN))
+
+constant const_NAFZRF4_CP_NUM: Int64.t = [%#srat'7] (1172: Int64.t)
+
+constant const_NAFZRF4_CP_DEN: Int64.t = [%#srat'8] (1: Int64.t)
+
+constant nafzrf4_cp_real: Real.real = [%#srat'1] Real.(/) (FromInt.from_int (Int64.to_int const_NAFZRF4_CP_NUM)) (FromInt.from_int (Int64.to_int const_NAFZRF4_CP_DEN))
+
+constant const_NAFZRF4_K_NUM: Int64.t = [%#srat'9] (49: Int64.t)
+
+constant const_NAFZRF4_K_DEN: Int64.t = [%#srat'10] (100: Int64.t)
+
+constant nafzrf4_k_real: Real.real = [%#srat'2] Real.(/) (FromInt.from_int (Int64.to_int const_NAFZRF4_K_NUM)) (FromInt.from_int (Int64.to_int const_NAFZRF4_K_DEN))
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant t1 : Real.real
+
+constant t2 : Real.real
+
+function nafzrf4_rho_positive_and_decreasing [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 426 0 426 62] (t1: Real.real) (t2: Real.real) : ()
+
+goal vc_nafzrf4_rho_positive_and_decreasing: ([%#scoolant_eos] Real.(<=) (FromInt.from_int 773) t1
+    /\ Real.(<) t1 t2 /\ Real.(<=) t2 (FromInt.from_int 1300))
+  -> ([@stop_split] [@expl:nafzrf4_rho_positive_and_decreasing ensures] ([@stop_split] [@expl:nafzrf4_rho_positive_and_decreasing ensures #0] [%#scoolant_eos'0] gt_log_Real (linear_rho_real nafzrf4_rho_c0_real nafzrf4_rho_c1_real t1) (FromInt.from_int 2300))
+  /\ ([@stop_split] [@expl:nafzrf4_rho_positive_and_decreasing ensures #1] [%#scoolant_eos'1] gt_log_Real (linear_rho_real nafzrf4_rho_c0_real nafzrf4_rho_c1_real t2) (FromInt.from_int 2300))
+  /\ ([@stop_split] [@expl:nafzrf4_rho_positive_and_decreasing ensures #2] [%#scoolant_eos'2] gt_log_Real (linear_rho_real nafzrf4_rho_c0_real nafzrf4_rho_c1_real t1) (linear_rho_real nafzrf4_rho_c0_real nafzrf4_rho_c1_real t2))
+  /\ ([@stop_split] [@expl:nafzrf4_rho_positive_and_decreasing ensures #3] [%#scoolant_eos'3] gt_log_Real nafzrf4_cp_real Real.zero
+  /\ gt_log_Real nafzrf4_k_real Real.zero))

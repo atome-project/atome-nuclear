@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 //! Creusot-verified PCQM adaptive macro-step controller, denominator guard, and BDF-2 coefficients
-//! (Milestone 6, C14).
+//! (contract `C14`).
 //!
 //! Single source of truth for `ATOME-SPEC-02` Sec. 3.2 (`alg:pcqm`) and Sec. 3.3 (`eq:direct-bdf2`):
 //! - Enforces `denom = max(eta_psi, 1e-8) > 0` before division in the growth formula;

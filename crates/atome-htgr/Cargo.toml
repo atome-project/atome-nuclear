@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: MIT
+
+
+# - package section                                                                    - #
+[package]
+name = "atome-htgr"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+documentation = "https://docs.rs/atome-htgr"
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+description = "High-Temperature Gas-cooled Reactor (HTGR) family models, TRISO/helium closures, and pipelines for Atome"
+exclude = [
+  "why3find.proofs/",
+  "verif/",
+  "export/",
+  "*.proofs",
+]
+
+
+# - features section                                                                   - #
+[features]
+default = []
+cuda = ["dep:atome-cuda", "atome-cuda/cuda"]
+
+
+# - dependencies section                                                               - #
+# runtime
+[dependencies]
+atome-data = { path = "../atome-data", version = "0.1.0" }
+atome-mesh.workspace = true
+atome-neutronics = { path = "../atome-neutronics", version = "0.1.0" }
+atome-th = { path = "../atome-th", version = "0.1.0" }
+atome-cuda = { path = "../atome-cuda", version = "0.1.0", optional = true }
+thiserror.workspace = true
+
+
+# - lints section                                                                      - #
+[lints]
+workspace = true

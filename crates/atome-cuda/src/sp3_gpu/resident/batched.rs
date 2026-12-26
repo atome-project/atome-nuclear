@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Lane-batched device resident CMFD (M8c Phase 2).
+//! Lane-batched device-resident CMFD driver.
 //!
 //! [`GpuBatchedResidentCmfd`] implements `atome_neutronics::BatchedResidentBackend` with one
 //! single-lane [`GpuResidentCmfd`] per lane, each with its own session cache (operator, PCG
@@ -117,9 +117,9 @@ struct SharedBaseDevice {
     d_pert_off_ptr: CudaSlice<i32>,
     /// Keep per-(group, lane) overlay buffers alive for the lifetime of raw pointers in
     /// `all_pert_tables` (synchronized on `Drop`).
-    _d_pert_diag: Vec<Vec<CudaSlice<f64>>>,
-    _d_pert_off: Vec<Vec<CudaSlice<f64>>>,
-    _d_pert_inv: Vec<Vec<CudaSlice<f32>>>,
+    _d_pert_diag: Vec<CudaSlice<f64>>,
+    _d_pert_off: Vec<CudaSlice<f64>>,
+    _d_pert_inv: Vec<CudaSlice<f32>>,
     /// `[ng][3][n_lanes]` raw device pointers `(diag, off, inv_f32)`.
     all_pert_tables: CudaSlice<u64>,
 }
@@ -142,33 +142,21 @@ impl SharedBaseDevice {
         let d_pert_off_ptr = stream
             .clone_htod(&map.pert_off_ptr)
             .map_err(|e| dev_err("shared-base pert_off_ptr", e))?;
-        let mut d_pert_diag = Vec::with_capacity(ng);
-        let mut d_pert_off = Vec::with_capacity(ng);
-        let mut d_pert_inv = Vec::with_capacity(ng);
+        let mut d_pert_diag = Vec::with_capacity(ng * n_lanes);
+        let mut d_pert_off = Vec::with_capacity(ng * n_lanes);
+        let mut d_pert_inv = Vec::with_capacity(ng * n_lanes);
         let mut ptrs = vec![0_u64; ng * 3 * n_lanes];
         let zf64 = [0.0_f64];
         let zf32 = [0.0_f32];
         let mut ov_bytes = (map.pert_slot.len() + map.pert_off_ptr.len()) * 4;
         for g in 0..ng {
-            let mut gd = Vec::with_capacity(n_lanes);
-            let mut go = Vec::with_capacity(n_lanes);
-            let mut gi = Vec::with_capacity(n_lanes);
             for l in 0..n_lanes {
-                let ds = if ov.pert_diag[g][l].is_empty() {
-                    &zf64[..]
-                } else {
-                    &ov.pert_diag[g][l]
-                };
-                let os = if ov.pert_off[g][l].is_empty() {
-                    &zf64[..]
-                } else {
-                    &ov.pert_off[g][l]
-                };
-                let is = if ov.pert_inv_f32[g][l].is_empty() {
-                    &zf32[..]
-                } else {
-                    &ov.pert_inv_f32[g][l]
-                };
+                let ds_raw = ov.diag_slice(g, l);
+                let os_raw = ov.off_slice(g, l);
+                let is_raw = ov.inv_f32_slice(g, l);
+                let ds = if ds_raw.is_empty() { &zf64[..] } else { ds_raw };
+                let os = if os_raw.is_empty() { &zf64[..] } else { os_raw };
+                let is = if is_raw.is_empty() { &zf32[..] } else { is_raw };
                 let dd = stream
                     .clone_htod(ds)
                     .map_err(|e| dev_err("shared-base pert_diag", e))?;
@@ -184,13 +172,10 @@ impl SharedBaseDevice {
                 ptrs[base + l] = dptr(&dd, stream);
                 ptrs[base + n_lanes + l] = dptr(&do_, stream);
                 ptrs[base + 2 * n_lanes + l] = dptr(&di, stream);
-                gd.push(dd);
-                go.push(do_);
-                gi.push(di);
+                d_pert_diag.push(dd);
+                d_pert_off.push(do_);
+                d_pert_inv.push(di);
             }
-            d_pert_diag.push(gd);
-            d_pert_off.push(go);
-            d_pert_inv.push(gi);
         }
         let all_pert_tables = stream
             .clone_htod(&ptrs)

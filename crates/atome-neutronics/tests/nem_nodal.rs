@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Milestone 7b Level 2 Trigonal-Z Nodal SP3 & Rod-Cusping Verification Tests:
+//! Trigonal-Z Nodal `SP3` & Rod-Cusping Verification Tests:
 //! 1. Exact 1D SP3 2x2 eigendecomposition (`sp3_1d_eigen_modes`) & analytical two-node solver checks;
 //! 2. Exact 1D/3D analytical homogeneous slab SP3 benchmark (`TrigonalNemSolver` vs Level 1 FVM-SP3);
 //! 3. 7-hex heterogeneous `Tri(1)` 3D Hex-Z benchmark (MOX + blanket + absorber, coarse NEM vs fine FVM);
@@ -29,6 +29,8 @@ use atome_neutronics::{
     blend_partial_rod_macro_xs, compute_nodal_kinetics_params, nem::NodalAxisMode,
     solve_two_node_sp3_current, sp3_1d_eigen_modes,
 };
+
+// - tests section                                                                    - //
 
 fn make_dense_csr(ng: usize, rows: &[Vec<f64>]) -> CsrMatrixF64 {
     let mut indptr = Vec::with_capacity(ng + 1);

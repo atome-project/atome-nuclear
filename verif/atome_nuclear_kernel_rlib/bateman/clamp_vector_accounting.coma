@@ -1,15 +1,15 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 199 0 199 44 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 208 0 208 44 *)
 
 let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
 let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
-let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 194 4 196 80
-let%span sbateman'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 143 4 145 59
-let%span sbateman'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 167 8 172 9
-let%span sbateman'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 181 8 186 9
-let%span sbateman'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 154 8 158 9
-let%span sbateman'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 147 46 147 48
-let%span sbateman'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 128 8 128 56
-let%span sbateman'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 136 8 136 57
+let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 203 4 205 80
+let%span sbateman'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 152 4 154 59
+let%span sbateman'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 176 8 181 9
+let%span sbateman'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 190 8 195 9
+let%span sbateman'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 163 8 167 9
+let%span sbateman'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 156 46 156 48
+let%span sbateman'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 137 8 137 56
+let%span sbateman'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 145 8 145 57
 let%span swell_founded = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/well_founded.rs" 43 8 43 33
 let%span sseq = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/seq.rs" 750 4 750 36
 
@@ -21,10 +21,10 @@ predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [
 
 meta "rewrite_def" predicate ge_log_Real
 
-function clamp_nonneg_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 126 0 126 41] (x: Real.real) : Real.real
+function clamp_nonneg_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 135 0 135 41] (x: Real.real) : Real.real
  = [%#sbateman'5] if ge_log_Real x Real.zero then x else Real.zero
 
-function seq_clamped_sum_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 165 0 165 49] (s: Seq.seq Real.real) : Real.real
+function seq_clamped_sum_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 174 0 174 49] (s: Seq.seq Real.real) : Real.real
 
 axiom seq_clamped_sum_real_def: forall s: Seq.seq Real.real [seq_clamped_sum_real s]. seq_clamped_sum_real s
     = ([%#sbateman'1] if Seq.length s <= 0 then
@@ -34,10 +34,10 @@ axiom seq_clamped_sum_real_def: forall s: Seq.seq Real.real [seq_clamped_sum_rea
       - 1)))
     )
 
-function clamped_loss_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 134 0 134 41] (x: Real.real) : Real.real
+function clamped_loss_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 143 0 143 41] (x: Real.real) : Real.real
  = [%#sbateman'6] if ge_log_Real x Real.zero then Real.zero else Real.(-_) x
 
-function seq_clamped_loss_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 179 0 179 50] (s: Seq.seq Real.real) : Real.real
+function seq_clamped_loss_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 188 0 188 50] (s: Seq.seq Real.real) : Real.real
 
 axiom seq_clamped_loss_real_def: forall s: Seq.seq Real.real [seq_clamped_loss_real s]. seq_clamped_loss_real s
     = ([%#sbateman'2] if Seq.length s <= 0 then
@@ -47,7 +47,7 @@ axiom seq_clamped_loss_real_def: forall s: Seq.seq Real.real [seq_clamped_loss_r
       - 1)))
     )
 
-function seq_sum_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 152 0 152 41] (s: Seq.seq Real.real) : Real.real
+function seq_sum_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 161 0 161 41] (s: Seq.seq Real.real) : Real.real
 
 axiom seq_sum_real_def: forall s: Seq.seq Real.real [seq_sum_real s]. seq_sum_real s
     = ([%#sbateman'3] if Seq.length s <= 0 then
@@ -69,7 +69,7 @@ predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
 
 meta "rewrite_def" predicate well_founded_relation_Int
 
-function clamp_nonneg_exact_accounting [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 147 0 147 45] (x: Real.real) : ()
+function clamp_nonneg_exact_accounting [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 156 0 156 45] (x: Real.real) : ()
  = [%#sbateman'4] ()
 
 axiom clamp_nonneg_exact_accounting_spec:
@@ -82,7 +82,7 @@ meta "select_lsinst" "all"
 
 constant s : Seq.seq Real.real
 
-function clamp_vector_accounting [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 199 0 199 44] (s: Seq.seq Real.real) : ()
+function clamp_vector_accounting [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 208 0 208 44] (s: Seq.seq Real.real) : ()
 
 goal vc_clamp_vector_accounting: if gt_log_Int (Seq.length s) 0 then
     ([@expl:variant decreases] well_founded_relation_Int ([%#sseq] Seq.length s) ([%#sseq] Seq.length (Seq.([..]) s 0 (Seq.length s

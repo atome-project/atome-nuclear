@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Mechanically verifies doc/BRIDGE-MAP.md against:
-#   1. scripts/check_rocq_assumptions.sh (exact 48/48 theorem bijection)
+#   1. scripts/check_rocq_assumptions.sh (exact 69/69 theorem bijection)
 #   2. rocq/theories/*.v (every cited theorem exists)
 #   3. Live Rust, CUDA, Layer 2 host_audit, and Layer 3 opgraph harnesses
 
@@ -30,8 +30,8 @@ bridge_rows = row_re.findall(bridge)
 bridge_thms = [t for t, _ in bridge_rows]
 
 errors = []
-if len(assump_thms) != 48:
-    errors.append(f"check_rocq_assumptions.sh has {len(assump_thms)} theorems (expected 48)")
+if len(assump_thms) != 69:
+    errors.append(f"check_rocq_assumptions.sh has {len(assump_thms)} theorems (expected 69)")
 if set(bridge_thms) != set(assump_thms):
     missing = sorted(set(assump_thms) - set(bridge_thms))
     extra = sorted(set(bridge_thms) - set(assump_thms))
@@ -63,14 +63,22 @@ local_paths = [
     "crates/atome-nuclear-kernel/src/stall.rs",
     "crates/atome-nuclear-kernel/src/pcqm_ctrl.rs",
     "crates/atome-nuclear-kernel/src/axial.rs",
+    "crates/atome-nuclear-kernel/src/coolant_eos.rs",
+    "crates/atome-nuclear-kernel/src/m20_contracts.rs",
+    "crates/atome-nuclear-kernel/src/moc_rays.rs",
+    "crates/atome-nuclear-kernel/src/multicycle.rs",
     "crates/atome-th/src/pin.rs",
     "crates/atome-cuda/kernels/cmfd_resident.cu",
     "crates/atome-cuda/kernels/cram16_batched.cu",
     "crates/atome-cuda/kernels/subchannel_th.cu",
+    "crates/atome-cuda/kernels/atg_int8_kernels.cu",
+    "crates/atome-cuda/kernels/sp3_bsr_kernels.cu",
+    "crates/atome-cuda/kernels/moc_2d_kernels.cu",
     "layer2_rust/host_audit/src/lib.rs",
     "opgraph/tests/opgraph_equiv.rs",
     "opgraph/NVRTC_FLAGS.md",
     "scripts/export_mox_k/src/main.rs",
+    "opgraph/src/bin/export_opgraph_flocq.rs",
 ]
 for rel in local_paths:
     if not (root / rel).is_file():
@@ -83,6 +91,12 @@ local_checks = [
     ("opgraph/tests/opgraph_equiv.rs", "fn opgraph_cmfd_dot3_permuted_schedule_matches_blocked_dot3"),
     ("opgraph/tests/opgraph_equiv.rs", "fn opgraph_cram16_all_branches_and_trace_match"),
     ("opgraph/tests/opgraph_equiv.rs", "fn opgraph_subchannel_th_matches_unmodified_cu"),
+    ("opgraph/tests/opgraph_equiv.rs", "fn opgraph_atg_ozaki_batched_and_tiled_match_unmodified_cu"),
+    ("opgraph/tests/opgraph_equiv.rs", "fn opgraph_sp3_extended_kernels_and_branches_match_unmodified_cu"),
+    ("opgraph/tests/opgraph_equiv.rs", "fn opgraph_sp3_pcg_pipeline_matches_unmodified_cu"),
+    ("opgraph/tests/opgraph_equiv.rs", "fn opgraph_sp3_bsr2x2_spmv_dot_alpha_permuted_schedule_matches_cu"),
+    ("opgraph/tests/opgraph_equiv.rs", "fn opgraph_sp3_lanes_match_unmodified_cu"),
+    ("opgraph/tests/opgraph_equiv.rs", "fn opgraph_moc_2d_sweep_matches_unmodified_cu"),
 ]
 for rel, needle in local_checks:
     p = root / rel
@@ -96,7 +110,7 @@ if errors:
 
 print(
     f"PASS: BRIDGE-MAP.md verified "
-    f"({len(bridge_thms)}/48 Rocq theorems, {len(local_paths)} local files, "
+    f"({len(bridge_thms)}/69 Rocq theorems, {len(local_paths)} local files, "
     f"{len(local_checks)} local harnesses)"
 )
 PY

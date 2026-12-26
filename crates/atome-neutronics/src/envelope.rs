@@ -32,7 +32,7 @@ pub(crate) const ENVELOPE_MAX_MEAN_WIDTH: usize = 64;
 /// Envelope size (2x2 blocks) above which the factorization is row-pipelined across threads.
 const PARALLEL_FACTOR_MIN_ENV: usize = 120_000;
 
-// - functions section                                                                - //
+// - thread heuristics section                                                        - //
 
 /// Worker threads for one pipelined factorization: `available_parallelism / 4` clamped to
 /// `[1, 4]` (2 on an 8-core Apple M2, so the two energy groups factored concurrently fill the
@@ -54,7 +54,7 @@ type FactorParts = (Vec<[f64; 4]>, Vec<[f64; 4]>);
 /// Rows (index, mutable envelope segment) dealt to one pipelined factorization worker.
 type RowWork<'a> = Vec<(usize, &'a mut [[f64; 4]])>;
 
-// - structures section                                                               - //
+// - envelope layout section                                                          - //
 
 /// Permuted envelope layout shared by the factorization workers.
 struct EnvelopeLayout<'m> {
@@ -66,7 +66,7 @@ struct EnvelopeLayout<'m> {
 
 // - traits section                                                                   - //
 
-/// Deterministic IEEE-754 arithmetic lane abstraction (`toward-m10.md` §3.4.1).
+/// Deterministic IEEE-754 arithmetic lane abstraction.
 ///
 /// Used to express straight-line 2x2 block kernels once for both production `f64` execution
 /// (where LLVM on Apple M2 auto-vectorizes `factor_envelope_serial` and `forward` to NEON
@@ -96,7 +96,7 @@ impl Lane for f64 {
     }
 }
 
-// - functions section                                                                - //
+// - factorization kernels section                                                    - //
 
 /// Generic 2-row step of `p += a * b^T` where each `L` carries one column across the block's rows.
 #[inline]
@@ -355,7 +355,7 @@ fn factor_envelope_parallel(
     Some((blocks, diag_inv))
 }
 
-// - structures section                                                               - //
+// - cholesky solver section                                                          - //
 
 /// Exact 2x2 block envelope Cholesky factor `P A P^T = L L^T` (row-oriented skyline storage).
 ///
@@ -376,7 +376,7 @@ pub(crate) struct BlockEnvelopeCholesky {
     diag_inv: Vec<[f64; 4]>,
 }
 
-// - functions section                                                                - //
+// - ordering helpers section                                                         - //
 
 /// Symmetric cell adjacency of a structurally symmetric BSR pattern (diagonal excluded).
 fn neighbor_degrees(nc: usize, indptr: &[u32], indices: &[u32]) -> Vec<usize> {
@@ -875,7 +875,7 @@ mod tests {
         assert!(err < 1.0e-12, "max err {err:e}");
     }
 
-    /// Exact-interning uninterpreted-FP operation DAG (`toward-m10.md` §3.4.1).
+    /// Exact-interning uninterpreted-FP operation DAG.
     ///
     /// Uses a `BTreeMap` keyed by full `(Op, OperandIds)` — never a lossy hash — so equal node
     /// IDs prove identical IEEE-754 operations on identical operands in identical order across all

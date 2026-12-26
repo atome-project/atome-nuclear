@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 //! Creusot-verified nodal SP3, `Tri(1)` wedge-prism slot, coarse-group CMFD collapse,
-//! axial rod-tip layer, M-matrix `D_hat` / prolongation / bilinear rod-cusping, and Pre-M8
-//! cuSPARSE `i32` index invariants (Milestone 7b & Pre-M8, `C24`).
+//! axial rod-tip layer, M-matrix `D_hat` / prolongation / bilinear rod-cusping, and
+//! `cuSPARSE` `i32` index invariants (contract `C24`).
 //!
 //! Scope:
 //! 1. [`prism_face_slot`] and [`prism_face_decode`]: `local_face < 5` bijection onto
@@ -22,7 +22,7 @@
 //! 8. `prolongation_ratio_positive_and_bounded`: ghost `Real` theorem proving damped CMFD
 //!    prolongation stays strictly positive and within `[min(1, r_min), max(1, r_max)]`.
 //! 9. [`checked_i32_index_bound`]: executable `usize -> Option<i32>` bijection onto `0..=i32::MAX`
-//!    for Pre-M8 cuSPARSE CSR/BSR index conversion, plus finite/domain-checked `f64` runtime helpers.
+//!    for `cuSPARSE` CSR/BSR index conversion, plus finite/domain-checked `f64` runtime helpers.
 
 #[cfg_attr(
     not(creusot),
@@ -384,7 +384,7 @@ pub fn prolongation_ratio_positive_and_bounded(
 
 // - constants section                                                                - //
 
-/// Largest non-negative `i32` CSR/BSR index (`2^31 - 1`) for Pre-M8 cuSPARSE bindings.
+/// Largest non-negative `i32` CSR/BSR index (`2^31 - 1`) for `cuSPARSE` bindings.
 pub const CUSPARSE_I32_MAX: usize = 2_147_483_647;
 
 // - functions section                                                                - //

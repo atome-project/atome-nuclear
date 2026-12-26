@@ -19,11 +19,12 @@ use super::topo::{
 };
 use super::two_node::{FastNodeStatics, node_statics};
 use crate::NeutronicsError;
+use crate::adf::FaceAdfTable;
 use crate::sp3::{TransportMode, WithinGroupOperator};
 
 // === NLI State, D_hat Equivalence & Wielandt Outer Loop ===
 
-// - structures section                                                               - //
+// - damping metadata section                                                         - //
 
 /// Per-face adaptive damping metadata (`8 B`, kept separate from the `32 B` `[f64; 4]` coupling
 /// values so `refresh_nli_currents_from_fields` and `refresh_nli_j0_only` stream only `32 B/fg`
@@ -48,7 +49,7 @@ impl Default for FaceDampMeta {
     }
 }
 
-// - functions section                                                                - //
+// - adaptive damping section                                                         - //
 
 /// Updates a face's adaptive relaxation factor: halves into `[0.25, 1.0]` on sign flips,
 /// recovers `1.35x` toward `1.0` on monotone steps, and once global damping has released
@@ -104,7 +105,7 @@ pub(super) fn adaptive_face_omega(
 /// (`[tile * n_groups * DHAT_TILE + g * DHAT_TILE + local_f]`).
 pub(super) const DHAT_TILE: usize = 48;
 
-// - structures section                                                               - //
+// - dhat state section                                                               - //
 
 /// Mutable nonlinear nodal-equivalence (`D_hat`) coupling state and immutable deduplicated
 /// face conductance/statics tables shared across `NLI` outer cycles.
@@ -232,7 +233,8 @@ impl NemStaticsCache {
         let faces = mesh.faces();
         let mut cell_mat = vec![0_u32; nc];
         let mut rep_cell: Vec<usize> = Vec::new();
-        let mut scat_buckets: Vec<Vec<u32>> = vec![Vec::new(); scat_flat.n_mats.max(1)];
+        let mut bucket_head = vec![u32::MAX; scat_flat.n_mats.max(1)];
+        let mut bucket_next: Vec<u32> = Vec::new();
 
         let cell_xs_eq = |a: usize, b: usize| -> bool {
             let sa = xs.state_of_cell(a);
@@ -267,17 +269,22 @@ impl NemStaticsCache {
 
         for (cell, cm_out) in cell_mat.iter_mut().enumerate().take(nc) {
             let sm = u32_to_usize(scat_flat.cell_mat[cell]);
-            let bucket = &mut scat_buckets[sm];
-            let found = bucket
-                .iter()
-                .copied()
-                .find(|&id| cell_xs_eq(cell, rep_cell[u32_to_usize(id)]));
+            let mut cur = bucket_head[sm];
+            let mut found = None;
+            while cur != u32::MAX {
+                if cell_xs_eq(cell, rep_cell[u32_to_usize(cur)]) {
+                    found = Some(cur);
+                    break;
+                }
+                cur = bucket_next[u32_to_usize(cur)];
+            }
             let id = if let Some(existing) = found {
                 existing
             } else {
                 let next = u32::try_from(rep_cell.len()).ok()?;
                 rep_cell.push(cell);
-                bucket.push(next);
+                bucket_next.push(bucket_head[sm]);
+                bucket_head[sm] = next;
                 next
             };
             *cm_out = id;
@@ -473,10 +480,11 @@ impl DhatState {
         clippy::too_many_lines,
         reason = "builds compact D_hat arrays and deduplicated L2-resident (tau0, tau2) face tables"
     )]
-    pub(super) fn new(
+    pub(super) fn new_with_adf(
         mesh: &dyn GeometryEngine,
         xs: &MacroXsField,
         scat_flat: &FlatScatter,
+        adf: Option<&FaceAdfTable>,
     ) -> Self {
         let ng = xs.n_groups;
         let nc = mesh.num_cells();
@@ -487,7 +495,8 @@ impl DhatState {
         // `(tau0, tau2)` per face collapses from 137 MB to ~40-100 KB on homogeneous/zoned cores.
         let mut cell_dmat = vec![0_u32; nc];
         let mut rep_cell: Vec<usize> = Vec::new();
-        let mut buckets: Vec<Vec<u32>> = vec![Vec::new(); scat_flat.n_mats.max(1)];
+        let mut bucket_head = vec![u32::MAX; scat_flat.n_mats.max(1)];
+        let mut bucket_next: Vec<u32> = Vec::new();
         let d_eq = |a: usize, b: usize| -> bool {
             let sa = xs.state_of_cell(a);
             let sb = xs.state_of_cell(b);
@@ -509,17 +518,22 @@ impl DhatState {
         };
         for (cell, dm_out) in cell_dmat.iter_mut().enumerate().take(nc) {
             let sm = u32_to_usize(scat_flat.cell_mat[cell]);
-            let bucket = &mut buckets[sm];
-            let found = bucket
-                .iter()
-                .copied()
-                .find(|&id| d_eq(cell, rep_cell[u32_to_usize(id)]));
+            let mut cur = bucket_head[sm];
+            let mut found = None;
+            while cur != u32::MAX {
+                if d_eq(cell, rep_cell[u32_to_usize(cur)]) {
+                    found = Some(cur);
+                    break;
+                }
+                cur = bucket_next[u32_to_usize(cur)];
+            }
             let id = if let Some(existing) = found {
                 existing
             } else {
                 let next = u32::try_from(rep_cell.len()).unwrap_or(u32::MAX);
                 rep_cell.push(cell);
-                bucket.push(next);
+                bucket_next.push(bucket_head[sm]);
+                bucket_head[sm] = next;
                 next
             };
             *dm_out = id;
@@ -537,6 +551,24 @@ impl DhatState {
                 d_neighbor_cm,
             } = f.kind
             {
+                if let Some(table) = adf {
+                    let slot = u32::try_from(tau_table.len() / ng).unwrap_or(u32::MAX);
+                    let d0_i = xs.cell_d0(f.owner);
+                    let d0_j = xs.cell_d0(neighbor);
+                    let d2_i = xs.cell_d2(f.owner);
+                    let d2_j = xs.cell_d2(neighbor);
+                    for g in 0..ng {
+                        let (f_i, f_j) = table.get(f_idx, g).unwrap_or((1.0, 1.0));
+                        let t0 = f.area_cm2
+                            / (f_i * f.d_owner_cm / d0_i[g]
+                                + f_j * d_neighbor_cm / d0_j[g]);
+                        let t2 = f.area_cm2
+                            / (f.d_owner_cm / d2_i[g] + d_neighbor_cm / d2_j[g]);
+                        tau_table.push([t0, t2]);
+                    }
+                    tau_slot[f_idx] = slot;
+                    continue;
+                }
                 let mo = cell_dmat[f.owner];
                 let mn = cell_dmat[neighbor];
                 let key = (
@@ -643,6 +675,7 @@ impl DhatState {
         xs: &MacroXsField,
         cell_fields: &[CellNodalField],
         active_groups: Option<&[usize]>,
+        adf: Option<&FaceAdfTable>,
         out_j0: &mut [f64],
         out_j2: &mut [f64],
     ) -> Result<(), NeutronicsError> {
@@ -700,9 +733,13 @@ impl DhatState {
                         }
                     } else if is_sp3 {
                         for g in 0..ng {
-                            let p0_i = cf_i[g].p0h;
+                            let (f_i, f_j) = match adf {
+                                Some(t) => t.get(f_idx, g)?,
+                                None => (1.0, 1.0),
+                            };
+                            let p0_i = f_i * cf_i[g].p0h;
                             let p2_i = cf_i[g].p2;
-                            let p0_j = cf_j[g].p0h;
+                            let p0_j = f_j * cf_j[g].p0h;
                             let p2_j = cf_j[g].p2;
                             let v = v_slice[g];
                             let [t0, t2] = taus[g];
@@ -718,11 +755,15 @@ impl DhatState {
                         }
                     } else {
                         for g in 0..ng {
+                            let (f_i, f_j) = match adf {
+                                Some(t) => t.get(f_idx, g)?,
+                                None => (1.0, 1.0),
+                            };
                             let v = v_slice[g];
                             let t0e = taus[g][0] + v[0];
                             let dh0 = v[1];
-                            j0_slice[g] = ((t0e - dh0) * cf_i[g].p0h
-                                - (t0e + dh0) * cf_j[g].p0h)
+                            j0_slice[g] = ((t0e - dh0) * (f_i * cf_i[g].p0h)
+                                - (t0e + dh0) * (f_j * cf_j[g].p0h))
                                 * inv_area;
                             j2_slice[g] = 0.0;
                         }
@@ -903,7 +944,7 @@ impl DhatState {
     }
 }
 
-// - functions section                                                                - //
+// - boundary current helpers section                                                 - //
 
 /// Evaluates FVM boundary net currents `(jfvm0, jfvm2)` and diagonal surface conductances
 /// `(h00, h22)` `[1/cm]` for `Albedo` (Marshak Robin) or `DirichletZero` boundaries.
@@ -966,11 +1007,16 @@ pub(super) fn fvm_boundary_current_and_diag(
 
 /// Reassembles within-group nodal operator `dst` from the immutable `fvm_op` base plus `dhat`
 /// equivalence corrections for `group`, refreshing `compact_dst` in place when `n_cells >= 2_048`.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "reassembles within-group NEM operator with optional GET ADF table"
+)]
 pub(super) fn assemble_nem_group_from_fvm_into(
     fvm_op: &WithinGroupOperator,
     mesh: &dyn GeometryEngine,
     slots: &NemSparsitySlots,
     dhat: &DhatState,
+    adf: Option<&FaceAdfTable>,
     group: usize,
     dst: &mut WithinGroupOperator,
     compact_dst: &mut Option<CompactNemBsr>,
@@ -999,20 +1045,38 @@ pub(super) fn assemble_nem_group_from_fvm_into(
                         let dh0 = v[1];
                         let dh2 = v[2];
                         let dh20 = v[3];
-                        blocks[*k_ii][0] += dt0 - dh0;
-                        blocks[*k_ij][0] -= dt0 + dh0;
-                        blocks[*k_jj][0] += dt0 + dh0;
-                        blocks[*k_ji][0] -= dt0 - dh0;
+                        if let Some(table) = adf {
+                            let (f_i, f_j) = table.get(f_idx, group)?;
+                            blocks[*k_ii][0] += (dt0 - dh0) * f_i;
+                            blocks[*k_ij][0] -= (dt0 + dh0) * f_j;
+                            blocks[*k_jj][0] += (dt0 + dh0) * f_j;
+                            blocks[*k_ji][0] -= (dt0 - dh0) * f_i;
 
-                        blocks[*k_ii][3] -= 5.0 * dh2;
-                        blocks[*k_ij][3] -= 5.0 * dh2;
-                        blocks[*k_jj][3] += 5.0 * dh2;
-                        blocks[*k_ji][3] += 5.0 * dh2;
+                            blocks[*k_ii][3] -= 5.0 * dh2;
+                            blocks[*k_ij][3] -= 5.0 * dh2;
+                            blocks[*k_jj][3] += 5.0 * dh2;
+                            blocks[*k_ji][3] += 5.0 * dh2;
 
-                        blocks[*k_ii][2] -= 5.0 * dh20;
-                        blocks[*k_ij][2] -= 5.0 * dh20;
-                        blocks[*k_jj][2] += 5.0 * dh20;
-                        blocks[*k_ji][2] += 5.0 * dh20;
+                            blocks[*k_ii][2] -= 5.0 * dh20 * f_i;
+                            blocks[*k_ij][2] -= 5.0 * dh20 * f_j;
+                            blocks[*k_jj][2] += 5.0 * dh20 * f_j;
+                            blocks[*k_ji][2] += 5.0 * dh20 * f_i;
+                        } else {
+                            blocks[*k_ii][0] += dt0 - dh0;
+                            blocks[*k_ij][0] -= dt0 + dh0;
+                            blocks[*k_jj][0] += dt0 + dh0;
+                            blocks[*k_ji][0] -= dt0 - dh0;
+
+                            blocks[*k_ii][3] -= 5.0 * dh2;
+                            blocks[*k_ij][3] -= 5.0 * dh2;
+                            blocks[*k_jj][3] += 5.0 * dh2;
+                            blocks[*k_ji][3] += 5.0 * dh2;
+
+                            blocks[*k_ii][2] -= 5.0 * dh20;
+                            blocks[*k_ij][2] -= 5.0 * dh20;
+                            blocks[*k_jj][2] += 5.0 * dh20;
+                            blocks[*k_ji][2] += 5.0 * dh20;
+                        }
                     }
                     NemFaceSlots::Boundary { k_ii } => {
                         let area = f.area_cm2;
@@ -1022,7 +1086,7 @@ pub(super) fn assemble_nem_group_from_fvm_into(
                     }
                 }
             }
-            if u32_to_usize(dst_bsr.n_cells) >= 2_048 {
+            if adf.is_none() && u32_to_usize(dst_bsr.n_cells) >= 2_048 {
                 let updated = compact_dst
                     .as_mut()
                     .is_some_and(|c| c.update_values_from_bsr(dst_bsr));
@@ -1053,10 +1117,18 @@ pub(super) fn assemble_nem_group_from_fvm_into(
                     } => {
                         let dt0 = v[0];
                         let dh0 = v[1];
-                        values[*k_ii] += dt0 - dh0;
-                        values[*k_ij] -= dt0 + dh0;
-                        values[*k_jj] += dt0 + dh0;
-                        values[*k_ji] -= dt0 - dh0;
+                        if let Some(table) = adf {
+                            let (f_i, f_j) = table.get(f_idx, group)?;
+                            values[*k_ii] += (dt0 - dh0) * f_i;
+                            values[*k_ij] -= (dt0 + dh0) * f_j;
+                            values[*k_jj] += (dt0 + dh0) * f_j;
+                            values[*k_ji] -= (dt0 - dh0) * f_i;
+                        } else {
+                            values[*k_ii] += dt0 - dh0;
+                            values[*k_ij] -= dt0 + dh0;
+                            values[*k_jj] += dt0 + dh0;
+                            values[*k_ji] -= dt0 - dh0;
+                        }
                     }
                     NemFaceSlots::Boundary { k_ii } => {
                         values[*k_ii] += f.area_cm2 * v[1];
@@ -1072,7 +1144,7 @@ pub(super) fn assemble_nem_group_from_fvm_into(
     }
 }
 
-// - structures section                                                               - //
+// - cell nodal context section                                                       - //
 
 /// Read-only per-update snapshot shared across parallel face tiles inside `perform_dhat_update`.
 pub(super) struct CellNodalContext<'a> {
@@ -1102,9 +1174,11 @@ pub(super) struct CellNodalContext<'a> {
     pub(super) axial_canon_face: &'a [u32],
     /// Precomputed axial side cache `[cell * ng + g]` on `axial_canon_face[cell]` (`empty` when disabled).
     pub(super) axial_cache: &'a [super::dhat::AxialSideEntry],
+    /// Optional Smith (1986) GET assembly discontinuity factor table.
+    pub(super) adf: Option<&'a FaceAdfTable>,
 }
 
-// - functions section                                                                - //
+// - side moment helpers section                                                      - //
 
 /// Computes `(m1, m2)` Legendre moments of the cell fission source `nu_sig_f / k_eff * phi0`
 /// for one `(cell, face_side)` using L1-resident material XS rows when cached.
@@ -1271,7 +1345,7 @@ pub(super) fn tl_step_jump_weight(yi: f64, y_side: f64, d_opp: f64) -> f64 {
     1.0 / (1.0 + x4).sqrt().sqrt()
 }
 
-// - structures section                                                               - //
+// - quadratic coeffs section                                                         - //
 
 /// Precomputed geometry coefficients for one-sided quadratic Legendre reconstruction (zero
 /// divisions inside the group loop).
@@ -1326,7 +1400,7 @@ impl OneSidedQuadCoeffs {
     }
 }
 
-// - functions section                                                                - //
+// - material similarity section                                                      - //
 
 /// Fast path for [`material_similarity_weight`] returning `1.0` when both cells share a
 /// deduplicated material ID or bit-identical `(d0, sig_t, nu_sig_f)`.

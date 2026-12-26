@@ -1,12 +1,12 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 110 0 110 80 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 120 0 120 80 *)
 
 let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
 let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
-let%span schannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 107 11 107 32
-let%span schannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 108 11 108 54
-let%span schannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 109 10 109 67
-let%span schannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 102 16 102 38
-let%span schannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 96 16 96 28
+let%span schannel = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 117 11 117 32
+let%span schannel'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 118 11 118 54
+let%span schannel'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 119 10 119 67
+let%span schannel'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 112 16 112 38
+let%span schannel'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 106 16 106 28
 
 use real.Real
 
@@ -18,10 +18,10 @@ predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [
 
 meta "rewrite_def" predicate ge_log_Real
 
-predicate is_boiling_alarm_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 101 0 101 75] (t_na: Real.real) (t_sat: Real.real) (margin: Real.real) =
+predicate is_boiling_alarm_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 111 0 111 75] (t_na: Real.real) (t_sat: Real.real) (margin: Real.real) =
   [%#schannel'2] ge_log_Real t_na (Real.(-) t_sat margin)
 
-function boiling_margin_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 95 0 95 59] (t_na: Real.real) (t_sat: Real.real) : Real.real
+function boiling_margin_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 105 0 105 59] (t_na: Real.real) (t_sat: Real.real) : Real.real
  = [%#schannel'3] Real.(-) t_sat t_na
 
 meta "compute_max_steps" 1000000
@@ -34,7 +34,7 @@ constant t_sat : Real.real
 
 constant margin : Real.real
 
-function boiling_guard_guarantees_subcooled [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 110 0 110 80] (t_na: Real.real) (t_sat: Real.real) (margin: Real.real) : ()
+function boiling_guard_guarantees_subcooled [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/channel.rs" 120 0 120 80] (t_na: Real.real) (t_sat: Real.real) (margin: Real.real) : ()
 
 goal vc_boiling_guard_guarantees_subcooled: ([%#schannel] gt_log_Real margin Real.zero)
   -> ([%#schannel'0] not is_boiling_alarm_real t_na t_sat margin)

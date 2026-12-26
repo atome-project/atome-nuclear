@@ -32,6 +32,17 @@ pub struct AxialSegmentSpec {
 }
 
 /// Axial discretization stack and plenum/reflector region identifiers.
+///
+/// # Examples
+///
+/// ```
+/// use atome_sfr::AxialStackSpec;
+///
+/// let stack = AxialStackSpec::try_new(vec![10.0, 20.0, 10.0], (1, 2), "lower", "upper")?;
+/// assert_eq!(stack.dz_cm.len(), 3);
+/// assert_eq!(stack.active_range, (1, 2));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct AxialStackSpec {
     /// Axial layer thicknesses `[cm]`, bottom to top (`len == nz`).

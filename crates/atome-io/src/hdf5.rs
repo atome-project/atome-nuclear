@@ -2,10 +2,16 @@
 
 //! Safe RAII wrapper over the sole C `libhdf5` FFI shim (`c/hdf5_shim.c`).
 //!
-//! All calls into `libhdf5` are serialized by [`HDF5_LOCK`] because native builds
-//! are not guaranteed thread-safe. [`Hdf5File`] owns a single file handle, opts
-//! out of `Send`/`Sync`, enforces [`MAX_DATASET_ELEMS`] before allocation, and
-//! closes the handle exactly once in `Drop`.
+//! # FFI & Memory-Safety Invariants
+//! - **Serialization:** all calls into `libhdf5` acquire [`HDF5_LOCK`] because system `libhdf5`
+//!   builds are not guaranteed thread-safe.
+//! - **Ownership & lifetime:** [`Hdf5File`] exclusively owns a single non-negative `hid_t` handle,
+//!   opts out of `Send`/`Sync`, and closes the handle exactly once via `atome_h5_close` in `Drop`.
+//! - **Bounded pre-allocation:** every variable-shape read queries rank/dims and validates
+//!   `rank <= HDF5_MAX_RANK` and `total_elems <= MAX_DATASET_ELEMS` (via Creusot-verified
+//!   `atome_kernel::hdf5_schema`, contract `C38`) before allocating the Rust destination `Vec`.
+//! - **Exact type & extent matching:** `c/hdf5_shim.c` rejects datatype class, byte-width,
+//!   signedness, rank, dimension, or element-count mismatches before calling `H5Dread`.
 
 #![allow(
     unsafe_code,
@@ -115,7 +121,7 @@ impl Hdf5File {
     }
 
     /// Queries dataset rank/shape and total element count, enforcing `rank <= HDF5_MAX_RANK`
-    /// and [`MAX_DATASET_ELEMS`] via `C38` (`validate_hdf5_buffer_len`) before allocation.
+    /// and [`MAX_DATASET_ELEMS`] via [`validate_hdf5_buffer_len`] (contract `C38`) before allocation.
     fn dataset_info(&self, h5_path: &str) -> Result<(Vec<usize>, usize), IoError> {
         let cstr = CString::new(h5_path)
             .map_err(|_| IoError::InvalidInput("invalid HDF5 path".to_string()))?;
@@ -424,7 +430,7 @@ pub(crate) struct MockOpenMcSp<'a> {
 // - functions section                                                                - //
 
 /// Validates `expected_shape` rank (`<= HDF5_MAX_RANK`), checked element-count product,
-/// and [`MAX_DATASET_ELEMS`] cap via `C38` (`checked_hdf5_shape_len`) before allocation.
+/// and [`MAX_DATASET_ELEMS`] cap via [`checked_hdf5_shape_len`] (contract `C38`) before allocation.
 fn checked_expected_shape(
     h5_path: &str,
     expected_shape: &[usize],

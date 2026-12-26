@@ -179,14 +179,47 @@ impl BankRodSpan {
 
 // - functions section                                                                - //
 
+/// Finds `(first_idx, last_idx, count)` of [`AxialZoneKind::ActiveCore`] layers without allocating.
+fn active_core_span(axial_zones: &[AxialZoneKind]) -> (Option<(usize, usize)>, usize) {
+    let mut lo: Option<usize> = None;
+    let mut hi = 0_usize;
+    let mut count = 0_usize;
+    for (iz, z) in axial_zones.iter().enumerate() {
+        if matches!(z, AxialZoneKind::ActiveCore) {
+            if lo.is_none() {
+                lo = Some(iz);
+            }
+            hi = iz;
+            count += 1;
+        }
+    }
+    (lo.map(|l| (l, hi)), count)
+}
+
 /// Builds axial layer edges `[cm]` from ordered `(n_layers, thickness_cm, zone_kind)`
 /// segments together with each layer's [`AxialZoneKind`].
+///
+/// # Examples
+///
+/// ```
+/// use atome_data::{AxialZoneKind, build_sfr_axial_z_edges};
+///
+/// let (edges, kinds) = build_sfr_axial_z_edges(&[
+///     (2, 40.0, AxialZoneKind::LowerBlanket),
+///     (4, 100.0, AxialZoneKind::ActiveCore),
+/// ]);
+/// assert_eq!(edges.len(), 7);
+/// assert_eq!(kinds.len(), 6);
+/// assert!((edges[6] - 140.0).abs() < 1.0e-12);
+/// ```
 #[must_use]
 pub fn build_sfr_axial_z_edges(
     segments: &[(usize, f64, AxialZoneKind)],
 ) -> (Vec<f64>, Vec<AxialZoneKind>) {
-    let mut z_edges = vec![0.0_f64];
-    let mut kinds = Vec::new();
+    let total_layers: usize = segments.iter().map(|&(n, _, _)| n.max(1)).sum();
+    let mut z_edges = Vec::with_capacity(total_layers + 1);
+    z_edges.push(0.0_f64);
+    let mut kinds = Vec::with_capacity(total_layers);
     let mut z_cur = 0.0_f64;
     for &(n, thickness, kind) in segments {
         let count = n.max(1);
@@ -225,17 +258,9 @@ pub fn build_core_regions_3d(
         })?;
     let mut out = vec![0_usize; total];
 
-    let active_indices: Vec<usize> = axial_zones
-        .iter()
-        .enumerate()
-        .filter_map(|(iz, z)| matches!(z, AxialZoneKind::ActiveCore).then_some(iz))
-        .collect();
-    let active_lo = active_indices.first().copied().unwrap_or(0);
-    let active_hi = active_indices
-        .last()
-        .copied()
-        .unwrap_or_else(|| nz.saturating_sub(1));
-    let n_active = active_indices.len().max(1);
+    let (span_opt, active_count) = active_core_span(axial_zones);
+    let (active_lo, active_hi) = span_opt.unwrap_or_else(|| (0, nz.saturating_sub(1)));
+    let n_active = active_count.max(1);
     let cutoff_layer = |frac: f64| -> usize {
         let f = frac.clamp(0.0, 1.0);
         #[allow(
@@ -299,20 +324,12 @@ pub fn build_core_rod_weights_3d(
             MeshError::InvalidGeometry("3D rod weight count overflow".to_string())
         })?;
 
-    let active_indices: Vec<usize> = axial_zones
-        .iter()
-        .enumerate()
-        .filter_map(|(iz, z)| matches!(z, AxialZoneKind::ActiveCore).then_some(iz))
-        .collect();
-    let (&active_lo, &active_hi) = active_indices
-        .first()
-        .zip(active_indices.last())
-        .ok_or_else(|| {
-            MeshError::InvalidGeometry(
-                "axial_zones must contain at least one ActiveCore layer".to_string(),
-            )
-        })?;
-    let n_active = active_indices.len();
+    let (span_opt, n_active) = active_core_span(axial_zones);
+    let (active_lo, active_hi) = span_opt.ok_or_else(|| {
+        MeshError::InvalidGeometry(
+            "axial_zones must contain at least one ActiveCore layer".to_string(),
+        )
+    })?;
 
     let scp_in =
         BankRodSpan::from_ins_frac(active_lo, active_hi, n_active, scp_inner_ins_frac)?;
@@ -515,17 +532,9 @@ pub fn build_cutout_regions_3d(
         MeshError::InvalidGeometry("cutout 3D region count overflow".to_string())
     })?;
     let mut out = vec![0_usize; total];
-    let active_indices: Vec<usize> = axial_zones
-        .iter()
-        .enumerate()
-        .filter_map(|(iz, z)| matches!(z, AxialZoneKind::ActiveCore).then_some(iz))
-        .collect();
-    let active_lo = active_indices.first().copied().unwrap_or(0);
-    let active_hi = active_indices
-        .last()
-        .copied()
-        .unwrap_or_else(|| nz.saturating_sub(1));
-    let n_active = active_indices.len().max(1);
+    let (span_opt, active_count) = active_core_span(axial_zones);
+    let (active_lo, active_hi) = span_opt.unwrap_or_else(|| (0, nz.saturating_sub(1)));
+    let n_active = active_count.max(1);
     let cutoff_layer = |frac: f64| -> usize {
         let f = frac.clamp(0.0, 1.0);
         #[allow(

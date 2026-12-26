@@ -1,9 +1,9 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 32 0 32 83 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 43 0 43 83 *)
 
-let%span sstall = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 27 11 27 32
-let%span sstall'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 28 10 28 27
-let%span sstall'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 29 10 29 39
-let%span sstall'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 30 10 30 45
+let%span sstall = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 38 11 38 32
+let%span sstall'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 39 10 39 27
+let%span sstall'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 40 10 40 39
+let%span sstall'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 41 10 41 45
 
 use creusot.int.UInt64
 use creusot.prelude.Any
@@ -13,7 +13,7 @@ meta "compute_max_steps" 1000000
 
 meta "select_lsinst" "all"
 
-let progress_best_cycle [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 32 0 32 83]
+let progress_best_cycle [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 43 0 43 83]
   (best_cycle: UInt64.t) (cycle: UInt64.t) (renewed: bool) (return (x: UInt64.t)) =
 {[@stop_split] [@expl:progress_best_cycle requires] [%#sstall] UInt64.t'int best_cycle <= UInt64.t'int cycle}
   (! bb0

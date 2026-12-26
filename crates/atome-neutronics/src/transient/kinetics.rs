@@ -7,7 +7,7 @@
 use crate::NeutronicsError;
 use atome_data::DecayHeatMetadata;
 
-// - structures section                                                               - //
+// - exponential weights section                                                      - //
 
 /// Exponential-differencing weights over `[t_n, t_{n+1}]` for `tau = lambda * dt`
 /// (`ATOME-SPEC-02` Eq. 3.9).
@@ -31,10 +31,22 @@ pub struct ExpDiffWeights {
     pub w1_over_lambda: f64,
 }
 
-// - functions section                                                                - //
+// - exponential weight helpers section                                               - //
 
 /// Computes exact cancellation-free exponential-differencing weights for decay constant
 /// `lambda_s_inv` `[s^-1]` and step size `dt_s` `[s]` (`ATOME-SPEC-02` Eq. 3.9).
+///
+/// # Examples
+///
+/// ```
+/// use atome_neutronics::exp_diff_weights;
+///
+/// let w = exp_diff_weights(0.1, 1.0)?;
+/// assert!((w.exp_neg_tau - (-0.1_f64).exp()).abs() < 1.0e-15);
+/// assert!((w.w0 + w.w1 - w.one_minus_exp).abs() < 1.0e-14);
+/// assert!((w.w0_over_lambda + w.w1_over_lambda - w.one_minus_exp / 0.1).abs() < 1.0e-14);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Errors
 /// Returns [`NeutronicsError::InvalidInput`] if `lambda_s_inv <= 0` or `dt_s <= 0` or non-finite.
@@ -67,7 +79,7 @@ pub enum IrradiationHistory {
     Equilibrium,
 }
 
-// - functions section                                                                - //
+// - precursor integration section                                                    - //
 
 /// Initializes cell-wise delayed neutron precursor concentrations `C_i` `[atoms/cm^3]`
 /// and equilibrium delayed production rate `S_{d,i} = beta_i / k_0 * sum_g nuSigma_f phi_0`
@@ -293,7 +305,7 @@ pub fn decay_heat_power_from_precursors(
     Ok(out)
 }
 
-// - structures section                                                               - //
+// - prk structures section                                                           - //
 
 /// Reduced Point Reactor Kinetics (PRK) state `(p(t), zeta_1(t)..zeta_I(t))`
 /// (`ATOME-SPEC-02` Eqs. 3.4--3.6).
@@ -368,7 +380,7 @@ const RADAU_A: [[f64; 3]; 3] = [
 
 type Mat3 = [[f64; 3]; 3];
 
-// - functions section                                                                - //
+// - linear algebra helpers section                                                   - //
 
 /// Solves the 3x3 system `m x = b` by Gaussian elimination with partial pivoting.
 ///
@@ -415,7 +427,7 @@ fn singular_radau() -> NeutronicsError {
     NeutronicsError::NonConverged("singular Radau IIA PRK linear system".to_string())
 }
 
-// - structures section                                                               - //
+// - radau family structures section                                                  - //
 
 /// Per-family Radau IIA elimination data for a fixed micro-step `h` and decay constant
 /// `lambda_i`: `minv = (I_3 + h lambda_i A)^{-1}` and `k = h minv A`.
@@ -425,7 +437,7 @@ struct RadauFamily {
     k: Mat3,
 }
 
-// - functions section                                                                - //
+// - radau integration section                                                        - //
 
 /// Builds the per-family Radau IIA elimination data, which depends only on `(h, lambda_i)`.
 fn radau_families(lambdas: &[f64], h: f64) -> Result<Vec<RadauFamily>, NeutronicsError> {

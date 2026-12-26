@@ -104,13 +104,14 @@ pub(crate) fn delta_rank(sigmas: &[f64], abs_delta: f64) -> (usize, f64) {
     (sigmas.len().saturating_sub(drop_count).max(1), tail_sq)
 }
 
-/// Symmetric cyclic Jacobi eigendecomposition of row-major `a` (`n x n`).
-/// Returns eigenvalues sorted descending and column eigenvectors `v[row * n + col]`.
-#[must_use]
-pub fn jacobi_sym_eigen(mut a: Vec<f64>, n: usize) -> (Vec<f64>, Vec<f64>) {
-    let mut v = vec![0.0_f64; n * n];
+/// Symmetric cyclic Jacobi eigendecomposition returning eigenvalues sorted descending and
+/// **row-major** eigenvectors `vt[col * n + row]` (each eigenvector is a contiguous row slice).
+fn jacobi_sym_eigen_transposed(mut a: Vec<f64>, n: usize) -> (Vec<f64>, Vec<f64>) {
+    // Store V transposed (`vt[col * n + row]`) so every Jacobi rotation operates on two
+    // contiguous length-`n` row slices instead of stride-`n` columns.
+    let mut vt = vec![0.0_f64; n * n];
     for i in 0..n {
-        v[i * n + i] = 1.0;
+        vt[i * n + i] = 1.0;
     }
     let scale = a
         .iter()
@@ -123,16 +124,12 @@ pub fn jacobi_sym_eigen(mut a: Vec<f64>, n: usize) -> (Vec<f64>, Vec<f64>) {
         let mut max_off = 0.0_f64;
         for p in 0..n {
             for q in (p + 1)..n {
-                max_off = max_off.max(a[p * n + q].abs());
-            }
-        }
-        if max_off <= tol {
-            break;
-        }
-        for p in 0..n {
-            for q in (p + 1)..n {
                 let apq = a[p * n + q];
-                if apq.abs() <= tol {
+                let abs_apq = apq.abs();
+                if abs_apq > max_off {
+                    max_off = abs_apq;
+                }
+                if abs_apq <= tol {
                     continue;
                 }
                 let app = a[p * n + p];
@@ -149,39 +146,69 @@ pub fn jacobi_sym_eigen(mut a: Vec<f64>, n: usize) -> (Vec<f64>, Vec<f64>) {
                 a[p * n + p] = app - t * apq;
                 a[q * n + q] = aqq + t * apq;
                 a[p * n + q] = 0.0;
-                a[q * n + p] = 0.0;
 
-                for r in 0..n {
-                    if r == p || r == q {
-                        continue;
-                    }
+                // Update strictly upper-triangle entries only (`r < p`, `p < r < q`, `q < r`).
+                for r in 0..p {
                     let arp = a[r * n + p];
                     let arq = a[r * n + q];
-                    let np = c * arp - s * arq;
-                    let nq = s * arp + c * arq;
-                    a[r * n + p] = np;
-                    a[p * n + r] = np;
-                    a[r * n + q] = nq;
-                    a[q * n + r] = nq;
+                    a[r * n + p] = c * arp - s * arq;
+                    a[r * n + q] = s * arp + c * arq;
                 }
-                for r in 0..n {
-                    let vrp = v[r * n + p];
-                    let vrq = v[r * n + q];
-                    v[r * n + p] = c * vrp - s * vrq;
-                    v[r * n + q] = s * vrp + c * vrq;
+                for r in (p + 1)..q {
+                    let apr = a[p * n + r];
+                    let arq = a[r * n + q];
+                    a[p * n + r] = c * apr - s * arq;
+                    a[r * n + q] = s * apr + c * arq;
+                }
+                if q + 1 < n {
+                    let (lo, hi) = a.split_at_mut(q * n);
+                    let row_p = &mut lo[p * n + q + 1..(p + 1) * n];
+                    let row_q = &mut hi[q + 1..n];
+                    for (ap, aq) in row_p.iter_mut().zip(row_q.iter_mut()) {
+                        let old_p = *ap;
+                        let old_q = *aq;
+                        *ap = c * old_p - s * old_q;
+                        *aq = s * old_p + c * old_q;
+                    }
+                }
+                let (lo_v, hi_v) = vt.split_at_mut(q * n);
+                let vp = &mut lo_v[p * n..(p + 1) * n];
+                let vq = &mut hi_v[..n];
+                for (ep, eq) in vp.iter_mut().zip(vq.iter_mut()) {
+                    let old_p = *ep;
+                    let old_q = *eq;
+                    *ep = c * old_p - s * old_q;
+                    *eq = s * old_p + c * old_q;
                 }
             }
+        }
+        if max_off <= tol {
+            break;
         }
     }
 
     let mut pairs: Vec<(f64, usize)> = (0..n).map(|i| (a[i * n + i], i)).collect();
     pairs.sort_by(|x, y| y.0.total_cmp(&x.0));
     let mut evals = Vec::with_capacity(n);
-    let mut evecs = vec![0.0_f64; n * n];
-    for (col_new, &(val, col_old)) in pairs.iter().enumerate() {
+    let mut sorted_vt = vec![0.0_f64; n * n];
+    for (row_new, &(val, row_old)) in pairs.iter().enumerate() {
         evals.push(val.max(0.0));
-        for row in 0..n {
-            evecs[row * n + col_new] = v[row * n + col_old];
+        sorted_vt[row_new * n..(row_new + 1) * n]
+            .copy_from_slice(&vt[row_old * n..(row_old + 1) * n]);
+    }
+    (evals, sorted_vt)
+}
+
+/// Symmetric cyclic Jacobi eigendecomposition of row-major `a` (`n x n`).
+/// Returns eigenvalues sorted descending and column eigenvectors `v[row * n + col]`.
+#[must_use]
+pub fn jacobi_sym_eigen(a: Vec<f64>, n: usize) -> (Vec<f64>, Vec<f64>) {
+    let (evals, vt) = jacobi_sym_eigen_transposed(a, n);
+    let mut evecs = vec![0.0_f64; n * n];
+    for col in 0..n {
+        let row_src = &vt[col * n..(col + 1) * n];
+        for (row, &val) in row_src.iter().enumerate() {
+            evecs[row * n + col] = val;
         }
     }
     (evals, evecs)
@@ -191,24 +218,16 @@ pub fn jacobi_sym_eigen(mut a: Vec<f64>, n: usize) -> (Vec<f64>, Vec<f64>) {
 fn gram_aat(a: &[f64], m: usize, n: usize) -> Vec<f64> {
     let mut gram = vec![0.0_f64; m * m];
     if m.saturating_mul(n) >= PAR_GRAM_THRESHOLD {
-        let rows: Vec<Vec<f64>> = (0..m)
-            .into_par_iter()
-            .map(|i| {
-                let row_i = &a[i * n..(i + 1) * n];
-                let mut out = vec![0.0_f64; m - i];
-                for (off, slot) in out.iter_mut().enumerate() {
-                    let j = i + off;
-                    let row_j = &a[j * n..(j + 1) * n];
-                    *slot = row_i.iter().zip(row_j).map(|(x, y)| x * y).sum();
-                }
-                out
-            })
-            .collect();
-        for (i, out) in rows.into_iter().enumerate() {
-            for (off, val) in out.into_iter().enumerate() {
-                let j = i + off;
-                gram[i * m + j] = val;
-                gram[j * m + i] = val;
+        gram.par_chunks_mut(m).enumerate().for_each(|(i, row_out)| {
+            let row_i = &a[i * n..(i + 1) * n];
+            for (j, slot) in row_out.iter_mut().enumerate().skip(i) {
+                let row_j = &a[j * n..(j + 1) * n];
+                *slot = row_i.iter().zip(row_j).map(|(x, y)| x * y).sum();
+            }
+        });
+        for i in 0..m {
+            for j in (i + 1)..m {
+                gram[j * m + i] = gram[i * m + j];
             }
         }
     } else {
@@ -310,7 +329,7 @@ pub fn svd_thin(a: &[f64], m: usize, n: usize) -> Result<ThinSvd, NeutronicsErro
     let k = m.min(n);
     if m <= n {
         let gram = gram_aat(a, m, n);
-        let (evals, u) = jacobi_sym_eigen(gram, m);
+        let (evals, ut) = jacobi_sym_eigen_transposed(gram, m);
         let s: Vec<f64> = evals.iter().take(k).map(|&e| e.sqrt()).collect();
         let s_floor = 1.0e-15 * s[0].max(1.0e-30);
         let mut vt = vec![0.0_f64; k * n];
@@ -318,26 +337,28 @@ pub fn svd_thin(a: &[f64], m: usize, n: usize) -> Result<ThinSvd, NeutronicsErro
             if sr > s_floor {
                 let inv_s = 1.0 / sr;
                 let dst = &mut vt[r * n..(r + 1) * n];
-                for i in 0..m {
-                    let ui = u[i * m + r] * inv_s;
+                let u_col = &ut[r * m..(r + 1) * m];
+                for (i, &u_ir) in u_col.iter().enumerate() {
+                    let ui = u_ir * inv_s;
                     for (slot, &aij) in dst.iter_mut().zip(&a[i * n..(i + 1) * n]) {
                         *slot += ui * aij;
                     }
                 }
             }
         }
+        let mut u = vec![0.0_f64; m * m];
+        for col in 0..m {
+            let u_col = &ut[col * m..(col + 1) * m];
+            for (row, &val) in u_col.iter().enumerate() {
+                u[row * m + col] = val;
+            }
+        }
         Ok(ThinSvd { u, s, vt, m, n, k })
     } else {
         let gram = gram_ata(a, m, n);
-        let (evals, v) = jacobi_sym_eigen(gram, n);
+        let (evals, vt) = jacobi_sym_eigen_transposed(gram, n);
         let s: Vec<f64> = evals.iter().take(k).map(|&e| e.sqrt()).collect();
         let s_floor = 1.0e-15 * s[0].max(1.0e-30);
-        let mut vt = vec![0.0_f64; k * n];
-        for r in 0..k {
-            for c in 0..n {
-                vt[r * n + c] = v[c * n + r];
-            }
-        }
         let mut u = vec![0.0_f64; m * k];
         if m.saturating_mul(n) >= PAR_GRAM_THRESHOLD {
             u.par_chunks_mut(k)
@@ -346,10 +367,9 @@ pub fn svd_thin(a: &[f64], m: usize, n: usize) -> Result<ThinSvd, NeutronicsErro
                     for (r, &sr) in s.iter().enumerate() {
                         if sr > s_floor {
                             let inv_s = 1.0 / sr;
-                            let mut sum = 0.0_f64;
-                            for (c, &ac) in a_row.iter().enumerate() {
-                                sum += ac * v[c * n + r];
-                            }
+                            let v_row = &vt[r * n..(r + 1) * n];
+                            let sum: f64 =
+                                a_row.iter().zip(v_row).map(|(&x, &y)| x * y).sum();
                             u_row[r] = sum * inv_s;
                         }
                     }
@@ -359,10 +379,9 @@ pub fn svd_thin(a: &[f64], m: usize, n: usize) -> Result<ThinSvd, NeutronicsErro
                 for (r, &sr) in s.iter().enumerate() {
                     if sr > s_floor {
                         let inv_s = 1.0 / sr;
-                        let mut sum = 0.0_f64;
-                        for (c, &ac) in a_row.iter().enumerate() {
-                            sum += ac * v[c * n + r];
-                        }
+                        let v_row = &vt[r * n..(r + 1) * n];
+                        let sum: f64 =
+                            a_row.iter().zip(v_row).map(|(&x, &y)| x * y).sum();
                         u[i * k + r] = sum * inv_s;
                     }
                 }
@@ -402,7 +421,7 @@ pub(crate) fn singular_values_only(
     } else {
         gram_ata(a, m, n)
     };
-    let (evals, _) = jacobi_sym_eigen(gram, k);
+    let (evals, _) = jacobi_sym_eigen_transposed(gram, k);
     Ok(evals.into_iter().map(f64::sqrt).collect())
 }
 

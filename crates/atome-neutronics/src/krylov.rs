@@ -29,7 +29,7 @@ const MAX_PAR_SLABS: usize = 8;
 /// parallel reduction trees are strictly thread-invariant (`docs/FP_DETERMINISM.md`).
 const FIXED_PAR_SLABS: usize = 4;
 
-// - functions section                                                                - //
+// - parallel slab helpers section                                                    - //
 
 /// Returns the fixed thread-invariant slab count used by parallel `IC(0)` and reductions.
 fn parallel_slab_count() -> usize {
@@ -249,7 +249,7 @@ pub(crate) fn p1_matvec_dot(mat: &CsrMatrixF64, x: &[f64], y: &mut [f64]) -> f64
     partial.into_iter().sum()
 }
 
-// - structures section                                                               - //
+// - compact sp3 view section                                                         - //
 
 /// Read-only borrowed view of a `C18`-validated compact `SP3` within-group operator
 /// (`4` diagonal entries per cell plus `2` diagonal entries per off-diagonal face coupling).
@@ -579,7 +579,7 @@ impl KrylovProfile {
     }
 }
 
-// - functions section                                                                - //
+// - timing helpers section                                                           - //
 
 /// Returns elapsed nanoseconds since `t0`, saturating at `u64::MAX`.
 #[inline]
@@ -587,7 +587,7 @@ pub(crate) fn elapsed_ns(t0: Instant) -> u64 {
     u64::try_from(t0.elapsed().as_nanos()).unwrap_or(u64::MAX)
 }
 
-// - enumerations section                                                             - //
+// - preconditioner kind section                                                      - //
 
 /// Within-group preconditioner selection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -602,7 +602,7 @@ pub enum PrecondKind {
     Auto,
 }
 
-// - functions section                                                                - //
+// - tolerance helpers section                                                        - //
 
 /// Eisenstat-Walker adaptive inner forcing (`ATOME-SPEC-02` Sec. 2.2):
 /// `eta_in = max(inner_floor, min(1e-2, 0.1 * outer_res))`.
@@ -649,7 +649,7 @@ pub(crate) fn dot(a: &[f64], b: &[f64]) -> f64 {
 /// Upper-triangular CSR `(indptr, indices, values)` stored in reversed row order.
 type UpperCsr<T> = (Vec<u32>, Vec<u32>, Vec<T>);
 
-// - functions section                                                                - //
+// - lower csr transpose section                                                      - //
 
 /// Transposes a strict-lower CSR factor into reversed-row upper CSR `U = L^T` so backward
 /// substitution streams sequentially in memory.
@@ -694,7 +694,7 @@ fn transpose_lower_csr_to_upper_rev<T: Copy>(
     Ok((u_indptr, u_indices, packed))
 }
 
-// - structures section                                                               - //
+// - scalar ic0 core section                                                          - //
 
 /// Opaque scalar subdomain `IC(0)` core factor used by `ScalarSlabFactor`.
 #[derive(Clone, Debug)]
@@ -710,7 +710,7 @@ struct ScalarIc0Core {
     inv_diag_rev: Vec<f64>,
 }
 
-// - enumerations section                                                             - //
+// - scalar slab factor section                                                       - //
 
 /// Disjoint scalar subdomain factor stored in `ScalarPrecond`'s parallel `IC(0)` mode.
 #[derive(Clone, Debug)]
@@ -1200,7 +1200,7 @@ impl ScalarPrecond {
     }
 }
 
-// - functions section                                                                - //
+// - block algebra helpers section                                                    - //
 
 /// Inverts a row-major `2x2` SPD-candidate block, returning `None` if non-positive or singular.
 #[inline]
@@ -1253,7 +1253,7 @@ pub(crate) fn mat2_mul_transpose(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
     ]
 }
 
-// - structures section                                                               - //
+// - scaled block ic0 section                                                         - //
 
 /// `f64` latency-optimized 2x2 block `IC(0)` factor (`G = L_D^{-1} L`, `H = L_D^{-T} L^T`).
 #[derive(Clone, Debug)]
@@ -1269,7 +1269,7 @@ struct ScaledBlockIc0 {
     diag_lt_inv_rev: Vec<[f64; 4]>,
 }
 
-// - enumerations section                                                             - //
+// - scaled slab enum section                                                         - //
 
 /// Result of a slab `IC(0)` factorization attempt (2x2 block-Jacobi fallback on breakdown).
 enum ScaledSlab {
@@ -1277,7 +1277,7 @@ enum ScaledSlab {
     Ic0(ScaledBlockIc0),
 }
 
-// - functions section                                                                - //
+// - narrowing helpers section                                                        - //
 
 /// Rounds a 2x2 block to `f32` storage (preconditioner-only data; arithmetic stays `f64`).
 #[inline]
@@ -1290,7 +1290,7 @@ fn round_block_f32(b: [f64; 4]) -> [f32; 4] {
     [b[0] as f32, b[1] as f32, b[2] as f32, b[3] as f32]
 }
 
-// - structures section                                                               - //
+// - block ic0 core section                                                           - //
 
 /// Opaque mixed-precision 2x2 block subdomain `IC(0)` core used by `BlockSlabFactor` on large
 /// meshes. The factor is stored as `L~ = L_D (I + G~)` with unit-lower `G~ = f32(L_D^{-1} L)` and an
@@ -1310,7 +1310,7 @@ struct BlockIc0Core {
     diag_lt_inv_rev: Vec<[f64; 4]>,
 }
 
-// - enumerations section                                                             - //
+// - block slab factor section                                                        - //
 
 /// Disjoint 2x2 block subdomain factor stored in `Block2x2Precond`'s parallel `IC(0)` mode.
 #[derive(Clone, Debug)]
@@ -1321,7 +1321,7 @@ enum BlockSlabFactor {
     Ic0(BlockIc0Core),
 }
 
-// - functions section                                                                - //
+// - ic0 scaling helpers section                                                      - //
 
 /// Rewrites a 2x2 block `IC(0)` factor into latency-optimized sweep form (`ATOME` Pass 4):
 /// forward blocks become `G_ij = L_ii^{-1} L_ij` and backward blocks `H_ij = L_ii^{-T} L_ji^T`, so
@@ -1658,7 +1658,7 @@ fn apply_block_jacobi_pairs(inv_diag: &[[f64; 4]], r: &[f64], z: &mut [f64]) {
     }
 }
 
-// - enumerations section                                                             - //
+// - block preconditioner section                                                     - //
 
 /// Opaque 2x2 block preconditioner for SPD `Bsr2x2MatrixF64` (`SP3`).
 /// Falls back automatically to 2x2 Block-Jacobi if any diagonal block fails SPD factorization.
@@ -2169,7 +2169,7 @@ impl PcgSystem for (&Bsr2x2MatrixF64, &Block2x2Precond) {
     }
 }
 
-// - structures section                                                               - //
+// - pcg system wrappers section                                                      - //
 
 /// `SP3` PCG system using the [`CompactSp3`] operator for products (validation via the BSR).
 struct CompactSp3System<'a> {
@@ -2276,7 +2276,7 @@ impl PcgSystem for (&CsrMatrixF64, &ScalarPrecond) {
     }
 }
 
-// - functions section                                                                - //
+// - pcg inner kernels section                                                        - //
 
 /// Fused `out = A v` returning `v . out` (timed as `spmv`).
 #[inline]
@@ -2466,7 +2466,7 @@ fn timed_pcg_direction(
     }
 }
 
-// - enumerations section                                                             - //
+// - refresh outcome section                                                          - //
 
 /// Outcome of recomputing the true residual `b - A x` during `PCG`.
 enum RefreshOutcome {
@@ -2475,7 +2475,7 @@ enum RefreshOutcome {
     MaxRefreshes,
 }
 
-// - functions section                                                                - //
+// - residual refresh section                                                         - //
 
 /// Recomputes `r = b - A x` to guard against recursive residual drift; restarts search direction
 /// up to twice and accepts the roundoff floor `64 * eps * (||b|| + |||A| |x|||)`.
@@ -2530,7 +2530,7 @@ fn pcg_check_and_refresh<S: PcgSystem>(
     Ok(RefreshOutcome::Refreshed(rz))
 }
 
-// - structures section                                                               - //
+// - pcg workspace section                                                            - //
 
 /// Reusable scratch vectors (`ap`, `r`, `z`, `p_dir`) for zero-allocation `PCG` solves.
 #[derive(Default)]
@@ -2553,7 +2553,7 @@ impl PcgWorkspace {
     }
 }
 
-// - functions section                                                                - //
+// - pcg drivers section                                                              - //
 
 /// Initializes `x_out` and residual `r = b - A x_out` (or zero guess if disabled/non-finite);
 /// returns `true` if the initial residual already meets `abs_tol`.
@@ -3003,11 +3003,16 @@ where
         return Ok(true);
     }
 
-    let mut v: Vec<Vec<f64>> = Vec::with_capacity(m + 1);
-    let mut z_list: Vec<Vec<f64>> = Vec::with_capacity(m);
-    v.push(r.iter().map(|&ri| ri / beta).collect());
+    // Contiguous flat Arnoldi basis `V` (`(m + 1) x n`) and preconditioned vectors `Z` (`m x n`).
+    let mut v = vec![0.0_f64; (m + 1) * n];
+    let mut z_flat = vec![0.0_f64; m * n];
+    let inv_beta = 1.0 / beta;
+    for (dst, &ri) in v[..n].iter_mut().zip(&r) {
+        *dst = ri * inv_beta;
+    }
 
-    let mut h = vec![vec![0.0_f64; m]; m + 1];
+    // Flat row-major `(m + 1) x m` upper Hessenberg matrix for contiguous cache locality.
+    let mut h = vec![0.0_f64; (m + 1) * m];
     let mut cs = vec![0.0_f64; m];
     let mut sn = vec![0.0_f64; m];
     let mut g = vec![0.0_f64; m + 1];
@@ -3015,14 +3020,16 @@ where
 
     let mut k_done = 0usize;
     for j in 0..m {
-        let z_j = apply_precond(&v[j])?;
+        let j_off = j * n;
+        let z_j = apply_precond(&v[j_off..j_off + n])?;
         let mut w = apply_a(&z_j)?;
-        z_list.push(z_j);
+        z_flat[j_off..j_off + n].copy_from_slice(&z_j);
 
         for _pass in 0..2 {
-            for (i, v_i) in v.iter().enumerate().take(j + 1) {
+            for i in 0..=j {
+                let v_i = &v[i * n..(i + 1) * n];
                 let hij = dot(&w, v_i);
-                h[i][j] += hij;
+                h[i * m + j] += hij;
                 // Zipped (bounds-check-free, vectorizable) MGS update; same arithmetic order.
                 for (w_r, &v_r) in w.iter_mut().zip(v_i.iter()) {
                     *w_r -= hij * v_r;
@@ -3030,29 +3037,36 @@ where
             }
         }
         let h_next = dot(&w, &w).sqrt();
-        h[j + 1][j] = h_next;
+        h[(j + 1) * m + j] = h_next;
+        let v_next = &mut v[(j + 1) * n..(j + 2) * n];
         if h_next > 1.0e-30 {
             let inv_h = 1.0 / h_next;
-            v.push(w.iter().map(|&wi| wi * inv_h).collect());
+            for (dst, &wi) in v_next.iter_mut().zip(&w) {
+                *dst = wi * inv_h;
+            }
         } else {
-            v.push(vec![0.0; n]);
+            v_next.fill(0.0);
         }
 
         for i in 0..j {
-            let tmp = cs[i] * h[i][j] + sn[i] * h[i + 1][j];
-            h[i + 1][j] = -sn[i] * h[i][j] + cs[i] * h[i + 1][j];
-            h[i][j] = tmp;
+            let hij = h[i * m + j];
+            let hi1j = h[(i + 1) * m + j];
+            let tmp = cs[i] * hij + sn[i] * hi1j;
+            h[(i + 1) * m + j] = -sn[i] * hij + cs[i] * hi1j;
+            h[i * m + j] = tmp;
         }
-        let rho = h[j][j].hypot(h[j + 1][j]);
+        let hjj = h[j * m + j];
+        let hj1j = h[(j + 1) * m + j];
+        let rho = hjj.hypot(hj1j);
         if rho > 0.0 {
-            cs[j] = h[j][j] / rho;
-            sn[j] = h[j + 1][j] / rho;
+            cs[j] = hjj / rho;
+            sn[j] = hj1j / rho;
         } else {
             cs[j] = 1.0;
             sn[j] = 0.0;
         }
-        h[j][j] = cs[j] * h[j][j] + sn[j] * h[j + 1][j];
-        h[j + 1][j] = 0.0;
+        h[j * m + j] = cs[j] * hjj + sn[j] * hj1j;
+        h[(j + 1) * m + j] = 0.0;
 
         let g_next = -sn[j] * g[j];
         g[j] *= cs[j];
@@ -3068,17 +3082,20 @@ where
     let mut y = vec![0.0_f64; k_done];
     for i in (0..k_done).rev() {
         let mut sum = g[i];
+        let row_off = i * m;
         for col in (i + 1)..k_done {
-            sum -= h[i][col] * y[col];
+            sum -= h[row_off + col] * y[col];
         }
-        if h[i][i].abs() <= 1.0e-30 {
+        let diag = h[row_off + i];
+        if diag.abs() <= 1.0e-30 {
             return Err(NeutronicsError::NonConverged(
                 "GMRES singular Hessenberg pivot".to_string(),
             ));
         }
-        y[i] = sum / h[i][i];
+        y[i] = sum / diag;
     }
-    for (&yj, z_j) in y.iter().zip(z_list.iter()) {
+    for (j, &yj) in y.iter().enumerate() {
+        let z_j = &z_flat[j * n..(j + 1) * n];
         for (x_r, &z_r) in x.iter_mut().zip(z_j.iter()) {
             *x_r += yj * z_r;
         }
@@ -3165,9 +3182,19 @@ where
     }
 }
 
-// - structures section                                                               - //
+// - gmres workspace section                                                          - //
 
-/// Reusable Arnoldi basis, preconditioned directions, Hessenberg, and Givens buffers for `FGMRES(m)`.
+/// Reusable flat Arnoldi basis, preconditioned directions, Hessenberg, and Givens buffers
+/// for zero-allocation restarted flexible `GMRES(m)` ([`gmres_matrix_free_ws`]).
+///
+/// Buffers grow monotonically via `Self::ensure` to hold:
+/// - `v`: `(m + 1) * n` contiguous orthonormal Arnoldi vectors (`[j * n .. (j + 1) * n]`);
+/// - `z`: `m * n` contiguous right-preconditioned search directions (`M^{-1} v_j`);
+/// - `h`: `(m + 1) * m` row-major upper Hessenberg matrix (`[i * m + j]`);
+/// - `w`, `cs`, `sn`, `g`, `y`: scratch and Givens least-squares buffers.
+///
+/// Reusing one workspace across outer eigenvalue or transient time steps eliminates all
+/// per-solve and per-restart Krylov heap allocations.
 #[derive(Default)]
 pub struct GmresWorkspace {
     w: Vec<f64>,
@@ -3209,7 +3236,7 @@ impl GmresWorkspace {
     }
 }
 
-// - functions section                                                                - //
+// - gmres drivers section                                                            - //
 
 /// Executes one zero-allocation flexible `GMRES(m)` cycle with two-pass classical Gram-Schmidt
 /// re-orthogonalization and Givens rotations over `ws`.
@@ -3330,14 +3357,16 @@ where
 }
 
 /// Zero-allocation restarted flexible `GMRES(m)` driver writing the solution into `x_out`.
+///
+/// Reusable-workspace variant of [`gmres_matrix_free`] that grows `ws` once and reuses
+/// its flat Arnoldi/Hessenberg buffers across restarts and successive calls.
+///
+/// # Errors
+/// Returns [`NeutronicsError`] on invalid tolerances/dimensions, operator failure, or non-convergence.
 #[allow(
     clippy::too_many_arguments,
     reason = "internal zero-allocation restarted GMRES(m) driver"
 )]
-/// Reusable-workspace variant of [`gmres_matrix_free`].
-///
-/// # Errors
-/// Returns [`NeutronicsError`] on invalid tolerances/dimensions, operator failure, or non-convergence.
 pub fn gmres_matrix_free_ws<FMat, FPrec>(
     n: usize,
     mut apply_a: FMat,

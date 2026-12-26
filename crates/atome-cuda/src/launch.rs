@@ -101,7 +101,7 @@ pub enum GridRule {
     SingleBlockX,
 }
 
-// - structures section                                                               - //
+// - kernel signatures section                                                        - //
 
 /// Module, name, block rule, grid rule, and parameter kinds of one embedded kernel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,6 +207,7 @@ pub const KERNEL_SIGS: &[KernelSig] = &[
     KernelSig { module: "atg_int8_kernels", name: "atg_ozaki_gemm_batched_s8_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, I32, ConstI32, ConstI32, ConstI32, ConstI32, MutF64, MutI64] },
     KernelSig { module: "atg_int8_kernels", name: "atg_ozaki_gemm_tiled_s8_f64", block: BlockRule::Exact(256), grid: GridRule::Any, params: &[I32, I32, I32, I32, I32, ConstI32, ConstI32, ConstI32, ConstI32, MutF64, MutI64] },
     KernelSig { module: "atg_int8_kernels", name: "atg_fp64_gemm_batched_ref", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, ConstF64, ConstF64, MutF64] },
+    KernelSig { module: "moc_2d_kernels", name: "moc_sweep_ray_batch_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, ConstI32, ConstI32, ConstF64, ConstF64, ConstF64, ConstF64, F64, ConstF64, MutF64, MutF64] },
 ];
 
 // - functions section                                                                - //
@@ -544,7 +545,7 @@ fn sync_check_enabled() -> bool {
     })
 }
 
-// - structures section                                                               - //
+// - checked launch section                                                           - //
 
 /// Launch builder recording every argument's kind, extent, and shared memory (`--features cuda`).
 #[cfg(feature = "cuda")]
@@ -835,7 +836,7 @@ mod tests {
     use super::*;
     use crate::kernels::{
         ATG_INT8_KERNEL_SRC, CMFD_RESIDENT_KERNEL_SRC, CRAM16_BATCHED_KERNEL_SRC,
-        SP3_BSR_KERNEL_SRC, SUBCHANNEL_TH_KERNEL_SRC,
+        MOC_2D_KERNEL_SRC, SP3_BSR_KERNEL_SRC, SUBCHANNEL_TH_KERNEL_SRC,
     };
 
     fn is_pointer_kind(kind: ParamKind) -> bool {
@@ -864,6 +865,7 @@ mod tests {
             ("subchannel_th", SUBCHANNEL_TH_KERNEL_SRC),
             ("cmfd_resident", CMFD_RESIDENT_KERNEL_SRC),
             ("atg_int8_kernels", ATG_INT8_KERNEL_SRC),
+            ("moc_2d_kernels", MOC_2D_KERNEL_SRC),
         ] {
             for (name, kinds, block, grid) in parse_cu_signatures(src).unwrap() {
                 parsed.push((module, name, kinds, block, grid));
@@ -930,6 +932,7 @@ mod tests {
             ("subchannel_th", SUBCHANNEL_TH_KERNEL_SRC),
             ("cmfd_resident", CMFD_RESIDENT_KERNEL_SRC),
             ("atg_int8_kernels", ATG_INT8_KERNEL_SRC),
+            ("moc_2d_kernels", MOC_2D_KERNEL_SRC),
         ] {
             let mut rest = src;
             while let Some(open) = rest.find("/*@") {

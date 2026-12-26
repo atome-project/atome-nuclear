@@ -3,6 +3,22 @@
 //! character-for-character so unmodified `.cu` kernels can be compared
 //! structurally against Rust mirrors across shared threads and permuted CTA schedules.
 //!
+//! # Examples
+//!
+//! ```
+//! use atome_opgraph::{Real64, branch_trace, with_fresh_arena};
+//!
+//! with_fresh_arena(|| {
+//!     let x = Real64::input("x", 2.0);
+//!     let y = Real64::input("y", 3.0);
+//!     assert!(x < y);
+//!     let sum = x + y;
+//!     assert_eq!(sum.val, 5.0);
+//!     assert_eq!(branch_trace(), "<T");
+//!     assert!(sum.sexpr().contains("(+ "));
+//! });
+//! ```
+//!
 //! # Branching Limitation
 //! Like the C++20 `opgraph::Real64` shim, comparisons (`PartialEq`, `PartialOrd`)
 //! evaluate the concrete `.val` field. Therefore DAG equivalence holds for the
@@ -12,8 +28,9 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 // - constants section                                                                - //
 
@@ -71,7 +88,8 @@ const K_ALPHA_IPF_IM: [f64; 8] = [
 
 // - enumerations section                                                             - //
 
-/// Node operation tags (strict non-reassociating; all 15 ops match `opgraph::Op` in C++).
+/// Node operation tags (strict non-reassociating; all 16 ops match `opgraph::Op` in C++).
+#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Op {
     /// Named symbolic input leaf.
@@ -104,52 +122,97 @@ pub enum Op {
     Pow,
     /// Unary arctangent `a.atan()`.
     Atan,
+    /// Binary power-of-two scaling `ldexp(a, exp)` (exponent stored in `bits`).
+    Ldexp,
 }
 
 // - structures section                                                               - //
 
-/// Single immutable node stored inside [`DagArena`].
-#[derive(Clone, Debug)]
+/// Single immutable 16-byte node stored inside [`DagArena`] (4 nodes per 64 B cache line,
+/// bit-for-bit layout parity with `opgraph::Node` in `cpp/expr_dag.h`).
+///
+/// Storing symbolic input names in the separate `DagArena::input_labels` side table keeps
+/// arithmetic nodes free of heap-string overhead, and splitting 64-bit IEEE-754 constants
+/// across `(a, b)` avoids 8-byte alignment padding:
+/// - `Op::Input`: `a` indexes `input_labels`.
+/// - `Op::Const`: `(a, b)` stores raw `(lo32, hi32)` IEEE-754 bits.
+/// - `Op::Ldexp`: `a` is operand node id, `b` is two's-complement `i32` exp.
+/// - Other ops: `(a, b, c)` are operand node ids (`0` if unused).
+#[derive(Clone, Copy, Debug)]
 struct Node {
+    /// First operand node id, input side-table index, or constant low 32 bits.
+    a: u32,
+    /// Second operand node id, constant high 32 bits, or `ldexp` exponent bits.
+    b: u32,
+    /// Third operand node id (`Op::Fma` only).
+    c: u32,
     /// Operation tag identifying node arity and serialization format.
     op: Op,
-    /// First operand node id (`0` if unused).
-    a: usize,
-    /// Second operand node id (`0` if unused).
-    b: usize,
-    /// Third operand node id (`Op::Fma` only).
-    c: usize,
-    /// Exact IEEE-754 bit pattern (`Op::Const` only; preserves `-0.0` vs `+0.0`).
-    bits: u64,
-    /// Symbolic input name (`Op::Input` only).
-    label: String,
 }
 
-/// Structural hash-consing key matching exact operand order and raw bits.
+const _: () = assert!(size_of::<Node>() == 16 && align_of::<Node>() == 4);
+
+/// Structural 16-byte hash-consing key matching exact operand order and raw bits.
 /// No commutativity or associativity normalization is applied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Key {
+    /// First operand node id or constant low 32 bits.
+    a: u32,
+    /// Second operand node id, constant high 32 bits, or `ldexp` exponent bits.
+    b: u32,
+    /// Third operand node id (`Op::Fma` only).
+    c: u32,
     /// Operation tag.
     op: Op,
-    /// First operand node id.
-    a: usize,
-    /// Second operand node id.
-    b: usize,
-    /// Third operand node id.
-    c: usize,
-    /// Exact IEEE-754 bit pattern for constants.
-    bits: u64,
+}
+
+const _: () = assert!(size_of::<Key>() == 16 && align_of::<Key>() == 4);
+
+/// 64-bit FNV-1a hasher tailored for compact 16-byte [`Key`] lookups.
+struct FnvHasher(u64);
+
+impl Default for FnvHasher {
+    fn default() -> Self {
+        Self(14_695_981_039_346_656_037_u64)
+    }
+}
+
+impl Hasher for FnvHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = self.0;
+        for &b in bytes {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(1_099_511_628_211_u64);
+        }
+        self.0 = h;
+    }
+
+    fn write_u8(&mut self, v: u8) {
+        self.0 ^= u64::from(v);
+        self.0 = self.0.wrapping_mul(1_099_511_628_211_u64);
+    }
+
+    fn write_u32(&mut self, v: u32) {
+        self.0 ^= u64::from(v);
+        self.0 = self.0.wrapping_mul(1_099_511_628_211_u64);
+    }
 }
 
 /// Arena storing hash-consed symbolic expression DAGs.
 #[derive(Default)]
 pub struct DagArena {
-    /// Append-only table of interned DAG nodes.
+    /// Append-only table of interned 16-byte DAG nodes.
     nodes: Vec<Node>,
     /// Structural deduplication map from [`Key`] to node id.
-    memo: HashMap<Key, usize>,
+    memo: HashMap<Key, u32, BuildHasherDefault<FnvHasher>>,
     /// Interning map from symbolic input label to node id.
-    inputs: HashMap<String, usize>,
+    inputs: HashMap<Arc<str>, u32>,
+    /// Side table of symbolic input names indexed by `Node.a` for `Op::Input`.
+    input_labels: Vec<Arc<str>>,
     /// Concatenated concrete branch-decision trace (`<op_tag><T|F>` pairs).
     branch_trace: String,
 }
@@ -160,19 +223,49 @@ pub struct Real64 {
     /// Concrete IEEE-754 value used to evaluate control-flow branches.
     pub val: f64,
     /// Canonical node id inside the process-global [`DagArena`].
-    pub id: usize,
+    pub id: u32,
 }
 
 // - implementations section                                                          - //
 
 impl DagArena {
     /// Clears all recorded nodes, memoization entries, input bindings, and the
-    /// branch-decision trace.
+    /// branch-decision trace while retaining allocated capacity for fast reuse.
     pub fn reset(&mut self) {
         self.nodes.clear();
         self.memo.clear();
         self.inputs.clear();
+        self.input_labels.clear();
         self.branch_trace.clear();
+    }
+
+    /// Clears and releases all backing heap memory owned by this arena.
+    pub fn release(&mut self) {
+        self.nodes.clear();
+        self.nodes.shrink_to_fit();
+        self.memo = HashMap::default();
+        self.inputs = HashMap::default();
+        self.input_labels.clear();
+        self.input_labels.shrink_to_fit();
+        self.branch_trace.clear();
+        self.branch_trace.shrink_to_fit();
+    }
+
+    /// Pre-allocates arena capacity to avoid mid-session growth and rehashing.
+    pub fn reserve(&mut self, node_cap: usize, memo_cap: usize, input_cap: usize) {
+        if node_cap > self.nodes.capacity() {
+            self.nodes.reserve(node_cap - self.nodes.len());
+        }
+        if memo_cap > self.memo.capacity() {
+            self.memo.reserve(memo_cap - self.memo.len());
+        }
+        if input_cap > self.inputs.capacity() {
+            self.inputs.reserve(input_cap - self.inputs.len());
+        }
+        if input_cap > self.input_labels.capacity() {
+            self.input_labels
+                .reserve(input_cap - self.input_labels.len());
+        }
     }
 
     /// Records a single concrete comparison outcome (`op_tag` + `'T'`/`'F'`).
@@ -187,45 +280,45 @@ impl DagArena {
     }
 
     /// Interns or fetches the symbolic input leaf node named `label`.
-    fn make_input(&mut self, label: &str) -> usize {
+    fn make_input(&mut self, label: &str) -> u32 {
         if let Some(&id) = self.inputs.get(label) {
             return id;
         }
-        let id = self.nodes.len();
+        let id = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
+        let label_idx = u32::try_from(self.input_labels.len()).unwrap_or(u32::MAX);
+        let interned: Arc<str> = Arc::from(label);
+        self.input_labels.push(Arc::clone(&interned));
         self.nodes.push(Node {
-            op: Op::Input,
-            a: 0,
+            a: label_idx,
             b: 0,
             c: 0,
-            bits: 0,
-            label: label.to_owned(),
+            op: Op::Input,
         });
-        self.inputs.insert(label.to_owned(), id);
+        self.inputs.insert(interned, id);
         id
     }
 
     /// Interns a literal `f64` constant keyed strictly on its raw IEEE-754 bit pattern
     /// so `-0.0` and `+0.0` remain distinct nodes.
-    fn make_const(&mut self, v: f64) -> usize {
+    fn make_const(&mut self, v: f64) -> u32 {
         let bits = v.to_bits();
+        let lo = u32::try_from(bits & 0xFFFF_FFFF).unwrap_or(0);
+        let hi = u32::try_from(bits >> 32).unwrap_or(0);
         let key = Key {
-            op: Op::Const,
-            a: 0,
-            b: 0,
+            a: lo,
+            b: hi,
             c: 0,
-            bits,
+            op: Op::Const,
         };
         if let Some(&id) = self.memo.get(&key) {
             return id;
         }
-        let id = self.nodes.len();
+        let id = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
         self.nodes.push(Node {
-            op: Op::Const,
-            a: 0,
-            b: 0,
+            a: lo,
+            b: hi,
             c: 0,
-            bits,
-            label: String::new(),
+            op: Op::Const,
         });
         self.memo.insert(key, id);
         id
@@ -233,123 +326,358 @@ impl DagArena {
 
     /// Interns an operation node strictly keyed on `(op, a, b, c)` without algebraic
     /// simplification or operand reordering.
-    fn make_op(&mut self, op: Op, a: usize, b: usize, c: usize) -> usize {
+    fn make_op(&mut self, op: Op, a: u32, b: u32, c: u32) -> u32 {
+        let key = Key { a, b, c, op };
+        if let Some(&id) = self.memo.get(&key) {
+            return id;
+        }
+        let id = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
+        self.nodes.push(Node { a, b, c, op });
+        self.memo.insert(key, id);
+        id
+    }
+
+    /// Interns a power-of-two scaling node `ldexp(a, exp)` keyed strictly on
+    /// `(Op::Ldexp, a, exp)`.
+    fn make_ldexp(&mut self, a: u32, exp: i32) -> u32 {
+        let ebits = exp.cast_unsigned();
         let key = Key {
-            op,
             a,
-            b,
-            c,
-            bits: 0,
+            b: ebits,
+            c: 0,
+            op: Op::Ldexp,
         };
         if let Some(&id) = self.memo.get(&key) {
             return id;
         }
-        let id = self.nodes.len();
+        let id = u32::try_from(self.nodes.len()).unwrap_or(u32::MAX);
         self.nodes.push(Node {
-            op,
             a,
-            b,
-            c,
-            bits: 0,
-            label: String::new(),
+            b: ebits,
+            c: 0,
+            op: Op::Ldexp,
         });
         self.memo.insert(key, id);
         id
     }
 
-    /// Serializes node `id` to the exact canonical topological DAG dump emitted by C++
-    /// in `O(|DAG|)` time (preserving exact expression sharing and operand order).
-    pub fn sexpr(&self, id: usize) -> String {
-        let mut remap: HashMap<usize, usize> = HashMap::new();
-        let mut out = String::new();
+    /// Serializes node `id` into reusable buffer `out` as the exact canonical
+    /// topological DAG dump emitted by C++ in `O(|DAG|)` time using a flat remap table.
+    pub fn sexpr_into(&self, id: u32, out: &mut String) {
+        const UNVISITED: u32 = u32::MAX;
+        out.clear();
+        let est = self.nodes.len().saturating_mul(8).saturating_add(64);
+        if out.capacity() < est {
+            out.reserve(est - out.len());
+        }
+        let mut remap = vec![UNVISITED; self.nodes.len()];
+        let mut next_local = 0_u32;
+        #[allow(clippy::too_many_arguments)]
         fn emit(
             nodes: &[Node],
-            remap: &mut HashMap<usize, usize>,
+            input_labels: &[Arc<str>],
+            remap: &mut [u32],
+            next_local: &mut u32,
             out: &mut String,
-            cur: usize,
-        ) -> usize {
-            if let Some(&lid) = remap.get(&cur) {
-                return lid;
-            }
-            let Some(n) = nodes.get(cur) else {
-                let lid = remap.len();
-                remap.insert(cur, lid);
+            cur: u32,
+        ) -> u32 {
+            let idx = usize::try_from(cur).unwrap_or(usize::MAX);
+            let Some(n) = nodes.get(idx) else {
+                let lid = *next_local;
+                *next_local = lid.saturating_add(1);
                 let _ = write!(out, "#{lid}=(invalid);");
                 return lid;
             };
-            let rhs = match n.op {
-                Op::Input => n.label.clone(),
-                Op::Const => format!("(c {:#018x})", n.bits),
+            if remap[idx] != UNVISITED {
+                return remap[idx];
+            }
+            let lid = match n.op {
+                Op::Input => {
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let lidx = usize::try_from(n.a).unwrap_or(usize::MAX);
+                    let lbl = input_labels.get(lidx).map_or("", AsRef::as_ref);
+                    let _ = write!(out, "#{lid}={lbl};");
+                    lid
+                }
+                Op::Const => {
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let bits = u64::from(n.a) | (u64::from(n.b) << 32);
+                    let _ = write!(out, "#{lid}=(c {bits:#018x});");
+                    lid
+                }
                 Op::Neg => {
-                    let la = emit(nodes, remap, out, n.a);
-                    format!("(neg #{la})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(neg #{la});");
+                    lid
                 }
                 Op::Abs => {
-                    let la = emit(nodes, remap, out, n.a);
-                    format!("(abs #{la})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(abs #{la});");
+                    lid
                 }
                 Op::Sqrt => {
-                    let la = emit(nodes, remap, out, n.a);
-                    format!("(sqrt #{la})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(sqrt #{la});");
+                    lid
                 }
                 Op::Add => {
-                    let la = emit(nodes, remap, out, n.a);
-                    let lb = emit(nodes, remap, out, n.b);
-                    format!("(+ #{la} #{lb})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lb = emit(nodes, input_labels, remap, next_local, out, n.b);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(+ #{la} #{lb});");
+                    lid
                 }
                 Op::Sub => {
-                    let la = emit(nodes, remap, out, n.a);
-                    let lb = emit(nodes, remap, out, n.b);
-                    format!("(- #{la} #{lb})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lb = emit(nodes, input_labels, remap, next_local, out, n.b);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(- #{la} #{lb});");
+                    lid
                 }
                 Op::Mul => {
-                    let la = emit(nodes, remap, out, n.a);
-                    let lb = emit(nodes, remap, out, n.b);
-                    format!("(* #{la} #{lb})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lb = emit(nodes, input_labels, remap, next_local, out, n.b);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(* #{la} #{lb});");
+                    lid
                 }
                 Op::Div => {
-                    let la = emit(nodes, remap, out, n.a);
-                    let lb = emit(nodes, remap, out, n.b);
-                    format!("(/ #{la} #{lb})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lb = emit(nodes, input_labels, remap, next_local, out, n.b);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(/ #{la} #{lb});");
+                    lid
                 }
                 Op::Max => {
-                    let la = emit(nodes, remap, out, n.a);
-                    let lb = emit(nodes, remap, out, n.b);
-                    format!("(max #{la} #{lb})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lb = emit(nodes, input_labels, remap, next_local, out, n.b);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(max #{la} #{lb});");
+                    lid
                 }
                 Op::Min => {
-                    let la = emit(nodes, remap, out, n.a);
-                    let lb = emit(nodes, remap, out, n.b);
-                    format!("(min #{la} #{lb})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lb = emit(nodes, input_labels, remap, next_local, out, n.b);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(min #{la} #{lb});");
+                    lid
                 }
                 Op::Fma => {
-                    let la = emit(nodes, remap, out, n.a);
-                    let lb = emit(nodes, remap, out, n.b);
-                    let lc = emit(nodes, remap, out, n.c);
-                    format!("(fma #{la} #{lb} #{lc})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lb = emit(nodes, input_labels, remap, next_local, out, n.b);
+                    let lc = emit(nodes, input_labels, remap, next_local, out, n.c);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(fma #{la} #{lb} #{lc});");
+                    lid
                 }
                 Op::Exp => {
-                    let la = emit(nodes, remap, out, n.a);
-                    format!("(exp #{la})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(exp #{la});");
+                    lid
                 }
                 Op::Pow => {
-                    let la = emit(nodes, remap, out, n.a);
-                    let lb = emit(nodes, remap, out, n.b);
-                    format!("(pow #{la} #{lb})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lb = emit(nodes, input_labels, remap, next_local, out, n.b);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(pow #{la} #{lb});");
+                    lid
                 }
                 Op::Atan => {
-                    let la = emit(nodes, remap, out, n.a);
-                    format!("(atan #{la})")
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(atan #{la});");
+                    lid
+                }
+                Op::Ldexp => {
+                    let la = emit(nodes, input_labels, remap, next_local, out, n.a);
+                    let lid = *next_local;
+                    *next_local = lid.saturating_add(1);
+                    let _ = write!(out, "#{lid}=(ldexp #{la} {});", n.b.cast_signed());
+                    lid
                 }
             };
-            let lid = remap.len();
-            remap.insert(cur, lid);
-            let _ = write!(out, "#{lid}={rhs};");
+            remap[idx] = lid;
             lid
         }
-        let root = emit(&self.nodes, &mut remap, &mut out, id);
+        let root = emit(
+            &self.nodes,
+            &self.input_labels,
+            &mut remap,
+            &mut next_local,
+            out,
+            id,
+        );
         let _ = write!(out, "root=#{root}");
+    }
+
+    /// Serializes node `id` to the exact canonical topological DAG dump emitted by C++
+    /// in `O(|DAG|)` time (preserving exact expression sharing and operand order).
+    pub fn sexpr(&self, id: u32) -> String {
+        let mut out = String::new();
+        self.sexpr_into(id, &mut out);
         out
+    }
+
+    /// Emits node `id` as a valid Rocq `op_expr` term using `let n0 := ... in ...`
+    /// bindings for DAG nodes referenced more than once, encoding every constant as
+    /// an exact IEEE-754 dyadic pair `(m, e)` satisfying `v = m * 2^e`.
+    ///
+    /// Returns `Err` if `id` is out of bounds or any reachable constant is non-finite.
+    pub fn emit_flocq_rocq(&self, id: u32) -> Result<String, String> {
+        let n_nodes = self.nodes.len();
+        let root_idx =
+            usize::try_from(id).map_err(|_| format!("invalid DAG node id {id}"))?;
+        if root_idx >= n_nodes {
+            return Err(format!("invalid DAG node id {id}"));
+        }
+
+        // Iterative postorder traversal (children before parents) so every binding
+        // precedes its uses and deep DAGs cannot overflow the stack.
+        let mut visited = vec![false; n_nodes];
+        let mut postorder = Vec::new();
+        let mut stack: Vec<(usize, bool)> = vec![(root_idx, false)];
+        while let Some((idx, expanded)) = stack.pop() {
+            if expanded {
+                postorder.push(idx);
+                continue;
+            }
+            if visited[idx] {
+                continue;
+            }
+            visited[idx] = true;
+            stack.push((idx, true));
+            let Some(node) = self.nodes.get(idx) else {
+                return Err(format!("invalid DAG node id {idx}"));
+            };
+            for child_id in node_children(node) {
+                let cidx = usize::try_from(child_id)
+                    .map_err(|_| format!("invalid child node id {child_id}"))?;
+                if cidx >= n_nodes {
+                    return Err(format!("invalid child node id {child_id}"));
+                }
+                if !visited[cidx] {
+                    stack.push((cidx, false));
+                }
+            }
+        }
+
+        // Count direct parent references among reachable nodes.
+        let mut ref_count = vec![0_usize; n_nodes];
+        for &idx in &postorder {
+            if let Some(node) = self.nodes.get(idx) {
+                for child_id in node_children(node) {
+                    if let Ok(cidx) = usize::try_from(child_id)
+                        && let Some(slot) = ref_count.get_mut(cidx)
+                    {
+                        *slot = slot.saturating_add(1);
+                    }
+                }
+            }
+        }
+
+        let mut bound_name: Vec<Option<String>> = vec![None; n_nodes];
+        let mut next_let = 0_usize;
+        let mut bindings: Vec<String> = Vec::new();
+        let mut rendered: Vec<Option<String>> = vec![None; n_nodes];
+
+        for &idx in &postorder {
+            let Some(node) = self.nodes.get(idx) else {
+                return Err(format!("invalid DAG node id {idx}"));
+            };
+            let arg = |cid: u32| -> Result<String, String> {
+                let cidx = usize::try_from(cid)
+                    .map_err(|_| format!("invalid child node id {cid}"))?;
+                if let Some(Some(name)) = bound_name.get(cidx) {
+                    return Ok(name.clone());
+                }
+                let expr = rendered
+                    .get(cidx)
+                    .and_then(Option::as_ref)
+                    .ok_or_else(|| format!("missing rendered child node {cid}"))?;
+                Ok(format!("({expr})"))
+            };
+            let expr = match node.op {
+                Op::Input => {
+                    let lidx = usize::try_from(node.a).unwrap_or(usize::MAX);
+                    let lbl = self.input_labels.get(lidx).map_or("", AsRef::as_ref);
+                    let escaped = lbl.replace('\\', "\\\\").replace('"', "\\\"");
+                    format!("EVar \"{escaped}\"%string")
+                }
+                Op::Const => {
+                    let bits = u64::from(node.a) | (u64::from(node.b) << 32);
+                    let val = f64::from_bits(bits);
+                    let (m, e) = f64_to_exact_dyadic(val).ok_or_else(|| {
+                        format!("non-finite f64 constant bits {bits:#018x}")
+                    })?;
+                    format!(
+                        "EConst {} {}",
+                        fmt_rocq_z(i128::from(m)),
+                        fmt_rocq_z(i128::from(e))
+                    )
+                }
+                Op::Add => format!("EAdd {} {}", arg(node.a)?, arg(node.b)?),
+                Op::Sub => format!("ESub {} {}", arg(node.a)?, arg(node.b)?),
+                Op::Mul => format!("EMul {} {}", arg(node.a)?, arg(node.b)?),
+                Op::Div => format!("EDiv {} {}", arg(node.a)?, arg(node.b)?),
+                Op::Neg => format!("ENeg {}", arg(node.a)?),
+                Op::Fma => {
+                    format!("EFma {} {} {}", arg(node.a)?, arg(node.b)?, arg(node.c)?)
+                }
+                Op::Abs => format!("EAbs {}", arg(node.a)?),
+                Op::Sqrt => format!("ESqrt {}", arg(node.a)?),
+                Op::Max => format!("EMax {} {}", arg(node.a)?, arg(node.b)?),
+                Op::Min => format!("EMin {} {}", arg(node.a)?, arg(node.b)?),
+                Op::Exp => format!("EExp {}", arg(node.a)?),
+                Op::Pow => format!("EPow {} {}", arg(node.a)?, arg(node.b)?),
+                Op::Atan => format!("EAtan {}", arg(node.a)?),
+                Op::Ldexp => {
+                    let exp = i128::from(node.b.cast_signed());
+                    format!("ELdexp {} {}", arg(node.a)?, fmt_rocq_z(exp))
+                }
+            };
+            if idx != root_idx && ref_count.get(idx).copied().unwrap_or(0) > 1 {
+                let name = format!("n{next_let}");
+                next_let = next_let.saturating_add(1);
+                bindings.push(format!("let {name} := {expr} in"));
+                bound_name[idx] = Some(name);
+            } else {
+                rendered[idx] = Some(expr);
+            }
+        }
+
+        let root_expr = rendered
+            .get(root_idx)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| format!("missing rendered root node {id}"))?;
+        if bindings.is_empty() {
+            Ok(root_expr.clone())
+        } else {
+            let mut out = String::new();
+            for line in bindings {
+                let _ = writeln!(out, "{line}");
+            }
+            out.push_str(root_expr);
+            Ok(out)
+        }
     }
 }
 
@@ -438,9 +766,29 @@ impl Real64 {
         }
     }
 
+    /// Records binary power-of-two scaling (`Op::Ldexp`: `self * 2^exp`).
+    pub fn ldexp(self, exp: i32) -> Self {
+        let id = with_arena_mut(|a| a.make_ldexp(self.id, exp));
+        Self {
+            val: ldexp_f64(self.val, exp),
+            id,
+        }
+    }
+
+    /// Serializes the canonical topological DAG dump into reusable buffer `out`.
+    pub fn sexpr_into(self, out: &mut String) {
+        with_arena(|a| a.sexpr_into(self.id, out));
+    }
+
     /// Serializes the canonical topological DAG dump rooted at this value.
     pub fn sexpr(self) -> String {
         with_arena(|a| a.sexpr(self.id))
+    }
+
+    /// Emits this value's symbolic DAG as a valid Rocq `op_expr` term with `let`
+    /// sharing for multi-parent nodes and exact IEEE-754 dyadic constants.
+    pub fn to_flocq_rocq(&self) -> Result<String, String> {
+        with_arena(|a| a.emit_flocq_rocq(self.id))
     }
 }
 
@@ -618,6 +966,49 @@ impl DivAssign for Real64 {
 
 // - functions section                                                                - //
 
+/// Decomposes any finite `f64` into exact integer `(m, e)` such that `v == m * 2^e`.
+/// Returns `None` for non-finite values (`NaN`, `±Inf`) and `Some((0, 0))` for `±0.0`.
+pub fn f64_to_exact_dyadic(v: f64) -> Option<(i64, i32)> {
+    if !v.is_finite() {
+        return None;
+    }
+    let bits = v.to_bits();
+    let neg = (bits >> 63) != 0;
+    let exp_bits = i32::try_from((bits >> 52) & 0x7ff).ok()?;
+    let frac = bits & ((1_u64 << 52) - 1);
+    if exp_bits == 0 {
+        if frac == 0 {
+            return Some((0, 0));
+        }
+        let mant = i64::try_from(frac).ok()?;
+        Some((if neg { -mant } else { mant }, -1074))
+    } else {
+        let mant = i64::try_from((1_u64 << 52) | frac).ok()?;
+        Some((if neg { -mant } else { mant }, exp_bits - 1023 - 52))
+    }
+}
+
+/// Returns child node IDs referenced by `node` in canonical operand order.
+fn node_children(node: &Node) -> Vec<u32> {
+    match node.op {
+        Op::Input | Op::Const => Vec::new(),
+        Op::Neg | Op::Abs | Op::Sqrt | Op::Exp | Op::Atan | Op::Ldexp => vec![node.a],
+        Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Max | Op::Min | Op::Pow => {
+            vec![node.a, node.b]
+        }
+        Op::Fma => vec![node.a, node.b, node.c],
+    }
+}
+
+/// Formats a signed integer as a Rocq `Z` literal, parenthesizing negative values.
+fn fmt_rocq_z(v: i128) -> String {
+    if v < 0 {
+        format!("({v})")
+    } else {
+        format!("{v}")
+    }
+}
+
 /// Process-global shared arena matching C++ `opgraph::arena()` (`std::mutex`), so node
 /// IDs stay globally consistent across threads spawned inside a single recording session.
 fn global_arena() -> &'static Mutex<DagArena> {
@@ -647,13 +1038,19 @@ pub fn reset_arena() {
     with_arena_mut(DagArena::reset);
 }
 
+/// Clears and releases all backing heap memory owned by the shared global arena.
+pub fn release_arena() {
+    with_arena_mut(DagArena::release);
+}
+
 /// Returns the concatenated branch-decision trace recorded in the global shared arena
 /// since the last reset.
 pub fn branch_trace() -> String {
     with_arena(DagArena::branch_trace)
 }
 
-/// Runs `f` inside an exclusive session over a freshly reset global shared arena.
+/// Runs `f` inside an exclusive session over a freshly reset global shared arena,
+/// releasing arena buffers when the session completes.
 /// Threads spawned *inside* `f` share the exact same [`DagArena`] safely via its mutex.
 pub fn with_fresh_arena<R>(f: impl FnOnce() -> R) -> R {
     static SESSION: OnceLock<Mutex<()>> = OnceLock::new();
@@ -662,7 +1059,9 @@ pub fn with_fresh_arena<R>(f: impl FnOnce() -> R) -> R {
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
     reset_arena();
-    f()
+    let out = f();
+    release_arena();
+    out
 }
 
 /// Overflow-safe Smith complex division `(ar + i*ai) / (dr + i*di)` mirroring
@@ -718,6 +1117,11 @@ pub fn cram16_batched_ipf_mirror(
     n_init: &[Real64],
 ) -> Vec<Real64> {
     let mut n_out = n_init.to_vec();
+    let zero = Real64::constant(0.0);
+    let mut w_re = vec![zero; n_rows * n_rows];
+    let mut w_im = vec![zero; n_rows * n_rows];
+    let mut rhs_re = vec![zero; n_rows];
+    let mut rhs_im = vec![zero; n_rows];
     for z in 0..n_zones {
         let state = &mut n_out[z * n_rows..(z + 1) * n_rows];
         let a_vals = &zone_vals[z * nnz_per_zone..(z + 1) * nnz_per_zone];
@@ -725,10 +1129,10 @@ pub fn cram16_batched_ipf_mirror(
         for pole in 0..8 {
             let theta_re = Real64::constant(K_THETA_RE[pole]);
             let theta_im = Real64::constant(K_THETA_IM[pole]);
-            let mut w_re = vec![Real64::constant(0.0); n_rows * n_rows];
-            let mut w_im = vec![Real64::constant(0.0); n_rows * n_rows];
-            let mut rhs_re = vec![Real64::constant(0.0); n_rows];
-            let mut rhs_im = vec![Real64::constant(0.0); n_rows];
+            w_re.fill(zero);
+            w_im.fill(zero);
+            rhs_re.fill(zero);
+            rhs_im.fill(zero);
 
             // Assemble shifted complex system `W = h_s * A - theta_k * I`.
             for r in 0..n_rows {
@@ -858,6 +1262,21 @@ pub fn cmfd_fission_mirror(
 }
 
 /// Exact symbolic mirror of `cmfd_scale_copy_f64` (`dst[i] = alpha * src[i]`).
+///
+/// # Examples
+///
+/// ```
+/// use atome_opgraph::{Real64, cmfd_scale_copy_mirror, with_fresh_arena};
+///
+/// with_fresh_arena(|| {
+///     let out = cmfd_scale_copy_mirror(
+///         Real64::constant(3.0),
+///         &[Real64::input("v0", 2.0), Real64::input("v1", -4.0)],
+///     );
+///     assert_eq!(out[0].val, 6.0);
+///     assert_eq!(out[1].val, -12.0);
+/// });
+/// ```
 pub fn cmfd_scale_copy_mirror(alpha: Real64, src: &[Real64]) -> Vec<Real64> {
     src.iter().map(|&s| alpha * s).collect()
 }
@@ -1080,6 +1499,1000 @@ pub fn subchannel_ross_stoute_h_gap_fast_mirror(
     h_f + h_r
 }
 
+/// Rust mirror of `atg_fp64_gemm_batched_ref` from `atg_int8_kernels.cu`.
+/// Computes C[b][r][c] = sum_p A[b][r][p] * B[b][c][p] with symbolic `Real64`
+/// arithmetic matching the CUDA kernel's exact operation order.
+pub fn atg_fp64_gemm_batched_ref_mirror(
+    batch: usize,
+    m: usize,
+    n: usize,
+    k: usize,
+    a_f64: &[Real64],
+    b_t_f64: &[Real64],
+) -> Vec<Real64> {
+    let mut c_out = Vec::with_capacity(batch * m * n);
+    for b in 0..batch {
+        for r in 0..m {
+            for c in 0..n {
+                let a_off = (b * m + r) * k;
+                let b_off = (b * n + c) * k;
+                let mut sum = Real64::constant(0.0);
+                for p in 0..k {
+                    sum += a_f64[a_off + p] * b_t_f64[b_off + p];
+                }
+                c_out.push(sum);
+            }
+        }
+    }
+    c_out
+}
+
+/// Rust mirror of `sp3_vec_axpy_f64` from `sp3_bsr_kernels.cu`.
+/// Computes `y[i] += alpha * x[i]` element-wise.
+///
+/// # Examples
+///
+/// ```
+/// use atome_opgraph::{Real64, sp3_vec_axpy_f64_mirror, with_fresh_arena};
+///
+/// with_fresh_arena(|| {
+///     let a = Real64::input("a", 2.0);
+///     let x = [Real64::input("x0", 3.0)];
+///     let mut y = [Real64::input("y0", 1.0)];
+///     sp3_vec_axpy_f64_mirror(a, &x, &mut y);
+///     assert_eq!(y[0].val, 7.0);
+/// });
+/// ```
+pub fn sp3_vec_axpy_f64_mirror(alpha: Real64, x: &[Real64], y: &mut [Real64]) {
+    for (yi, &xi) in y.iter_mut().zip(x.iter()) {
+        *yi += alpha * xi;
+    }
+}
+
+/// Rust mirror of `sp3_bsr2x2_spmv_f64` from `sp3_bsr_kernels.cu`.
+/// Computes BSR 2x2 SpMV: for each row `i`, iterates over `row_ptr[i]..row_ptr[i + 1]`
+/// accumulating 2x2 block products.
+pub fn sp3_bsr2x2_spmv_f64_mirror(
+    n_cells: usize,
+    row_ptr: &[usize],
+    col_idx: &[usize],
+    vals: &[Real64],
+    x: &[Real64],
+) -> Vec<Real64> {
+    let mut y = vec![Real64::constant(0.0); n_cells * 2];
+    for i in 0..n_cells {
+        let start = row_ptr[i];
+        let end = row_ptr[i + 1];
+        let mut acc0 = Real64::constant(0.0);
+        let mut acc1 = Real64::constant(0.0);
+        for k in start..end {
+            let col2 = col_idx[k] * 2;
+            let b = &vals[k * 4..k * 4 + 4];
+            let x0 = x[col2];
+            let x1 = x[col2 + 1];
+            acc0 += b[0] * x0 + b[1] * x1;
+            acc1 += b[2] * x0 + b[3] * x1;
+        }
+        y[i * 2] = acc0;
+        y[i * 2 + 1] = acc1;
+    }
+    y
+}
+
+/// Pure-Rust IEEE-754 exact `ldexp(val, exp)` without `as` casts or `unsafe`.
+fn ldexp_f64(mut val: f64, mut exp: i32) -> f64 {
+    if !val.is_finite() || val == 0.0 || exp == 0 {
+        return val;
+    }
+    let pow2_p512 = f64::from_bits(0x5ff0_0000_0000_0000);
+    let pow2_m512 = f64::from_bits(0x1ff0_0000_0000_0000);
+    exp = exp.clamp(-2098, 2098);
+    while exp > 512 {
+        val *= pow2_p512;
+        exp -= 512;
+    }
+    while exp < -512 {
+        val *= pow2_m512;
+        exp += 512;
+    }
+    let biased = u64::try_from(1023 + exp).unwrap_or(0);
+    val * f64::from_bits(biased << 52)
+}
+
+/// Exact 4-way signed INT8 dot product matching `atome::atg_int8::dev_dp4a_packed`.
+fn dp4a_packed(pa: i32, pb: i32, mut acc: i32) -> i32 {
+    let ua = pa.cast_unsigned();
+    let ub = pb.cast_unsigned();
+    for lane in 0..4_u32 {
+        let sh = lane * 8;
+        let ai = i32::from(u8::try_from((ua >> sh) & 0xff).unwrap_or(0).cast_signed());
+        let bi = i32::from(u8::try_from((ub >> sh) & 0xff).unwrap_or(0).cast_signed());
+        acc = acc.wrapping_add(ai * bi);
+    }
+    acc
+}
+
+/// Converts a bounded signed `i64` diagonal accumulator to `f64` without `as` casts.
+fn diag_acc_to_f64(acc: i64) -> f64 {
+    if let Ok(v) = i32::try_from(acc) {
+        return f64::from(v);
+    }
+    let neg = acc.is_negative();
+    let mag = acc.unsigned_abs();
+    let hi = u32::try_from(mag >> 32).unwrap_or(u32::MAX);
+    let lo = u32::try_from(mag & 0xffff_ffff).unwrap_or(u32::MAX);
+    let val = f64::from(hi) * 4_294_967_296.0 + f64::from(lo);
+    if neg { -val } else { val }
+}
+
+/// Rust mirror of `atg_ozaki_gemm_batched_s8_f64` (and tiled MMA variant) from
+/// `atg_int8_kernels.cu`, returning `(c_out, max_acc_out)`.
+#[allow(clippy::too_many_arguments)]
+pub fn atg_ozaki_gemm_mirror(
+    batch: usize,
+    m: usize,
+    n: usize,
+    k_words: usize,
+    n_slices: i32,
+    a_packed: &[i32],
+    b_packed: &[i32],
+    exp_a: &[i32],
+    exp_b: &[i32],
+) -> (Vec<Real64>, Vec<i64>) {
+    const K_SLICE_BITS: i32 = 7;
+    const K_INV_127_SQ: f64 = 1.0 / (127.0 * 127.0);
+    let n_slices_us = usize::try_from(n_slices).unwrap_or(0);
+    let mut c_out = Vec::with_capacity(batch * m * n);
+    let mut max_out = Vec::with_capacity(batch * m * n);
+    for b in 0..batch {
+        let a_batch_off = b * n_slices_us * m * k_words;
+        let b_batch_off = b * n_slices_us * n * k_words;
+        for r in 0..m {
+            let ea = exp_a[b * m + r];
+            for c in 0..n {
+                let eb = exp_b[b * n + c];
+                let mut sum = Real64::constant(0.0);
+                let mut max_acc = 0_i64;
+                for diag in (0..n_slices).rev() {
+                    let mut diag_acc = 0_i64;
+                    for sa in 0..=diag {
+                        let sb = diag - sa;
+                        let sa_us = usize::try_from(sa).unwrap_or(0);
+                        let sb_us = usize::try_from(sb).unwrap_or(0);
+                        let a_off = a_batch_off + (sa_us * m + r) * k_words;
+                        let b_off = b_batch_off + (sb_us * n + c) * k_words;
+                        let mut dot = 0_i32;
+                        for w in 0..k_words {
+                            dot = dp4a_packed(
+                                a_packed[a_off + w],
+                                b_packed[b_off + w],
+                                dot,
+                            );
+                        }
+                        diag_acc += i64::from(dot);
+                    }
+                    let abs_acc = diag_acc.abs();
+                    if abs_acc > max_acc {
+                        max_acc = abs_acc;
+                    }
+                    let shift = ea + eb - K_SLICE_BITS * diag;
+                    let scale = Real64::constant(K_INV_127_SQ).ldexp(shift);
+                    sum += Real64::constant(diag_acc_to_f64(diag_acc)) * scale;
+                }
+                c_out.push(sum);
+                max_out.push(max_acc);
+            }
+        }
+    }
+    (c_out, max_out)
+}
+
+/// Rust mirror of `sp3_compact_spmv_f64` (`C18`) from `sp3_bsr_kernels.cu`.
+pub fn sp3_compact_spmv_f64_mirror(
+    n_cells: usize,
+    off_ptr: &[usize],
+    lower_end: &[usize],
+    off_cols: &[usize],
+    compact_vals: &[Real64],
+    x: &[Real64],
+) -> Vec<Real64> {
+    let off_base = &compact_vals[n_cells * 4..];
+    let mut y = vec![Real64::constant(0.0); n_cells * 2];
+    for i in 0..n_cells {
+        let s = off_ptr[i];
+        let m = lower_end[i];
+        let e = off_ptr[i + 1];
+        let mut acc0 = Real64::constant(0.0);
+        let mut acc1 = Real64::constant(0.0);
+        for k in s..m {
+            let col2 = off_cols[k] * 2;
+            let v = &off_base[k * 2..k * 2 + 2];
+            acc0 += v[0] * x[col2];
+            acc1 += v[1] * x[col2 + 1];
+        }
+        let b = &compact_vals[i * 4..i * 4 + 4];
+        let i2 = i * 2;
+        let x0 = x[i2];
+        let x1 = x[i2 + 1];
+        acc0 += b[0] * x0 + b[1] * x1;
+        acc1 += b[2] * x0 + b[3] * x1;
+        for k in m..e {
+            let col2 = off_cols[k] * 2;
+            let v = &off_base[k * 2..k * 2 + 2];
+            acc0 += v[0] * x[col2];
+            acc1 += v[1] * x[col2 + 1];
+        }
+        y[i2] = acc0;
+        y[i2 + 1] = acc1;
+    }
+    y
+}
+
+/// Rust mirror of `sp3_extract_diag_inv_f64` from `sp3_bsr_kernels.cu`.
+pub fn sp3_extract_diag_inv_f64_mirror(
+    n_cells: usize,
+    row_ptr: &[usize],
+    col_idx: &[usize],
+    vals: &[Real64],
+) -> Vec<Real64> {
+    const K_TINY_DET: f64 = 1.0e-30;
+    let mut diag_inv = vec![Real64::constant(0.0); n_cells * 4];
+    for i in 0..n_cells {
+        let mut b0 = Real64::constant(1.0);
+        let mut b1 = Real64::constant(0.0);
+        let mut b2 = Real64::constant(0.0);
+        let mut b3 = Real64::constant(1.0);
+        for (k, &col) in col_idx
+            .iter()
+            .enumerate()
+            .take(row_ptr[i + 1])
+            .skip(row_ptr[i])
+        {
+            if col == i {
+                let off = k * 4;
+                b0 = vals[off];
+                b1 = vals[off + 1];
+                b2 = vals[off + 2];
+                b3 = vals[off + 3];
+                break;
+            }
+        }
+        let det = b0 * b3 - b1 * b2;
+        let dst = i * 4;
+        if !det.val.is_finite() || (det > -K_TINY_DET && det < K_TINY_DET) {
+            diag_inv[dst] = Real64::constant(1.0);
+            diag_inv[dst + 1] = Real64::constant(0.0);
+            diag_inv[dst + 2] = Real64::constant(0.0);
+            diag_inv[dst + 3] = Real64::constant(1.0);
+        } else {
+            let inv_det = Real64::constant(1.0) / det;
+            diag_inv[dst] = b3 * inv_det;
+            diag_inv[dst + 1] = -b1 * inv_det;
+            diag_inv[dst + 2] = -b2 * inv_det;
+            diag_inv[dst + 3] = b0 * inv_det;
+        }
+    }
+    diag_inv
+}
+
+/// Rust mirror of `sp3_group_scatter_rhs_f64` from `sp3_bsr_kernels.cu`.
+#[allow(clippy::too_many_arguments)]
+pub fn sp3_group_scatter_rhs_f64_mirror(
+    n_cells: usize,
+    n_groups: usize,
+    g: usize,
+    rhs_all: &[Real64],
+    cell_volumes: &[Real64],
+    cell_mat_id: &[usize],
+    mat_indptr: &[usize],
+    mat_other: &[usize],
+    mat_vals: &[Real64],
+    phi0_cell: &[Real64],
+) -> Vec<Real64> {
+    let mut b_g = vec![Real64::constant(0.0); n_cells * 2];
+    for (i, &vol) in cell_volumes.iter().enumerate().take(n_cells) {
+        let off = (g * n_cells + i) * 2;
+        let mut r0 = rhs_all[off];
+        let mut r1 = rhs_all[off + 1];
+        let row = cell_mat_id[i] * n_groups + g;
+        let mut scat = Real64::constant(0.0);
+        for k in mat_indptr[row]..mat_indptr[row + 1] {
+            let og = mat_other[k];
+            scat += mat_vals[k] * phi0_cell[og * n_cells + i];
+        }
+        if scat != 0.0 {
+            let q = vol * scat;
+            r0 += q;
+            r1 += Real64::constant(-2.0) * q;
+        }
+        b_g[i * 2] = r0;
+        b_g[i * 2 + 1] = r1;
+    }
+    b_g
+}
+
+/// Rust mirror of `sp3_reconstruct_pins_f64` from `sp3_bsr_kernels.cu`.
+pub fn sp3_reconstruct_pins_f64_mirror(
+    sa_pin_offsets: &[usize],
+    sa_powers_w: &[Real64],
+    pin_form_factors: &[Real64],
+) -> Vec<Real64> {
+    let total_pins = sa_pin_offsets.last().copied().unwrap_or(0);
+    let mut pin_powers = vec![Real64::constant(0.0); total_pins];
+    for (sa, &sa_pow) in sa_powers_w.iter().enumerate() {
+        let p0 = sa_pin_offsets[sa];
+        let p1 = sa_pin_offsets[sa + 1];
+        if p1 <= p0 {
+            continue;
+        }
+        let count_u32 = u32::try_from(p1 - p0).unwrap_or(u32::MAX);
+        let avg_pin_w = sa_pow / Real64::constant(f64::from(count_u32));
+        for dst in p0..p1 {
+            pin_powers[dst] = avg_pin_w * pin_form_factors[dst];
+        }
+    }
+    pin_powers
+}
+
+/// SP3 PCG scalar slot indices matching `atome::sp3::k_scalar_*`.
+pub const K_SP3_SCALAR_RR: usize = 0;
+/// SP3 PCG `<r, z>` slot index.
+pub const K_SP3_SCALAR_RZ_CUR: usize = 1;
+/// SP3 PCG previous `<r, z>` or `tol^2` slot index.
+pub const K_SP3_SCALAR_RZ_PREV_TOL: usize = 2;
+/// SP3 PCG `<p, A p>` slot index.
+pub const K_SP3_SCALAR_PAP: usize = 3;
+/// SP3 PCG step length `alpha` slot index.
+pub const K_SP3_SCALAR_ALPHA: usize = 4;
+/// SP3 PCG direction coefficient `beta` slot index.
+pub const K_SP3_SCALAR_BETA: usize = 5;
+/// SP3 PCG active iteration counter slot index.
+pub const K_SP3_SCALAR_ACTIVE_ITERS: usize = 6;
+/// SP3 PCG status flag slot index (`0`=run, `+1`=converged, `-1`=breakdown).
+pub const K_SP3_SCALAR_DONE_FLAG: usize = 7;
+
+const K_SP3_BLOCK: usize = 256;
+const K_SP3_TOL_FLOOR: f64 = 1.0e-30;
+const K_SP3_STATUS_RUN: f64 = 0.0;
+const K_SP3_STATUS_CONVERGED: f64 = 1.0;
+const K_SP3_STATUS_BREAKDOWN: f64 = -1.0;
+
+/// Exact 256-thread binary-tree sum reduction mirroring `sp3_block_reduce_sum_256`.
+pub fn sp3_block_reduce_sum_256_mirror(vals: &[Real64; K_SP3_BLOCK]) -> Real64 {
+    let mut s = *vals;
+    let mut step = 128;
+    while step >= 32 {
+        for tid in 0..step {
+            let hi = s[tid + step];
+            s[tid] += hi;
+        }
+        step /= 2;
+    }
+    for delta in [16_usize, 8, 4, 2, 1] {
+        let mut next = s;
+        for lane in 0..32 {
+            if lane + delta < 32 {
+                next[lane] += s[lane + delta];
+            }
+        }
+        s = next;
+    }
+    s[0]
+}
+
+/// Exact 256-thread dual binary-tree reduction mirroring `sp3_block_reduce_sum2_256`.
+fn sp3_block_reduce_sum2_256_mirror(
+    v0: &[Real64; K_SP3_BLOCK],
+    v1: &[Real64; K_SP3_BLOCK],
+) -> (Real64, Real64) {
+    (
+        sp3_block_reduce_sum_256_mirror(v0),
+        sp3_block_reduce_sum_256_mirror(v1),
+    )
+}
+
+/// Exact 256-thread triple binary-tree reduction mirroring `sp3_block_reduce_sum3_256`.
+fn sp3_block_reduce_sum3_256_mirror(
+    v0: &[Real64; K_SP3_BLOCK],
+    v1: &[Real64; K_SP3_BLOCK],
+    v2: &[Real64; K_SP3_BLOCK],
+) -> (Real64, Real64, Real64) {
+    (
+        sp3_block_reduce_sum_256_mirror(v0),
+        sp3_block_reduce_sum_256_mirror(v1),
+        sp3_block_reduce_sum_256_mirror(v2),
+    )
+}
+
+/// Single-row BSR 2x2 matvec mirroring `atome::sp3::bsr2x2_row_spmv`.
+fn sp3_bsr2x2_row_spmv_mirror(
+    i: usize,
+    row_ptr: &[usize],
+    col_idx: &[usize],
+    vals: &[Real64],
+    x: &[Real64],
+) -> (Real64, Real64) {
+    let mut acc0 = Real64::constant(0.0);
+    let mut acc1 = Real64::constant(0.0);
+    for (k, &col) in col_idx
+        .iter()
+        .enumerate()
+        .take(row_ptr[i + 1])
+        .skip(row_ptr[i])
+    {
+        let col2 = col * 2;
+        let b = &vals[k * 4..k * 4 + 4];
+        let x0 = x[col2];
+        let x1 = x[col2 + 1];
+        acc0 += b[0] * x0 + b[1] * x1;
+        acc1 += b[2] * x0 + b[3] * x1;
+    }
+    (acc0, acc1)
+}
+
+/// Single-row compact SP3 (C18) matvec mirroring `atome::sp3::compact_sp3_row_spmv`.
+fn sp3_compact_row_spmv_mirror(
+    i: usize,
+    n_cells: usize,
+    off_ptr: &[usize],
+    lower_end: &[usize],
+    off_cols: &[usize],
+    compact_vals: &[Real64],
+    x: &[Real64],
+) -> (Real64, Real64) {
+    let s = off_ptr[i];
+    let m = lower_end[i];
+    let e = off_ptr[i + 1];
+    let off_base = &compact_vals[n_cells * 4..];
+    let mut acc0 = Real64::constant(0.0);
+    let mut acc1 = Real64::constant(0.0);
+    for (k, &col) in off_cols.iter().enumerate().take(m).skip(s) {
+        let col2 = col * 2;
+        let v = &off_base[k * 2..k * 2 + 2];
+        acc0 += v[0] * x[col2];
+        acc1 += v[1] * x[col2 + 1];
+    }
+    let b = &compact_vals[i * 4..i * 4 + 4];
+    let i2 = i * 2;
+    let x0 = x[i2];
+    let x1 = x[i2 + 1];
+    acc0 += b[0] * x0 + b[1] * x1;
+    acc1 += b[2] * x0 + b[3] * x1;
+    for (k, &col) in off_cols.iter().enumerate().take(e).skip(m) {
+        let col2 = col * 2;
+        let v = &off_base[k * 2..k * 2 + 2];
+        acc0 += v[0] * x[col2];
+        acc1 += v[1] * x[col2 + 1];
+    }
+    (acc0, acc1)
+}
+
+/// 2x2 block-diagonal inverse preconditioner mirroring `diag_precond2x2<f64>`.
+fn sp3_diag_precond2x2_f64_mirror(
+    i: usize,
+    diag_inv: &[Real64],
+    r0: Real64,
+    r1: Real64,
+) -> (Real64, Real64) {
+    let off = i * 4;
+    let z0 = diag_inv[off] * r0 + diag_inv[off + 1] * r1;
+    let z1 = diag_inv[off + 2] * r0 + diag_inv[off + 3] * r1;
+    (z0, z1)
+}
+
+/// Records the `done_flag != 0.0` entry guard across `n_threads` threads for exact trace
+/// parity with CUDA `__global__` kernels.
+fn sp3_guard_running(scalars: &[Real64], n_threads: usize) -> bool {
+    let mut running = true;
+    for _ in 0..n_threads {
+        if scalars[K_SP3_SCALAR_DONE_FLAG] != K_SP3_STATUS_RUN {
+            running = false;
+        }
+    }
+    running
+}
+
+/// Exact symbolic mirror of `sp3_pcg_init_res_precond_f64_f64`.
+#[allow(clippy::too_many_arguments)]
+pub fn sp3_pcg_init_res_precond_f64_f64_mirror(
+    n_cells: usize,
+    cold_start: bool,
+    grid: usize,
+    row_ptr: &[usize],
+    col_idx: &[usize],
+    vals: &[Real64],
+    diag_inv: &[Real64],
+    b: &[Real64],
+    x: &mut [Real64],
+) -> (Vec<Real64>, Vec<Real64>, Vec<Real64>, Vec<Real64>) {
+    let mut r = vec![Real64::constant(0.0); n_cells * 2];
+    let mut z = vec![Real64::constant(0.0); n_cells * 2];
+    let mut p = vec![Real64::constant(0.0); n_cells * 2];
+    let mut partials = vec![Real64::constant(0.0); 3 * grid];
+    let stride = grid * K_SP3_BLOCK;
+    for blk in 0..grid {
+        let mut s_bb = [Real64::constant(0.0); K_SP3_BLOCK];
+        let mut s_rr = [Real64::constant(0.0); K_SP3_BLOCK];
+        let mut s_rz = [Real64::constant(0.0); K_SP3_BLOCK];
+        for tid in 0..K_SP3_BLOCK {
+            let mut local_bb = Real64::constant(0.0);
+            let mut local_rr = Real64::constant(0.0);
+            let mut local_rz = Real64::constant(0.0);
+            let mut i = blk * K_SP3_BLOCK + tid;
+            while i < n_cells {
+                let i2 = i * 2;
+                let b0 = b[i2];
+                let b1 = b[i2 + 1];
+                local_bb += b0 * b0 + b1 * b1;
+                let (r0, r1) = if cold_start {
+                    x[i2] = Real64::constant(0.0);
+                    x[i2 + 1] = Real64::constant(0.0);
+                    (b0, b1)
+                } else {
+                    let (s0, s1) =
+                        sp3_bsr2x2_row_spmv_mirror(i, row_ptr, col_idx, vals, x);
+                    (b0 - s0, b1 - s1)
+                };
+                r[i2] = r0;
+                r[i2 + 1] = r1;
+                let (z0, z1) = sp3_diag_precond2x2_f64_mirror(i, diag_inv, r0, r1);
+                z[i2] = z0;
+                z[i2 + 1] = z1;
+                p[i2] = z0;
+                p[i2 + 1] = z1;
+                local_rr += r0 * r0 + r1 * r1;
+                local_rz += r0 * z0 + r1 * z1;
+                i += stride;
+            }
+            s_bb[tid] = local_bb;
+            s_rr[tid] = local_rr;
+            s_rz[tid] = local_rz;
+        }
+        let (r_bb, r_rr, r_rz) = sp3_block_reduce_sum3_256_mirror(&s_bb, &s_rr, &s_rz);
+        partials[blk] = r_bb;
+        partials[grid + blk] = r_rr;
+        partials[2 * grid + blk] = r_rz;
+    }
+    (r, z, p, partials)
+}
+
+/// Exact symbolic mirror of `sp3_pcg_init_scalars_tol_f64`.
+pub fn sp3_pcg_init_scalars_tol_f64_mirror(
+    n_blocks: usize,
+    tol: Real64,
+    partials: &[Real64],
+) -> [Real64; 8] {
+    let mut s_bb = [Real64::constant(0.0); K_SP3_BLOCK];
+    let mut s_rr = [Real64::constant(0.0); K_SP3_BLOCK];
+    let mut s_rz = [Real64::constant(0.0); K_SP3_BLOCK];
+    for tid in 0..K_SP3_BLOCK {
+        let mut local_bb = Real64::constant(0.0);
+        let mut local_rr = Real64::constant(0.0);
+        let mut local_rz = Real64::constant(0.0);
+        let mut i = tid;
+        while i < n_blocks {
+            local_bb += partials[i];
+            local_rr += partials[n_blocks + i];
+            local_rz += partials[2 * n_blocks + i];
+            i += K_SP3_BLOCK;
+        }
+        s_bb[tid] = local_bb;
+        s_rr[tid] = local_rr;
+        s_rz[tid] = local_rz;
+    }
+    let (bb, rr, rz) = sp3_block_reduce_sum3_256_mirror(&s_bb, &s_rr, &s_rz);
+    let bn = (if bb > 0.0 { bb } else { Real64::constant(0.0) }).sqrt();
+    let mut thr = tol * bn;
+    if thr < K_SP3_TOL_FLOOR {
+        thr = Real64::constant(K_SP3_TOL_FLOOR);
+    }
+    let tsq = thr * thr;
+    let mut scalars = [Real64::constant(0.0); 8];
+    scalars[K_SP3_SCALAR_RR] = rr;
+    scalars[K_SP3_SCALAR_RZ_CUR] = rz;
+    scalars[K_SP3_SCALAR_RZ_PREV_TOL] = tsq;
+    if !bb.val.is_finite() || !rr.val.is_finite() || !rz.val.is_finite() {
+        scalars[K_SP3_SCALAR_DONE_FLAG] = Real64::constant(K_SP3_STATUS_BREAKDOWN);
+    } else if bb <= 0.0 || rr <= tsq {
+        scalars[K_SP3_SCALAR_DONE_FLAG] = Real64::constant(K_SP3_STATUS_CONVERGED);
+    } else if rz == 0.0 {
+        scalars[K_SP3_SCALAR_DONE_FLAG] = Real64::constant(K_SP3_STATUS_BREAKDOWN);
+    } else {
+        scalars[K_SP3_SCALAR_DONE_FLAG] = Real64::constant(K_SP3_STATUS_RUN);
+    }
+    scalars
+}
+
+/// Exact symbolic mirror of `sp3_bsr2x2_spmv_and_dot_dev_f64`.
+#[allow(clippy::too_many_arguments)]
+pub fn sp3_bsr2x2_spmv_and_dot_dev_f64_mirror(
+    n_cells: usize,
+    grid: usize,
+    row_ptr: &[usize],
+    col_idx: &[usize],
+    vals: &[Real64],
+    x: &[Real64],
+    scalars: &[Real64],
+) -> (Vec<Real64>, Vec<Real64>) {
+    let mut y = vec![Real64::constant(0.0); n_cells * 2];
+    let mut partials = vec![Real64::constant(0.0); grid];
+    if !sp3_guard_running(scalars, grid * K_SP3_BLOCK) {
+        return (y, partials);
+    }
+    let stride = grid * K_SP3_BLOCK;
+    for (blk, slot) in partials.iter_mut().enumerate().take(grid) {
+        let mut sdata = [Real64::constant(0.0); K_SP3_BLOCK];
+        for (tid, sd) in sdata.iter_mut().enumerate() {
+            let mut local_dot = Real64::constant(0.0);
+            let mut i = blk * K_SP3_BLOCK + tid;
+            while i < n_cells {
+                let (s0, s1) = sp3_bsr2x2_row_spmv_mirror(i, row_ptr, col_idx, vals, x);
+                let i2 = i * 2;
+                y[i2] = s0;
+                y[i2 + 1] = s1;
+                local_dot += x[i2] * s0 + x[i2 + 1] * s1;
+                i += stride;
+            }
+            *sd = local_dot;
+        }
+        *slot = sp3_block_reduce_sum_256_mirror(&sdata);
+    }
+    (y, partials)
+}
+
+/// Exact symbolic mirror of `sp3_pcg_finalize_alpha_f64`.
+pub fn sp3_pcg_finalize_alpha_f64_mirror(
+    n_blocks: usize,
+    partials: &[Real64],
+    scalars: &mut [Real64],
+) {
+    if !sp3_guard_running(scalars, K_SP3_BLOCK) {
+        return;
+    }
+    let mut sdata = [Real64::constant(0.0); K_SP3_BLOCK];
+    for (tid, sd) in sdata.iter_mut().enumerate() {
+        let mut local_sum = Real64::constant(0.0);
+        let mut i = tid;
+        while i < n_blocks {
+            local_sum += partials[i];
+            i += K_SP3_BLOCK;
+        }
+        *sd = local_sum;
+    }
+    let pap = sp3_block_reduce_sum_256_mirror(&sdata);
+    scalars[K_SP3_SCALAR_PAP] = pap;
+    if pap.val.is_finite() && pap > 0.0 {
+        scalars[K_SP3_SCALAR_ALPHA] = scalars[K_SP3_SCALAR_RZ_CUR] / pap;
+        scalars[K_SP3_SCALAR_ACTIVE_ITERS] += Real64::constant(1.0);
+    } else {
+        scalars[K_SP3_SCALAR_ALPHA] = Real64::constant(0.0);
+        scalars[K_SP3_SCALAR_DONE_FLAG] = Real64::constant(K_SP3_STATUS_BREAKDOWN);
+    }
+}
+
+/// Exact symbolic mirror of `sp3_bsr2x2_spmv_dot_alpha_f64` (canonical ascending last-block
+/// reduction matching any permuted CTA arrival order).
+#[allow(clippy::too_many_arguments)]
+pub fn sp3_bsr2x2_spmv_dot_alpha_f64_mirror(
+    n_cells: usize,
+    grid: usize,
+    row_ptr: &[usize],
+    col_idx: &[usize],
+    vals: &[Real64],
+    x: &[Real64],
+    scalars: &mut [Real64],
+) -> (Vec<Real64>, Vec<Real64>) {
+    let (y, partials) = sp3_bsr2x2_spmv_and_dot_dev_f64_mirror(
+        n_cells, grid, row_ptr, col_idx, vals, x, scalars,
+    );
+    if scalars[K_SP3_SCALAR_DONE_FLAG].val != K_SP3_STATUS_RUN {
+        return (y, partials);
+    }
+    let mut sdata = [Real64::constant(0.0); K_SP3_BLOCK];
+    for (tid, sd) in sdata.iter_mut().enumerate() {
+        let mut local_sum = Real64::constant(0.0);
+        let mut i = tid;
+        while i < grid {
+            local_sum += partials[i];
+            i += K_SP3_BLOCK;
+        }
+        *sd = local_sum;
+    }
+    let pap = sp3_block_reduce_sum_256_mirror(&sdata);
+    scalars[K_SP3_SCALAR_PAP] = pap;
+    if pap.val.is_finite() && pap > 0.0 {
+        scalars[K_SP3_SCALAR_ALPHA] = scalars[K_SP3_SCALAR_RZ_CUR] / pap;
+        scalars[K_SP3_SCALAR_ACTIVE_ITERS] += Real64::constant(1.0);
+    } else {
+        scalars[K_SP3_SCALAR_ALPHA] = Real64::constant(0.0);
+        scalars[K_SP3_SCALAR_DONE_FLAG] = Real64::constant(K_SP3_STATUS_BREAKDOWN);
+    }
+    (y, partials)
+}
+
+/// Exact symbolic mirror of `sp3_compact_spmv_dot_alpha_f64` (used per enabled lane by
+/// `sp3_compact_spmv_dot_alpha_lanes_f64`).
+#[allow(clippy::too_many_arguments)]
+pub fn sp3_compact_spmv_dot_alpha_f64_mirror(
+    n_cells: usize,
+    grid: usize,
+    off_ptr: &[usize],
+    lower_end: &[usize],
+    off_cols: &[usize],
+    compact_vals: &[Real64],
+    x: &[Real64],
+    scalars: &mut [Real64],
+) -> (Vec<Real64>, Vec<Real64>) {
+    let mut y = vec![Real64::constant(0.0); n_cells * 2];
+    let mut partials = vec![Real64::constant(0.0); grid];
+    if !sp3_guard_running(scalars, grid * K_SP3_BLOCK) {
+        return (y, partials);
+    }
+    let stride = grid * K_SP3_BLOCK;
+    for (blk, slot) in partials.iter_mut().enumerate().take(grid) {
+        let mut sdata = [Real64::constant(0.0); K_SP3_BLOCK];
+        for (tid, sd) in sdata.iter_mut().enumerate() {
+            let mut local_dot = Real64::constant(0.0);
+            let mut i = blk * K_SP3_BLOCK + tid;
+            while i < n_cells {
+                let (s0, s1) = sp3_compact_row_spmv_mirror(
+                    i,
+                    n_cells,
+                    off_ptr,
+                    lower_end,
+                    off_cols,
+                    compact_vals,
+                    x,
+                );
+                let i2 = i * 2;
+                y[i2] = s0;
+                y[i2 + 1] = s1;
+                local_dot += x[i2] * s0 + x[i2 + 1] * s1;
+                i += stride;
+            }
+            *sd = local_dot;
+        }
+        *slot = sp3_block_reduce_sum_256_mirror(&sdata);
+    }
+    let mut sdata = [Real64::constant(0.0); K_SP3_BLOCK];
+    for (tid, sd) in sdata.iter_mut().enumerate() {
+        let mut local_sum = Real64::constant(0.0);
+        let mut i = tid;
+        while i < grid {
+            local_sum += partials[i];
+            i += K_SP3_BLOCK;
+        }
+        *sd = local_sum;
+    }
+    let pap = sp3_block_reduce_sum_256_mirror(&sdata);
+    scalars[K_SP3_SCALAR_PAP] = pap;
+    if pap.val.is_finite() && pap > 0.0 {
+        scalars[K_SP3_SCALAR_ALPHA] = scalars[K_SP3_SCALAR_RZ_CUR] / pap;
+        scalars[K_SP3_SCALAR_ACTIVE_ITERS] += Real64::constant(1.0);
+    } else {
+        scalars[K_SP3_SCALAR_ALPHA] = Real64::constant(0.0);
+        scalars[K_SP3_SCALAR_DONE_FLAG] = Real64::constant(K_SP3_STATUS_BREAKDOWN);
+    }
+    (y, partials)
+}
+
+/// Exact symbolic mirror of `sp3_pcg_xr_precond_dots_beta_f64_f64`.
+#[allow(clippy::too_many_arguments)]
+pub fn sp3_pcg_xr_precond_dots_beta_f64_f64_mirror(
+    n_cells: usize,
+    grid: usize,
+    devtol: bool,
+    thresh_sq: Real64,
+    diag_inv: &[Real64],
+    p: &[Real64],
+    ap: &[Real64],
+    scalars: &mut [Real64],
+    x: &mut [Real64],
+    r: &mut [Real64],
+) -> (Vec<Real64>, Vec<Real64>) {
+    let mut z = vec![Real64::constant(0.0); n_cells * 2];
+    let mut partials = vec![Real64::constant(0.0); 2 * grid];
+    if !sp3_guard_running(scalars, grid * K_SP3_BLOCK) {
+        return (z, partials);
+    }
+    let alpha = scalars[K_SP3_SCALAR_ALPHA];
+    let stride = grid * K_SP3_BLOCK;
+    for blk in 0..grid {
+        let mut s_rr = [Real64::constant(0.0); K_SP3_BLOCK];
+        let mut s_rz = [Real64::constant(0.0); K_SP3_BLOCK];
+        for tid in 0..K_SP3_BLOCK {
+            let mut local_rr = Real64::constant(0.0);
+            let mut local_rz = Real64::constant(0.0);
+            let mut i = blk * K_SP3_BLOCK + tid;
+            while i < n_cells {
+                let i2 = i * 2;
+                let p0 = p[i2];
+                let p1 = p[i2 + 1];
+                x[i2] += alpha * p0;
+                x[i2 + 1] += alpha * p1;
+                let r0 = r[i2] - alpha * ap[i2];
+                let r1 = r[i2 + 1] - alpha * ap[i2 + 1];
+                r[i2] = r0;
+                r[i2 + 1] = r1;
+                let (z0, z1) = sp3_diag_precond2x2_f64_mirror(i, diag_inv, r0, r1);
+                z[i2] = z0;
+                z[i2 + 1] = z1;
+                local_rr += r0 * r0 + r1 * r1;
+                local_rz += r0 * z0 + r1 * z1;
+                i += stride;
+            }
+            s_rr[tid] = local_rr;
+            s_rz[tid] = local_rz;
+        }
+        let (r_rr, r_rz) = sp3_block_reduce_sum2_256_mirror(&s_rr, &s_rz);
+        partials[blk] = r_rr;
+        partials[grid + blk] = r_rz;
+    }
+    sp3_finalize_beta_common(grid, devtol, thresh_sq, &partials, scalars);
+    (z, partials)
+}
+
+/// Shared beta-finalization tail matching `sp3_pcg_finalize_beta_f64` and
+/// `sp3_pcg_finalize_beta_devtol_f64`.
+fn sp3_finalize_beta_common(
+    n_blocks: usize,
+    devtol: bool,
+    thresh_sq: Real64,
+    partials: &[Real64],
+    scalars: &mut [Real64],
+) {
+    let mut s_rr = [Real64::constant(0.0); K_SP3_BLOCK];
+    let mut s_rz = [Real64::constant(0.0); K_SP3_BLOCK];
+    for tid in 0..K_SP3_BLOCK {
+        let mut local_rr = Real64::constant(0.0);
+        let mut local_rz = Real64::constant(0.0);
+        let mut i = tid;
+        while i < n_blocks {
+            local_rr += partials[i];
+            local_rz += partials[n_blocks + i];
+            i += K_SP3_BLOCK;
+        }
+        s_rr[tid] = local_rr;
+        s_rz[tid] = local_rz;
+    }
+    let (rr, rz_new) = sp3_block_reduce_sum2_256_mirror(&s_rr, &s_rz);
+    let rz_prev = scalars[K_SP3_SCALAR_RZ_CUR];
+    let tsq = if devtol {
+        scalars[K_SP3_SCALAR_RZ_PREV_TOL]
+    } else {
+        thresh_sq
+    };
+    scalars[K_SP3_SCALAR_RR] = rr;
+    if !rr.val.is_finite() || !rz_new.val.is_finite() {
+        scalars[K_SP3_SCALAR_BETA] = Real64::constant(0.0);
+        scalars[K_SP3_SCALAR_DONE_FLAG] = Real64::constant(K_SP3_STATUS_BREAKDOWN);
+    } else if rr <= tsq {
+        scalars[K_SP3_SCALAR_BETA] = Real64::constant(0.0);
+        scalars[K_SP3_SCALAR_DONE_FLAG] = Real64::constant(K_SP3_STATUS_CONVERGED);
+    } else if rz_prev == 0.0 || rz_new == 0.0 {
+        scalars[K_SP3_SCALAR_BETA] = Real64::constant(0.0);
+        scalars[K_SP3_SCALAR_DONE_FLAG] = Real64::constant(K_SP3_STATUS_BREAKDOWN);
+    } else {
+        scalars[K_SP3_SCALAR_BETA] = rz_new / rz_prev;
+        if !devtol {
+            scalars[K_SP3_SCALAR_RZ_PREV_TOL] = rz_prev;
+        }
+        scalars[K_SP3_SCALAR_RZ_CUR] = rz_new;
+    }
+}
+
+/// Exact symbolic mirror of `sp3_pcg_finalize_beta_f64`.
+pub fn sp3_pcg_finalize_beta_f64_mirror(
+    n_blocks: usize,
+    thresh_sq: Real64,
+    partials: &[Real64],
+    scalars: &mut [Real64],
+) {
+    if !sp3_guard_running(scalars, K_SP3_BLOCK) {
+        return;
+    }
+    sp3_finalize_beta_common(n_blocks, false, thresh_sq, partials, scalars);
+}
+
+/// Exact symbolic mirror of `sp3_pcg_finalize_beta_devtol_f64`.
+pub fn sp3_pcg_finalize_beta_devtol_f64_mirror(
+    n_blocks: usize,
+    partials: &[Real64],
+    scalars: &mut [Real64],
+) {
+    if !sp3_guard_running(scalars, K_SP3_BLOCK) {
+        return;
+    }
+    sp3_finalize_beta_common(n_blocks, true, Real64::constant(0.0), partials, scalars);
+}
+
+/// Exact symbolic mirror of `sp3_pcg_update_p_dev_f64`.
+pub fn sp3_pcg_update_p_dev_f64_mirror(
+    scalars: &[Real64],
+    z: &[Real64],
+    p: &mut [Real64],
+) {
+    if !sp3_guard_running(scalars, K_SP3_BLOCK) {
+        return;
+    }
+    let beta = scalars[K_SP3_SCALAR_BETA];
+    for (pi, &zi) in p.iter_mut().zip(z.iter()) {
+        *pi = zi + beta * *pi;
+    }
+}
+
+/// Exact symbolic mirror of `sp3_copy_lanes_f64` for one enabled lane.
+pub fn sp3_copy_lane_f64_mirror(src: &[Real64], src_off: usize, n: usize) -> Vec<Real64> {
+    src[src_off..src_off + n].to_vec()
+}
+
+/// Exact symbolic mirror of `sp3_update_phi0_group_f64` (and enabled lanes of
+/// `sp3_update_phi0_group_lanes_f64`).
+pub fn sp3_update_phi0_group_f64_mirror(
+    n_cells: usize,
+    g: usize,
+    x_g: &[Real64],
+    phi0_cell: &mut [Real64],
+    x_all: &mut [Real64],
+) {
+    for i in 0..n_cells {
+        let src = i * 2;
+        let x0 = x_g[src];
+        let x1 = x_g[src + 1];
+        let g_cell = g * n_cells + i;
+        phi0_cell[g_cell] = x0 - Real64::constant(2.0) * x1;
+        let dst = g_cell * 2;
+        x_all[dst] = x0;
+        x_all[dst + 1] = x1;
+    }
+}
+
+/// Exact symbolic mirror of `moc_sweep_ray_batch_f64` from `moc_2d_kernels.cu`
+/// (covering both `tau > 0.0` attenuation and `tau == 0.0` void skip branches).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact moc_sweep_ray_batch_f64 CUDA kernel parameter list"
+)]
+pub fn moc_sweep_ray_batch_f64_mirror(
+    ray_offsets: &[usize],
+    seg_fsr_ids: &[usize],
+    seg_lengths: &[Real64],
+    ray_weights: &[Real64],
+    fsr_sig_t: &[Real64],
+    fsr_q_bar: &[Real64],
+    inv_sin_theta: Real64,
+    psi_in: &[Real64],
+) -> (Vec<Real64>, Vec<Real64>) {
+    let n_rays = ray_offsets.len().saturating_sub(1);
+    let n_segs = seg_fsr_ids.len();
+    let mut psi_out = vec![Real64::constant(0.0); n_rays];
+    let mut seg_flux_delta = vec![Real64::constant(0.0); n_segs];
+    for r in 0..n_rays {
+        let start = ray_offsets[r];
+        let end = ray_offsets[r + 1];
+        let weight = ray_weights[r];
+        let mut psi = psi_in[r];
+        for k in start..end {
+            let fsr = seg_fsr_ids[k];
+            let seg_len = seg_lengths[k];
+            let sig_t = fsr_sig_t[fsr];
+            let q_bar = fsr_q_bar[fsr];
+            let tau = sig_t * seg_len * inv_sin_theta;
+            if tau > 0.0 {
+                let one_minus_exp = Real64::constant(1.0) - (-tau).exp();
+                let delta = psi - q_bar;
+                let delta_psi = delta * one_minus_exp;
+                psi -= delta_psi;
+                seg_flux_delta[k] = (delta_psi * weight) / sig_t;
+            } else {
+                seg_flux_delta[k] = Real64::constant(0.0);
+            }
+        }
+        psi_out[r] = psi;
+    }
+    (psi_out, seg_flux_delta)
+}
+
 // ------------------------------------------------------------------------------------ //
 // - tests section                                                                    - //
 // ------------------------------------------------------------------------------------ //
@@ -1145,6 +2558,107 @@ mod tests {
             assert!(b > a);
             assert!(a >= b || b >= a);
             assert_eq!(branch_trace(), "=T!T<TLT>TGFGT");
+        });
+    }
+
+    /// Confirms pure-Rust `ldexp_f64` matches exact IEEE-754 power-of-two scaling,
+    /// including large exponents beyond `2^512` and subnormal/zero/non-finite edges.
+    #[test]
+    fn ldexp_f64_exact_powers_of_two() {
+        let base = 1.0_f64 / (127.0 * 127.0);
+        assert_eq!(ldexp_f64(1.5, 0), 1.5);
+        assert_eq!(ldexp_f64(1.5, 3), 12.0);
+        assert_eq!(ldexp_f64(1.5, -3), 0.1875);
+        assert_eq!(ldexp_f64(0.0, 500), 0.0);
+        assert!(ldexp_f64(f64::NAN, 10).is_nan());
+        // `exp = 1030` stays finite on `1 / 127^2` (~6.2e-5 * 2^1030 ~ 6.9e305).
+        let big = ldexp_f64(base, 1030);
+        let expected = base
+            * f64::from_bits((1023_u64 + 512) << 52)
+            * f64::from_bits((1023_u64 + 512) << 52)
+            * f64::from_bits((1023_u64 + 6) << 52);
+        assert_eq!(big.to_bits(), expected.to_bits());
+        assert_eq!(ldexp_f64(base, -1080), 0.0);
+    }
+
+    /// Confirms `f64_to_exact_dyadic` round-trips normals, subnormals, negatives, and
+    /// signed zeros, and rejects `NaN` / `±Inf`.
+    #[test]
+    fn f64_to_exact_dyadic_roundtrip_and_edges() {
+        assert_eq!(f64_to_exact_dyadic(0.0), Some((0, 0)));
+        assert_eq!(f64_to_exact_dyadic(-0.0), Some((0, 0)));
+        assert_eq!(f64_to_exact_dyadic(f64::NAN), None);
+        assert_eq!(f64_to_exact_dyadic(f64::INFINITY), None);
+        assert_eq!(f64_to_exact_dyadic(f64::NEG_INFINITY), None);
+
+        let samples = [
+            1.0_f64,
+            -1.0_f64,
+            0.5_f64,
+            -3.25_f64,
+            9.248_f64,
+            1.571e-2_f64,
+            f64::MIN_POSITIVE,
+            -f64::MIN_POSITIVE,
+            f64::from_bits(1),
+            f64::from_bits((1_u64 << 63) | 42),
+            f64::MAX,
+            -f64::MAX,
+        ];
+        for v in samples {
+            let (m, e) = f64_to_exact_dyadic(v).unwrap_or((0, 0));
+            let recon = ldexp_f64(diag_acc_to_f64(m), e);
+            assert_eq!(
+                v.to_bits(),
+                recon.to_bits(),
+                "dyadic mismatch for {v:e}: ({m}, {e}) -> {recon:e}"
+            );
+            assert!(
+                m.abs() < (1_i64 << 53),
+                "mantissa out of binary64 range: {m}"
+            );
+            assert!((-1074..=971).contains(&e), "exp out of binary64 range: {e}");
+        }
+    }
+
+    /// Confirms `to_flocq_rocq` emits valid `op_expr` AST syntax with `let` sharing for
+    /// multi-parent nodes across `Add`, `Mul`, `Fma`, and `Const`.
+    #[test]
+    fn to_flocq_rocq_emits_expected_ast_and_sharing() {
+        with_fresh_arena(|| {
+            let a = Real64::input("alpha", 2.0);
+            let x = Real64::input("x0", 3.0);
+            let y = Real64::input("y0", 1.0);
+            let axpy = y + a * x;
+            let got_axpy = axpy.to_flocq_rocq().unwrap_or_default();
+            assert_eq!(
+                got_axpy,
+                "EAdd (EVar \"y0\"%string) (EMul (EVar \"alpha\"%string) (EVar \"x0\"%string))"
+            );
+
+            let fma_expr = a.fma(x, Real64::constant(-2.5));
+            let got_fma = fma_expr.to_flocq_rocq().unwrap_or_default();
+            assert!(
+                got_fma.starts_with("EFma (EVar \"alpha\"%string) "),
+                "{got_fma}"
+            );
+            assert!(got_fma.contains("(EConst (-"), "{got_fma}");
+
+            let shared = x * x;
+            let dup = shared + shared;
+            let got_dup = dup.to_flocq_rocq().unwrap_or_default();
+            assert!(
+                got_dup.contains("let n0 := EVar \"x0\"%string in"),
+                "expected shared input binding: {got_dup}"
+            );
+            assert!(
+                got_dup.contains("let n1 := EMul n0 n0 in"),
+                "expected shared subexpression binding: {got_dup}"
+            );
+            assert!(got_dup.ends_with("EAdd n1 n1"), "{got_dup}");
+
+            let nan_err = Real64::constant(f64::NAN).to_flocq_rocq();
+            assert!(nan_err.is_err(), "non-finite const must return Err");
         });
     }
 }

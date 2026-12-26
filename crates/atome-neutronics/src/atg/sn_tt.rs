@@ -164,7 +164,7 @@ impl SnCompressedAngularFlux {
     }
 }
 
-// - functions section                                                                - //
+// - compression functions section                                                    - //
 
 /// Compresses a converged 3D `S_N` angular flux tensor into certified [`SnCompressedAngularFlux`],
 /// applying the hard `0.85x` anti-bloat gate with automatic fallback to lossless dense storage.
@@ -334,7 +334,7 @@ pub fn compress_sn_angular_flux_atg(
     })
 }
 
-// - functions section                                                                - //
+// - analysis functions section                                                       - //
 
 /// Evaluates unweighted and fission-importance-weighted `ATG-TT` compression across
 /// `tolerances` on a converged 3D `S_N` angular flux tensor `psi[cell * n_ang + ang][g]`.

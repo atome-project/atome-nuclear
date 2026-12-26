@@ -12,6 +12,18 @@ use crate::ThError;
 // - structures section                                                               - //
 
 /// Mechanical thermal-expansion & thermal-inertia configuration (`ATOME-SPEC-01` Sec. 6.3).
+///
+/// # Examples
+///
+/// ```
+/// use atome_th::{ThermalExpansionParams, alpha_316ti_k_inv, diluted_fuel_density};
+///
+/// let p = ThermalExpansionParams::sfr_free_flowering();
+/// assert_eq!(p.w_pad, 0.0);
+/// assert!(alpha_316ti_k_inv(800.0) > 0.0);
+/// let rho = diluted_fuel_density(10_420.0, 0.002, 0.001);
+/// assert!(rho < 10_420.0);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ThermalExpansionParams {
     /// Axial expansion regime selector.

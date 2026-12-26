@@ -1,0 +1,10 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_is_empty_u32": { "prover": "alt-ergo", "time": 0.011 },
+      "vc_len_u32": { "prover": "alt-ergo", "time": 0.011 },
+      "vc_validate_moc_segment_table": { "prover": "z3", "time": 0.014 }
+    }
+  }
+}

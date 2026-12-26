@@ -43,7 +43,7 @@ const MAX_PCQM_REJECTIONS: usize = 64;
 /// `[0]=xs, [1]=asm, [2]=prec_build, [3]=cmfd_build, [4]=gmres_a, [5]=gmres_m, [6]=gmres_cmfd, [7]=prk, [8]=th`.
 static TRANS_PHASE_NS: [AtomicU64; 9] = [const { AtomicU64::new(0) }; 9];
 
-// - functions section                                                                - //
+// - phase timing helpers section                                                     - //
 
 /// Accumulates wall-clock duration since `t0` `[ns]` into `TRANS_PHASE_NS[slot]`.
 #[inline]
@@ -135,7 +135,7 @@ pub trait TransientSolver: Send + Sync {
     ) -> Result<StepStats, NeutronicsError>;
 }
 
-// - structures section                                                               - //
+// - step outcome section                                                             - //
 
 /// Candidate accepted-step payload produced by the inner coupled neutronics/`TH` Picard loop.
 struct StepOutcome {
@@ -157,7 +157,7 @@ struct StepOutcome {
 
 type TrialOutcome = StepOutcome;
 
-// - structures section                                                               - //
+// - step spec section                                                                - //
 
 /// Immutable per-attempt time-discretization descriptor passed into the inner Picard loop.
 #[derive(Clone, Copy)]
@@ -1284,7 +1284,7 @@ impl TransientSolver for FvmTransientSolver {
     }
 }
 
-// - functions section                                                                - //
+// - thermal expansion helpers section                                                - //
 
 /// Type 316Ti stainless steel instantaneous linear expansion coefficient `alpha(T)` `[K^-1]`
 /// (`ATOME-SPEC-01` Sec. 6.3, Ponomarev et al., matching `atome-th::feedback`).

@@ -7,8 +7,9 @@
 //! - [`f64_order_key`] and verified strictly-ascending axis bracketing (`atome-kernel`);
 //! - [`CsrMatrixF64`] and symmetric 2x2 [`Bsr2x2MatrixF64`] sparse operators with Creusot-proved
 //!   transpose/symmetry validation and `i32` `cuSPARSE` exports;
-//! - [`NuclearDataBundle`] immutable schema `1.0.0`/`1.5.0`/`2.0.0` storage (cross sections,
-//!   Bondarenko factors, `GROUPR` scattering closure, optional SPH, pin form factors, covariances);
+//! - [`NuclearDataBundle`] immutable schema `1.0.0`/`1.5.0`/`2.0.0`/`2.1.0`/`3.0.0` storage
+//!   (cross sections, Bondarenko factors, `GROUPR` scattering closure, optional SPH, pin form
+//!   factors, thermal upscatter CSR, and covariances);
 //! - [`MacroXsField`], [`ThField`], [`ThermalHydraulicsModel`], and [`GpuBufferLayout`]
 //!   (`[group][cell][comp][replica]` batching).
 //!
@@ -132,6 +133,27 @@ use std::sync::Arc;
 /// Exact SI Joules per electronvolt (2019 SI redefinition).
 pub const EV_TO_JOULE: f64 = 1.602_176_634e-19;
 
+/// Canonical ENDF-6 `MT` code for elastic scattering covariance `(n,n)`.
+pub const COV_MT_ELASTIC: u32 = 2;
+/// Canonical ENDF-6 `MT` code for total inelastic scattering covariance `(n,n')`.
+pub const COV_MT_INELASTIC: u32 = 4;
+/// Canonical ENDF-6 `MT` code for `(n,2n)` reaction covariance.
+pub const COV_MT_N2N: u32 = 16;
+/// Canonical ENDF-6 `MT` code for `(n,3n)` reaction covariance.
+pub const COV_MT_N3N: u32 = 17;
+/// Canonical ENDF-6 `MT` code for total fission covariance `(n,f)`.
+pub const COV_MT_FISSION: u32 = 18;
+/// Canonical ENDF-6 `MT` code for radiative capture covariance `(n,gamma)`.
+pub const COV_MT_CAPTURE: u32 = 102;
+/// Canonical ENDF-6 `MT` code for total average fission neutron multiplicity covariance.
+pub const COV_MT_NU_TOTAL: u32 = 452;
+/// Canonical ENDF-6 `MT` code for delayed average fission neutron multiplicity covariance.
+pub const COV_MT_NU_DELAYED: u32 = 455;
+/// Canonical ENDF-6 `MT` code for prompt average fission neutron multiplicity covariance.
+pub const COV_MT_NU_PROMPT: u32 = 456;
+/// Canonical bundle pseudo-`MT` code for prompt fission neutron spectrum `chi_p`.
+pub const COV_MT_CHI_PROMPT: u32 = 1018;
+
 // - functions section                                                                - //
 
 /// Converts a finite `f64` into a strictly order-preserving `u64` total-order key.
@@ -150,6 +172,17 @@ pub fn f64_order_key(v: f64) -> u64 {
 }
 
 /// Encodes a finite strictly ascending `f64` axis into `u64` order keys verified by `atome-kernel`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_data::encode_strictly_ascending_f64_keys;
+///
+/// let keys = encode_strictly_ascending_f64_keys(&[300.0, 600.0, 900.0], "temp_k")?;
+/// assert_eq!(keys.len(), 3);
+/// assert!(keys[0] < keys[1] && keys[1] < keys[2]);
+/// # Ok::<(), atome_data::DataError>(())
+/// ```
 ///
 /// # Errors
 /// Returns `DataError::InvalidInput` if `axis.len() < 2`, contains non-finite values,
@@ -314,34 +347,34 @@ impl CsrMatrixF64 {
         0.0
     }
 
+    /// Validates CSR structure, index bounds, and value finiteness without allocating a
+    /// label string on the happy path.
+    #[inline]
+    fn validate_raw(&self) -> Result<(), &'static str> {
+        let nr = u32_to_usize(self.n_rows);
+        let nc = u32_to_usize(self.n_cols);
+        if nr == usize::MAX {
+            return Err("n_rows overflow");
+        }
+        if !validate_csr(nr, nc, &self.indptr, &self.indices) {
+            return Err("invalid CSR indptr/indices structure");
+        }
+        if self.values.len() != self.indices.len() {
+            return Err("CSR values length != indices length");
+        }
+        if self.values.iter().any(|v| !v.is_finite()) {
+            return Err("CSR contains non-finite value");
+        }
+        Ok(())
+    }
+
     /// Validates CSR structure, index bounds, and value finiteness.
     ///
     /// # Errors
     /// Returns `DataError::InvalidInput` if `indptr`/`indices` fail C3 invariants or values contain non-finite entries.
     pub fn validate(&self, label: &str) -> Result<(), DataError> {
-        let nr = u32_to_usize(self.n_rows);
-        let nc = u32_to_usize(self.n_cols);
-        if nr == usize::MAX {
-            return Err(DataError::InvalidMatrix(format!(
-                "{label}: n_rows overflow"
-            )));
-        }
-        if !validate_csr(nr, nc, &self.indptr, &self.indices) {
-            return Err(DataError::InvalidMatrix(format!(
-                "{label}: invalid CSR indptr/indices structure"
-            )));
-        }
-        if self.values.len() != self.indices.len() {
-            return Err(DataError::InvalidMatrix(format!(
-                "{label}: CSR values length ({}) != indices length ({})",
-                self.values.len(),
-                self.indices.len()
-            )));
-        }
-        if self.values.iter().any(|v| !v.is_finite()) {
-            return Err(DataError::InvalidMatrix(format!(
-                "{label}: CSR contains non-finite value"
-            )));
+        if let Err(msg) = self.validate_raw() {
+            return Err(DataError::InvalidMatrix(format!("{label}: {msg}")));
         }
         Ok(())
     }
@@ -613,6 +646,29 @@ impl Bsr2x2MatrixF64 {
 
     /// Validates structural symmetry, diagonal presence, sorted columns, and finite 2x2 blocks.
     ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_data::Bsr2x2MatrixF64;
+    ///
+    /// let m = Bsr2x2MatrixF64 {
+    ///     n_cells: 2,
+    ///     indptr: vec![0, 2, 4],
+    ///     indices: vec![0, 1, 0, 1],
+    ///     blocks: vec![
+    ///         [4.0, -0.5, -0.5, 9.0],
+    ///         [-0.2, 0.0, 0.0, -0.1],
+    ///         [-0.2, 0.0, 0.0, -0.1],
+    ///         [5.0, -0.4, -0.4, 8.0],
+    ///     ],
+    /// };
+    /// m.validate("demo")?;
+    /// let mut y = [0.0; 4];
+    /// m.matvec(&[1.0, 0.0, 0.0, 1.0], &mut y);
+    /// assert!((y[0] - 4.0).abs() < 1.0e-15);
+    /// # Ok::<(), atome_data::DataError>(())
+    /// ```
+    ///
     /// # Errors
     /// Returns `DataError::InvalidInput` if BSR structure fails `C5` validation or blocks contain non-finite floats.
     pub fn validate(&self, label: &str) -> Result<(), DataError> {
@@ -808,7 +864,7 @@ pub struct CuSparseBsr2x2I32 {
 }
 
 /// Shared GPU buffer layout descriptor carrying an explicit `batch_size` stride hook (`1` for
-/// single-core M8b, up to `64` for warp-batched `[group][cell][comp][replica]` M8c ensembles).
+/// single-core solves, up to `64` for warp-batched `[group][cell][comp][replica]` ensembles).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GpuBufferLayout {
     /// Number of energy groups.
@@ -817,7 +873,7 @@ pub struct GpuBufferLayout {
     pub n_cells: usize,
     /// Scalar flux components per `(group, cell)` (`2` for `SP3`, `1` for `P1`).
     pub components_per_cell: usize,
-    /// Number of simultaneous core replicas (`1` for M8b, `B <= 64` for M8c BEPU/sweeps).
+    /// Number of simultaneous core replicas (`1` for single-core, `B <= 64` for BEPU/sweeps).
     pub batch_size: usize,
 }
 
@@ -826,6 +882,16 @@ impl GpuBufferLayout {
     pub const MAX_BATCH_SIZE: usize = atome_kernel::batch_layout::MAX_BATCH;
 
     /// Constructs a validated single-core (`batch_size = 1`) buffer descriptor.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_data::GpuBufferLayout;
+    ///
+    /// let layout = GpuBufferLayout::single_core(33, 1_000, 2)?;
+    /// assert_eq!(layout.vram_bytes_f64()?, 33 * 1_000 * 2 * 8);
+    /// # Ok::<(), atome_data::DataError>(())
+    /// ```
     ///
     /// # Errors
     /// Returns [`DataError::InvalidInput`] on zero dimensions or element-count overflow.
@@ -944,7 +1010,7 @@ impl GpuBufferLayout {
 /// Lightweight manifest metadata parsed from `manifest.json` plus normalized interpolation axes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Manifest {
-    /// Contract schema version (`"1.0.0"`, `"1.5.0"`, or `"2.0.0"`).
+    /// Contract schema version (`"1.0.0"`, `"1.5.0"`, `"2.0.0"`, `"2.1.0"`, or `"3.0.0"`).
     pub schema_version: String,
     /// Evaluated library tag (e.g., `"JEFF-3.3"`, `"SYNTH-2G"`).
     pub library_id: String,
@@ -1007,6 +1073,18 @@ impl Manifest {
     #[must_use]
     pub fn rx_ss_index(&self, name: &str) -> Option<usize> {
         self.rx_ss_names.iter().position(|r| r == name)
+    }
+
+    /// Returns `true` if `schema_version` supports multigroup covariances (`2.0.0`, `2.1.0`, `3.0.0`).
+    #[must_use]
+    pub fn supports_covariances(&self) -> bool {
+        matches!(self.schema_version.as_str(), "2.0.0" | "2.1.0" | "3.0.0")
+    }
+
+    /// Returns `true` if `schema_version` enables strict thermal upscatter CSR validation (`2.1.0`, `3.0.0`).
+    #[must_use]
+    pub fn supports_thermal_upscatter_schema(&self) -> bool {
+        matches!(self.schema_version.as_str(), "2.1.0" | "3.0.0")
     }
 }
 
@@ -1142,9 +1220,77 @@ impl DecayHeatMetadata {
     }
 }
 
-/// Multigroup relative covariance of one nuclide's reactions (bundle schema `2.0.0`,
-/// `/uq/covariances/{Z}_{A}_{M}`), written by Service A from `NJOY` `ERRORR` output: the
-/// PSD-clipped matrix and a factor `L` with `L L^T = rel_cov`.
+/// Canonical ENDF-6 reaction classification tag for a [`NuclideCovariance`] entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CovarianceReactionTag {
+    /// Elastic scattering (`MT = 2`).
+    Elastic,
+    /// Total inelastic scattering (`MT = 4`).
+    Inelastic,
+    /// Discrete or continuum inelastic scattering level (`MT = 51..=91`).
+    InelasticLevel(u32),
+    /// `(n,2n)` reaction (`MT = 16`).
+    N2n,
+    /// `(n,3n)` reaction (`MT = 17`).
+    N3n,
+    /// Total fission (`MT = 18`).
+    Fission,
+    /// Radiative capture (`MT = 102`).
+    Capture,
+    /// Total fission neutron multiplicity `nu_t` (`MT = 452`).
+    NuTotal,
+    /// Delayed fission neutron multiplicity `nu_d` (`MT = 455`).
+    NuDelayed,
+    /// Prompt fission neutron multiplicity `nu_p` (`MT = 456`).
+    NuPrompt,
+    /// Prompt fission neutron spectrum `chi_p` (pseudo-`MT = 1018`).
+    ChiPrompt,
+    /// Any other ENDF-6 `MT` code.
+    Other(u32),
+}
+
+impl CovarianceReactionTag {
+    /// Classifies an ENDF-6 `MT` code (or pseudo-`MT = 1018` for `chi_p`).
+    #[must_use]
+    pub const fn from_mt(mt: u32) -> Self {
+        match mt {
+            COV_MT_ELASTIC => Self::Elastic,
+            COV_MT_INELASTIC => Self::Inelastic,
+            51..=91 => Self::InelasticLevel(mt),
+            COV_MT_N2N => Self::N2n,
+            COV_MT_N3N => Self::N3n,
+            COV_MT_FISSION => Self::Fission,
+            COV_MT_CAPTURE => Self::Capture,
+            COV_MT_NU_TOTAL => Self::NuTotal,
+            COV_MT_NU_DELAYED => Self::NuDelayed,
+            COV_MT_NU_PROMPT => Self::NuPrompt,
+            COV_MT_CHI_PROMPT => Self::ChiPrompt,
+            other => Self::Other(other),
+        }
+    }
+
+    /// Returns the numeric ENDF-6 `MT` code represented by this tag.
+    #[must_use]
+    pub const fn mt(self) -> u32 {
+        match self {
+            Self::Elastic => COV_MT_ELASTIC,
+            Self::Inelastic => COV_MT_INELASTIC,
+            Self::InelasticLevel(mt) | Self::Other(mt) => mt,
+            Self::N2n => COV_MT_N2N,
+            Self::N3n => COV_MT_N3N,
+            Self::Fission => COV_MT_FISSION,
+            Self::Capture => COV_MT_CAPTURE,
+            Self::NuTotal => COV_MT_NU_TOTAL,
+            Self::NuDelayed => COV_MT_NU_DELAYED,
+            Self::NuPrompt => COV_MT_NU_PROMPT,
+            Self::ChiPrompt => COV_MT_CHI_PROMPT,
+        }
+    }
+}
+
+/// Multigroup relative covariance of one nuclide's reactions (bundle schema
+/// `2.0.0`/`2.1.0`/`3.0.0`, `/uq/covariances/{Z}_{A}_{M}`), written by Service A from
+/// `NJOY` `ERRORR` output: the PSD-clipped matrix and a factor `L` with `L L^T = rel_cov`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NuclideCovariance {
     /// Nuclide `ZAI`.
@@ -1169,8 +1315,76 @@ impl NuclideCovariance {
         self.reactions.len() * self.n_groups
     }
 
-    /// Checks shapes, unique reactions, finiteness, symmetry (`1e-9` relative), non-negative
-    /// diagonal, lower-triangularity of `factor`, and `L L^T = rel_cov` (`1e-7` relative).
+    /// Returns the classified [`CovarianceReactionTag`] for each entry in `reactions`.
+    #[must_use]
+    pub fn reaction_tags(&self) -> Vec<CovarianceReactionTag> {
+        self.reactions
+            .iter()
+            .copied()
+            .map(CovarianceReactionTag::from_mt)
+            .collect()
+    }
+
+    /// Returns `true` if elastic (`MT = 2`) and at least one inelastic (`MT = 4` or `51..=91`)
+    /// covariance reaction are tracked separately.
+    #[must_use]
+    pub fn has_separate_elastic_inelastic(&self) -> bool {
+        let has_elastic = self.reactions.contains(&COV_MT_ELASTIC);
+        let has_inelastic = self.reactions.iter().any(|&mt| {
+            matches!(
+                CovarianceReactionTag::from_mt(mt),
+                CovarianceReactionTag::Inelastic
+                    | CovarianceReactionTag::InelasticLevel(_)
+            )
+        });
+        has_elastic && has_inelastic
+    }
+
+    /// Returns the reaction block index for `mt`, if present.
+    #[must_use]
+    pub fn reaction_index(&self, mt: u32) -> Option<usize> {
+        self.reactions.iter().position(|&code| code == mt)
+    }
+
+    /// Returns the per-group relative standard deviation vector `[G]` for `mt`, if present
+    /// and dimensions are valid.
+    #[must_use]
+    pub fn reaction_group_rel_std(&self, mt: u32) -> Option<Vec<f64>> {
+        let r_idx = self.reaction_index(mt)?;
+        let g = self.n_groups;
+        let n = self.reactions.len().checked_mul(g)?;
+        let base = r_idx.checked_mul(g)?;
+        let mut stds = Vec::with_capacity(g);
+        for grp in 0..g {
+            let diag = base.checked_add(grp)?;
+            let flat = diag.checked_mul(n)?.checked_add(diag)?;
+            let var = *self.rel_cov.get(flat)?;
+            stds.push(if var > 0.0 { var.sqrt() } else { 0.0 });
+        }
+        Some(stds)
+    }
+
+    /// Returns the row-major `[G * G]` diagonal relative covariance block for `mt`, if present
+    /// and dimensions are valid.
+    #[must_use]
+    pub fn reaction_block_rel_cov(&self, mt: u32) -> Option<Vec<f64>> {
+        let r_idx = self.reaction_index(mt)?;
+        let g = self.n_groups;
+        let n = self.reactions.len().checked_mul(g)?;
+        let base = r_idx.checked_mul(g)?;
+        let mut block = Vec::with_capacity(g.checked_mul(g)?);
+        for i in 0..g {
+            let row = base.checked_add(i)?.checked_mul(n)?;
+            let start = row.checked_add(base)?;
+            let end = start.checked_add(g)?;
+            block.extend_from_slice(self.rel_cov.get(start..end)?);
+        }
+        Some(block)
+    }
+
+    /// Checks shapes, nonzero unique reactions, finiteness, symmetry (`1e-9` relative),
+    /// non-negative diagonal, lower-triangularity of `factor`, and `L L^T = rel_cov` (`1e-7`
+    /// relative).
     ///
     /// # Errors
     /// Returns `DataError::InvalidBundle` naming the first violated condition.
@@ -1188,6 +1402,9 @@ impl NuclideCovariance {
             return bad("no reactions");
         }
         for (i, &mt) in self.reactions.iter().enumerate() {
+            if mt == 0 {
+                return bad("reaction MT code 0 is invalid");
+            }
             if self.reactions[..i].contains(&mt) {
                 return bad("duplicate reaction MT");
             }
@@ -1265,11 +1482,14 @@ struct BundleStaticData {
     pin_recon_offsets: Vec<u32>,
     /// Flat per-region pin power form factors (`mean == 1.0` per populated region).
     pin_recon_factors: Vec<f64>,
-    /// Schema `2.0.0` multigroup covariances (empty for `1.0.0` / `1.5.0`).
+    /// Schema `2.0.0`/`2.1.0`/`3.0.0` multigroup covariances (empty for `1.0.0` / `1.5.0`).
     covariances: Vec<NuclideCovariance>,
+    /// Sorted `(zai, index)` lookup table built once when `manifest.nuclide_zais` is not
+    /// already strictly ascending, keeping `nuclide_by_zai` strictly `O(log N)`.
+    zai_sorted_index: Option<Vec<(u32, usize)>>,
 }
 
-/// Immutable, validated in-memory `NuclearDataBundle` (Schema v1.0 / v1.5 / v2.0).
+/// Immutable, validated in-memory `NuclearDataBundle` (Schema v1.0 / v1.5 / v2.0 / v2.1 / v3.0).
 ///
 /// All fields are private and can only be constructed via [`NuclearDataBundle::try_new`] or
 /// [`NuclearDataBundle::try_new_with_pin_recon`], guaranteeing at the type level that all
@@ -1341,6 +1561,7 @@ impl NuclearDataBundle {
                     offsets.push(usize_to_u32(p)?);
                 }
                 let total = *ptrs.last().unwrap_or(&0);
+                drop(ptrs);
                 let mut flat = Vec::with_capacity(total);
                 for (r_idx, opt) in by_reg.into_iter().enumerate() {
                     if let Some(ff) = opt {
@@ -1354,8 +1575,22 @@ impl NuclearDataBundle {
                         flat.extend_from_slice(&ff);
                     }
                 }
+                offsets.shrink_to_fit();
+                flat.shrink_to_fit();
                 (offsets, flat)
             }
+        };
+        let zai_sorted_index = if manifest.nuclide_zais.windows(2).all(|w| w[0] < w[1]) {
+            None
+        } else {
+            let mut pairs: Vec<(u32, usize)> = manifest
+                .nuclide_zais
+                .iter()
+                .enumerate()
+                .map(|(idx, &zai)| (zai, idx))
+                .collect();
+            pairs.sort_unstable_by_key(|&(zai, _)| zai);
+            Some(pairs)
         };
         let bundle = Self {
             shared: Arc::new(BundleStaticData {
@@ -1367,6 +1602,7 @@ impl NuclearDataBundle {
                 pin_recon_offsets,
                 pin_recon_factors,
                 covariances: Vec::new(),
+                zai_sorted_index,
             }),
             nuclides,
             region_nuclides: None,
@@ -1375,15 +1611,15 @@ impl NuclearDataBundle {
         Ok(bundle)
     }
 
-    /// This bundle with the multigroup covariances `covariances` (schema `2.0.0`): each must
-    /// belong to a nuclide of the bundle, once, and pass [`NuclideCovariance::validate`].
+    /// This bundle with the multigroup covariances `covariances` (schema `2.0.0`/`2.1.0`/`3.0.0`):
+    /// each must belong to a nuclide of the bundle, once, and pass [`NuclideCovariance::validate`].
     ///
     /// # Errors
     /// Returns `DataError::InvalidInput` if a covariance is invalid, duplicated or of an unknown
     /// nuclide.
     pub fn with_covariances(
         mut self,
-        covariances: Vec<NuclideCovariance>,
+        mut covariances: Vec<NuclideCovariance>,
     ) -> Result<Self, DataError> {
         let g = self.shared.manifest.num_groups;
         for (i, c) in covariances.iter().enumerate() {
@@ -1401,18 +1637,48 @@ impl NuclearDataBundle {
             }
             c.validate(g)?;
         }
+        covariances.shrink_to_fit();
         Arc::make_mut(&mut self.shared).covariances = covariances;
         Ok(self)
     }
 
-    /// The schema `2.0.0` multigroup covariances (empty without them).
+    /// The schema `2.0.0`/`2.1.0`/`3.0.0` multigroup covariances (empty without them).
     #[must_use]
     pub fn covariances(&self) -> &[NuclideCovariance] {
         &self.shared.covariances
     }
 
+    /// Returns `true` if any nuclide (including region overrides) stores a nonzero CSR
+    /// upscatter entry (`src > dst`) in any Legendre scattering order.
+    #[must_use]
+    pub fn has_upscatter_entries(&self) -> bool {
+        let table_has_upscatter = |table: &[NuclideData]| {
+            table.iter().any(|nuc| {
+                nuc.scatter_l.iter().any(|mat| {
+                    let nr = u32_to_usize(mat.n_rows);
+                    (0..nr).any(|dst| {
+                        let (start, end) = csr_row_range(&mat.indptr, dst);
+                        (start..end).any(|k| {
+                            u32_to_usize(mat.indices[k]) > dst
+                                && mat.values[k].abs() > 0.0
+                        })
+                    })
+                })
+            })
+        };
+        if table_has_upscatter(&self.nuclides) {
+            return true;
+        }
+        self.region_nuclides.as_ref().is_some_and(|by_reg| {
+            by_reg
+                .iter()
+                .flatten()
+                .any(|reg_nucs| table_has_upscatter(reg_nucs))
+        })
+    }
+
     /// A copy whose nuclide data are replaced by `nuclides` (the same nuclides in the same
-    /// order), revalidated: the M8c replicas carry perturbed nuclide data.
+    /// order), revalidated so batched UQ/perturbation replicas share immutable metadata.
     ///
     /// # Errors
     /// Returns `DataError::InvalidInput` if the nuclide list changes identity or order, or the
@@ -1597,10 +1863,21 @@ impl NuclearDataBundle {
         ))
     }
 
-    /// Looks up nuclide data matching canonical `zai`.
+    /// Looks up nuclide data matching canonical `zai` in `O(log N)` time.
+    #[inline]
     #[must_use]
     pub fn nuclide_by_zai(&self, zai: u32) -> Option<&NuclideData> {
-        self.nuclides.iter().find(|n| n.zai == zai)
+        match self.shared.zai_sorted_index.as_deref() {
+            None => self
+                .nuclides
+                .binary_search_by_key(&zai, |n| n.zai)
+                .ok()
+                .and_then(|idx| self.nuclides.get(idx)),
+            Some(index) => index
+                .binary_search_by_key(&zai, |&(z, _)| z)
+                .ok()
+                .and_then(|pos| self.nuclides.get(index[pos].1)),
+        }
     }
 
     /// Returns group-indexed SPH factor slice `[G]` for `region_idx`, if present.
@@ -1637,12 +1914,13 @@ impl NuclearDataBundle {
             DataError::InvalidBundle("rx_names missing 'n2n'".to_string())
         })?;
         let idx_n3n = m.rx_index("n3n");
+        let idx_nu_f = m.rx_index("nu_fission");
 
         self.validate_nuclide_table(
             &self.nuclides,
             "nuclides",
             g,
-            (idx_t, idx_a, idx_f, idx_n2n, idx_n3n),
+            (idx_t, idx_a, idx_f, idx_n2n, idx_n3n, idx_nu_f),
         )?;
 
         if let Some(ref by_reg) = self.region_nuclides {
@@ -1659,7 +1937,7 @@ impl NuclearDataBundle {
                         reg_nucs,
                         &ctx_label,
                         g,
-                        (idx_t, idx_a, idx_f, idx_n2n, idx_n3n),
+                        (idx_t, idx_a, idx_f, idx_n2n, idx_n3n, idx_nu_f),
                     )?;
                 }
             }
@@ -1674,10 +1952,10 @@ impl NuclearDataBundle {
         table: &[NuclideData],
         ctx_label: &str,
         g: usize,
-        rx_idxs: (usize, usize, usize, usize, Option<usize>),
+        rx_idxs: (usize, usize, usize, usize, Option<usize>, Option<usize>),
     ) -> Result<(), DataError> {
         let m = &self.shared.manifest;
-        let (idx_t, idx_a, idx_f, idx_n2n, idx_n3n) = rx_idxs;
+        let (idx_t, idx_a, idx_f, idx_n2n, idx_n3n, idx_nu_f) = rx_idxs;
         if table.len() != m.nuclide_zais.len() {
             return Err(DataError::InvalidBundle(format!(
                 "{ctx_label}: count {} != {}",
@@ -1685,7 +1963,14 @@ impl NuclearDataBundle {
                 m.nuclide_zais.len()
             )));
         }
-        let mut seen_zais = std::collections::HashSet::with_capacity(table.len());
+        let zais_strictly_asc = m.nuclide_zais.windows(2).all(|w| w[0] < w[1]);
+        let mut seen_zais = if zais_strictly_asc {
+            std::collections::HashSet::new()
+        } else {
+            std::collections::HashSet::with_capacity(table.len())
+        };
+        let mut diag_buf = vec![0.0_f64; g];
+        let mut off_diag_buf = vec![0.0_f64; g];
         for (nuc_i, nuc) in table.iter().enumerate() {
             if !is_valid_bundle_zai(nuc.zai) || nuc.zai != m.nuclide_zais[nuc_i] {
                 return Err(DataError::InvalidBundle(format!(
@@ -1693,16 +1978,22 @@ impl NuclearDataBundle {
                     nuc.zai, m.nuclide_zais[nuc_i]
                 )));
             }
-            if !seen_zais.insert(nuc.zai) {
+            if !zais_strictly_asc && !seen_zais.insert(nuc.zai) {
                 return Err(DataError::InvalidBundle(format!(
                     "{ctx_label}: duplicate nuclide ZAI {}",
                     nuc.zai
                 )));
             }
-            self.validate_nuclide_record(nuc, idx_f, g)?;
+            self.validate_nuclide_record(nuc, idx_f, idx_nu_f, g)?;
             self.validate_nuclide_branching_and_yields(nuc, g)?;
             Self::validate_nuclide_groupr_closure(
-                nuc, g, idx_t, idx_a, idx_n2n, idx_n3n,
+                nuc,
+                g,
+                idx_t,
+                idx_a,
+                idx_n2n,
+                idx_n3n,
+                (&mut diag_buf, &mut off_diag_buf),
             )?;
         }
         Ok(())
@@ -1711,7 +2002,10 @@ impl NuclearDataBundle {
     /// Checks schema version, strictly decreasing positive `energy_bounds_ev`, and unique path-safe `region_ids`.
     fn validate_manifest_axes_and_regions(&self) -> Result<(usize, usize), DataError> {
         let m = &self.shared.manifest;
-        if !matches!(m.schema_version.as_str(), "1.0.0" | "1.5.0" | "2.0.0") {
+        if !matches!(
+            m.schema_version.as_str(),
+            "1.0.0" | "1.5.0" | "2.0.0" | "2.1.0" | "3.0.0"
+        ) {
             return Err(DataError::InvalidBundle(format!(
                 "unsupported schema_version '{}'",
                 m.schema_version
@@ -1931,6 +2225,7 @@ impl NuclearDataBundle {
         &self,
         nuc: &NuclideData,
         idx_f: usize,
+        idx_nu_f: Option<usize>,
         g: usize,
     ) -> Result<(), DataError> {
         let m = &self.shared.manifest;
@@ -1997,27 +2292,7 @@ impl NuclearDataBundle {
             )));
         }
         for (l, mat) in nuc.scatter_l.iter().enumerate() {
-            if u32_to_usize(mat.n_rows) != g || u32_to_usize(mat.n_cols) != g {
-                return Err(DataError::InvalidBundle(format!(
-                    "nuclide {} scatter_l{l} dimensions != {g}x{g}",
-                    nuc.zai
-                )));
-            }
-            mat.validate(&format!("nuclide {} scatter_l{l}", nuc.zai))?;
-            if !m.allow_upscatter {
-                for dst in 0..g {
-                    let (start, end) = csr_row_range(&mat.indptr, dst);
-                    for k in start..end {
-                        let src = u32_to_usize(mat.indices[k]);
-                        if src > dst && mat.values[k].abs() > 0.0 {
-                            return Err(DataError::InvalidBundle(format!(
-                                "nuclide {} scatter_l{l} has nonzero upscatter ({src} -> {dst}) while allow_upscatter=false",
-                                nuc.zai
-                            )));
-                        }
-                    }
-                }
-            }
+            Self::validate_scatter_matrix(nuc.zai, m, g, l, mat)?;
         }
 
         let is_fissile = nuc.nu_prompt.iter().any(|&v| v > 0.0)
@@ -2036,7 +2311,6 @@ impl NuclearDataBundle {
                 nuc.zai
             )));
         }
-        let idx_nu_f = m.rx_index("nu_fission");
         for grp in 0..g {
             let nu_p = nuc.nu_prompt[grp];
             if nu_p > 20.0 {
@@ -2081,6 +2355,55 @@ impl NuclearDataBundle {
                         "nuclide {} chi_delayed[{d}] sum {chi_d_sum} != 1",
                         nuc.zai
                     )));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Validates one Legendre scattering CSR matrix, enforcing fail-closed upscatter
+    /// rejection when `!allow_upscatter` and nonnegative finite `P0` thermal upscatter
+    /// entries on schema `2.1.0`/`3.0.0` (while `P1+` moments may remain signed).
+    fn validate_scatter_matrix(
+        zai: u32,
+        m: &Manifest,
+        g: usize,
+        l: usize,
+        mat: &CsrMatrixF64,
+    ) -> Result<(), DataError> {
+        if u32_to_usize(mat.n_rows) != g || u32_to_usize(mat.n_cols) != g {
+            return Err(DataError::InvalidBundle(format!(
+                "nuclide {zai} scatter_l{l} dimensions != {g}x{g}"
+            )));
+        }
+        if let Err(msg) = mat.validate_raw() {
+            return Err(DataError::InvalidMatrix(format!(
+                "nuclide {zai} scatter_l{l}: {msg}"
+            )));
+        }
+        if !m.allow_upscatter {
+            for dst in 0..g {
+                let (start, end) = csr_row_range(&mat.indptr, dst);
+                for k in start..end {
+                    let src = u32_to_usize(mat.indices[k]);
+                    if src > dst && mat.values[k].abs() > 0.0 {
+                        return Err(DataError::InvalidBundle(format!(
+                            "nuclide {zai} scatter_l{l} has nonzero upscatter ({src} -> {dst}) while allow_upscatter=false"
+                        )));
+                    }
+                }
+            }
+        } else if l == 0 && m.supports_thermal_upscatter_schema() {
+            for dst in 0..g {
+                let (start, end) = csr_row_range(&mat.indptr, dst);
+                for k in start..end {
+                    let src = u32_to_usize(mat.indices[k]);
+                    let val = mat.values[k];
+                    if src > dst && (!val.is_finite() || val < 0.0) {
+                        return Err(DataError::InvalidBundle(format!(
+                            "nuclide {zai} scatter_l0 has invalid thermal upscatter ({src} -> {dst}) value {val}"
+                        )));
+                    }
                 }
             }
         }
@@ -2228,10 +2551,11 @@ impl NuclearDataBundle {
         idx_a: usize,
         idx_n2n: usize,
         idx_n3n: Option<usize>,
+        (diag, off_diag): (&mut [f64], &mut [f64]),
     ) -> Result<(), DataError> {
         let s0 = &nuc.scatter_l[0];
-        let mut diag = vec![0.0_f64; g];
-        let mut off_diag = vec![0.0_f64; g];
+        diag.fill(0.0);
+        off_diag.fill(0.0);
         for (dst, diag_slot) in diag.iter_mut().enumerate() {
             let (start, end) = csr_row_range(&s0.indptr, dst);
             for k in start..end {
@@ -2453,7 +2777,7 @@ impl EigenTol {
         }
     }
 
-    /// High-precision Verification Mode stopping criteria (`ATOME-SPEC-02` Sec. 2.1 & ROADMAP M3).
+    /// High-precision Verification Mode stopping criteria (`ATOME-SPEC-02` Sec. 2.1).
     #[must_use]
     pub const fn verification() -> Self {
         Self {
@@ -2774,13 +3098,14 @@ mod tests {
         let too_big = u32_slice_to_i32(&[u32::MAX], "overflow");
         assert!(too_big.is_err());
 
-        let m8b = GpuBufferLayout::single_core(33, 220_560, 2).expect("m8b layout");
-        assert_eq!(m8b.vram_bytes_f64().unwrap(), 116_455_680);
-        assert_eq!(m8b.vram_bytes_f32().unwrap(), 58_227_840);
+        let single = GpuBufferLayout::single_core(33, 220_560, 2).expect("single layout");
+        assert_eq!(single.vram_bytes_f64().unwrap(), 116_455_680);
+        assert_eq!(single.vram_bytes_f32().unwrap(), 58_227_840);
 
-        let m8c = GpuBufferLayout::batched(33, 220_560, 2, 32).expect("m8c layout");
-        let idx0 = m8c.index(5, 100, 1, 0).expect("idx0");
-        let idx1 = m8c.index(5, 100, 1, 1).expect("idx1");
+        let batched =
+            GpuBufferLayout::batched(33, 220_560, 2, 32).expect("batched layout");
+        let idx0 = batched.index(5, 100, 1, 0).expect("idx0");
+        let idx1 = batched.index(5, 100, 1, 1).expect("idx1");
         assert_eq!(idx1 - idx0, 1);
         assert!(GpuBufferLayout::batched(33, 100, 2, 65).is_err());
     }
@@ -2982,6 +3307,228 @@ mod tests {
         assert_eq!(bsr.block_at(0, 1), Some([-0.5, 0.0, 0.0, -0.25]));
         assert_eq!(bsr.block_at(0, 0), bsr.diag_block(0));
         assert_eq!(bsr.block_at(2, 0), None);
+    }
+
+    #[test]
+    fn covariance_reaction_tags_and_mt_zero_rejection() {
+        let cases = [
+            (COV_MT_ELASTIC, CovarianceReactionTag::Elastic),
+            (COV_MT_INELASTIC, CovarianceReactionTag::Inelastic),
+            (51, CovarianceReactionTag::InelasticLevel(51)),
+            (91, CovarianceReactionTag::InelasticLevel(91)),
+            (COV_MT_N2N, CovarianceReactionTag::N2n),
+            (COV_MT_N3N, CovarianceReactionTag::N3n),
+            (COV_MT_FISSION, CovarianceReactionTag::Fission),
+            (COV_MT_CAPTURE, CovarianceReactionTag::Capture),
+            (COV_MT_NU_TOTAL, CovarianceReactionTag::NuTotal),
+            (COV_MT_NU_DELAYED, CovarianceReactionTag::NuDelayed),
+            (COV_MT_NU_PROMPT, CovarianceReactionTag::NuPrompt),
+            (COV_MT_CHI_PROMPT, CovarianceReactionTag::ChiPrompt),
+            (103, CovarianceReactionTag::Other(103)),
+        ];
+        for (mt, expected) in cases {
+            let tag = CovarianceReactionTag::from_mt(mt);
+            assert_eq!(tag, expected);
+            assert_eq!(tag.mt(), mt);
+        }
+
+        // 2 reactions (MT=2 elastic, MT=4 inelastic) x 2 groups => 4x4 diagonal cov.
+        let mut rel_cov = vec![0.0_f64; 16];
+        let mut factor = vec![0.0_f64; 16];
+        let diag_std = [0.02_f64, 0.03, 0.05, 0.07];
+        for (i, &s) in diag_std.iter().enumerate() {
+            rel_cov[i * 4 + i] = s * s;
+            factor[i * 4 + i] = s;
+        }
+        // Add a valid symmetric off-diagonal elastic/inelastic correlation in group 0.
+        rel_cov[2] = 0.0002;
+        rel_cov[2 * 4] = 0.0002;
+        let off = 0.0002 / diag_std[0];
+        factor[2 * 4] = off;
+        factor[2 * 4 + 2] = (diag_std[2] * diag_std[2] - off * off).sqrt();
+
+        let cov = NuclideCovariance {
+            zai: 110_230,
+            reactions: vec![COV_MT_ELASTIC, COV_MT_INELASTIC],
+            n_groups: 2,
+            rel_cov,
+            factor,
+            clip_frobenius_rel: 0.0,
+        };
+        assert!(cov.validate(2).is_ok());
+        assert_eq!(
+            cov.reaction_tags(),
+            vec![
+                CovarianceReactionTag::Elastic,
+                CovarianceReactionTag::Inelastic
+            ]
+        );
+        assert!(cov.has_separate_elastic_inelastic());
+        assert_eq!(cov.reaction_index(COV_MT_ELASTIC), Some(0));
+        assert_eq!(cov.reaction_index(COV_MT_INELASTIC), Some(1));
+        assert_eq!(cov.reaction_index(COV_MT_CAPTURE), None);
+        let el_std = cov.reaction_group_rel_std(COV_MT_ELASTIC).unwrap();
+        assert!((el_std[0] - 0.02).abs() < 1.0e-12);
+        assert!((el_std[1] - 0.03).abs() < 1.0e-12);
+        let inel_blk = cov.reaction_block_rel_cov(COV_MT_INELASTIC).unwrap();
+        assert_eq!(inel_blk.len(), 4);
+        assert!((inel_blk[0] - 0.0025).abs() < 1.0e-12);
+        assert!((inel_blk[3] - 0.0049).abs() < 1.0e-12);
+
+        // Discrete inelastic level (MT=51) alongside MT=2 also counts as separate.
+        let mut level_cov = cov.clone();
+        level_cov.reactions = vec![COV_MT_ELASTIC, 51];
+        assert!(level_cov.has_separate_elastic_inelastic());
+        // Single elastic reaction without inelastic returns false.
+        let elastic_only = NuclideCovariance {
+            zai: 110_230,
+            reactions: vec![COV_MT_ELASTIC],
+            n_groups: 2,
+            rel_cov: vec![0.04, 0.0, 0.0, 0.09],
+            factor: vec![0.2, 0.0, 0.0, 0.3],
+            clip_frobenius_rel: 0.0,
+        };
+        assert!(!elastic_only.has_separate_elastic_inelastic());
+
+        // MT == 0 must be rejected.
+        let mut mt_zero = elastic_only;
+        mt_zero.reactions = vec![0];
+        assert!(matches!(
+            mt_zero.validate(2),
+            Err(DataError::InvalidBundle(_))
+        ));
+    }
+
+    #[test]
+    fn schema_210_and_300_thermal_upscatter_and_helpers() {
+        let make_2g_parts =
+            |schema: &str, allow_upscatter: bool, p0_up: f64, p1_up: f64| {
+                let mut p = minimal_valid_bundle_parts();
+                p.manifest.schema_version = schema.to_string();
+                p.manifest.num_groups = 2;
+                p.manifest.energy_bounds_ev = vec![1.0e7, 1.0e5, 1.0e-5];
+                p.manifest.legendre_order_max = 1;
+                p.manifest.allow_upscatter = allow_upscatter;
+                p.inv_vel = vec![1.0e-8, 2.0e-8];
+                p.esc.dancoff = vec![0.3, 0.3];
+                p.esc.sigma_e_cm_inv = vec![1.1, 1.1];
+                p.nucs[0].sigma_inf = vec![3.1, 4.1, 0.1, 0.1, 0.0, 0.0, 0.0, 0.0];
+                p.nucs[0].f_factors = vec![1.0; 8].into();
+                p.nucs[0].chi_prompt = vec![0.0, 0.0];
+                p.nucs[0].chi_delayed = vec![0.0, 0.0];
+                p.nucs[0].nu_prompt = vec![0.0, 0.0];
+                p.nucs[0].nu_delayed = vec![0.0, 0.0];
+                // GROUPR closure: g0 diag = 3.1 - 0.1 = 3.0; g1 diag = 4.1 - 0.1 - p0_up = 4.0 - p0_up.
+                let p0 = CsrMatrixF64 {
+                    n_rows: 2,
+                    n_cols: 2,
+                    indptr: vec![0, 2, 3],
+                    indices: vec![0, 1, 1],
+                    values: vec![3.0, p0_up, 4.0 - p0_up],
+                };
+                let p1 = CsrMatrixF64 {
+                    n_rows: 2,
+                    n_cols: 2,
+                    indptr: vec![0, 2, 3],
+                    indices: vec![0, 1, 1],
+                    values: vec![0.2, p1_up, 0.3],
+                };
+                p.nucs[0].scatter_l = vec![p0, p1];
+                p
+            };
+
+        for schema in ["2.1.0", "3.0.0"] {
+            // Positive P0 upscatter + signed (negative) P1 upscatter accepted.
+            let p = make_2g_parts(schema, true, 0.4, -0.15);
+            let bundle = NuclearDataBundle::try_new(
+                p.manifest, p.inv_vel, p.esc, p.dh, p.sph, p.nucs,
+            )
+            .unwrap();
+            assert!(bundle.manifest().supports_covariances());
+            assert!(bundle.manifest().supports_thermal_upscatter_schema());
+            assert!(bundle.has_upscatter_entries());
+
+            // Negative P0 upscatter rejected even when allow_upscatter == true.
+            let p_neg = make_2g_parts(schema, true, -0.1, -0.05);
+            assert!(matches!(
+                NuclearDataBundle::try_new(
+                    p_neg.manifest,
+                    p_neg.inv_vel,
+                    p_neg.esc,
+                    p_neg.dh,
+                    p_neg.sph,
+                    p_neg.nucs,
+                ),
+                Err(DataError::InvalidBundle(_))
+            ));
+
+            // allow_upscatter == false rejects any nonzero upscatter.
+            let p_dis = make_2g_parts(schema, false, 0.4, 0.0);
+            assert!(matches!(
+                NuclearDataBundle::try_new(
+                    p_dis.manifest,
+                    p_dis.inv_vel,
+                    p_dis.esc,
+                    p_dis.dh,
+                    p_dis.sph,
+                    p_dis.nucs,
+                ),
+                Err(DataError::InvalidBundle(_))
+            ));
+
+            // Zero upscatter reports has_upscatter_entries() == false.
+            let p_zero = make_2g_parts(schema, true, 0.0, 0.0);
+            let b_zero = NuclearDataBundle::try_new(
+                p_zero.manifest,
+                p_zero.inv_vel,
+                p_zero.esc,
+                p_zero.dh,
+                p_zero.sph,
+                p_zero.nucs,
+            )
+            .unwrap();
+            assert!(!b_zero.has_upscatter_entries());
+        }
+
+        // Legacy schema support helper checks and unsupported schema "4.0.0" rejection.
+        let p_100 = make_2g_parts("1.0.0", false, 0.0, 0.0);
+        let b_100 = NuclearDataBundle::try_new(
+            p_100.manifest,
+            p_100.inv_vel,
+            p_100.esc,
+            p_100.dh,
+            p_100.sph,
+            p_100.nucs,
+        )
+        .unwrap();
+        assert!(!b_100.manifest().supports_covariances());
+        assert!(!b_100.manifest().supports_thermal_upscatter_schema());
+
+        let p_200 = make_2g_parts("2.0.0", false, 0.0, 0.0);
+        let b_200 = NuclearDataBundle::try_new(
+            p_200.manifest,
+            p_200.inv_vel,
+            p_200.esc,
+            p_200.dh,
+            p_200.sph,
+            p_200.nucs,
+        )
+        .unwrap();
+        assert!(b_200.manifest().supports_covariances());
+        assert!(!b_200.manifest().supports_thermal_upscatter_schema());
+
+        let p_400 = make_2g_parts("4.0.0", false, 0.0, 0.0);
+        assert!(matches!(
+            NuclearDataBundle::try_new(
+                p_400.manifest,
+                p_400.inv_vel,
+                p_400.esc,
+                p_400.dh,
+                p_400.sph,
+                p_400.nucs,
+            ),
+            Err(DataError::InvalidBundle(_))
+        ));
     }
 }
 

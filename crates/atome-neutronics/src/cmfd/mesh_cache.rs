@@ -16,7 +16,7 @@ use crate::NeutronicsError;
 use crate::coarse_krylov::{CsrPattern, SlabIluPlan};
 use crate::sp3::{MeshSparsityPattern, TransportMode};
 
-// - structures section                                                               - //
+// - mesh topology section                                                            - //
 
 /// Mesh-invariant CSR pattern, face slot lookups, and optional fine `SlabIluPlan` shared across
 /// all replica lanes in a batched resident `odCMFD` solve.
@@ -190,7 +190,7 @@ fn resolve_interior_slots(
     }
 }
 
-// - structures section                                                               - //
+// - mesh cache section                                                               - //
 
 /// Precomputed mesh sparsity slots and fine-group face transmissibilities / Marshak boundary tables.
 #[derive(Clone, Debug)]
@@ -228,7 +228,7 @@ pub(super) struct CmfdMeshCache {
     pub(super) d0_flat: OnceLock<Vec<f64>>,
 }
 
-// - functions section                                                                - //
+// - slot lookup section                                                              - //
 
 /// Looks up entry `(row, col)` in sorted CSR `(indptr, indices)`, returning an error if missing.
 pub(super) fn find_csr_slot(
@@ -270,7 +270,7 @@ pub(super) fn validate_xs_dims(
 /// sums are unchanged, so the tables are bit-identical either way).
 pub(super) const PRECOMPUTE_PAR_MIN_CELL_GROUPS: usize = 65_536;
 
-// - functions section                                                                - //
+// - scatter precompute section                                                       - //
 
 /// Per-cell scattering column sums `scat_col[c_dst][g_src]`, unweighted coarse block sums
 /// `sum_s_unw[c_dst][c_src]` and summed spectrum `chi_coarse[c]` of the solved problem.

@@ -1,9 +1,9 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 65 0 65 50 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 84 0 84 50 *)
 
 let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
 let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
-let%span scram_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 60 11 60 42
-let%span scram_ctrl'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 62 4 62 39
+let%span scram_ctrl = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 79 11 79 42
+let%span scram_ctrl'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 81 4 81 39
 
 use real.Real
 use real.FromInt
@@ -25,7 +25,7 @@ constant dt : Real.real
 
 constant m_sub : int
 
-function cram_substep_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 65 0 65 50] (dt: Real.real) (m_sub: int) : ()
+function cram_substep_positive [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/cram_ctrl.rs" 84 0 84 50] (dt: Real.real) (m_sub: int) : ()
 
 goal vc_cram_substep_positive: ([%#scram_ctrl] gt_log_Real dt Real.zero /\ ge_log_Int m_sub 1)
   -> ([@stop_split] [@expl:cram_substep_positive ensures] [%#scram_ctrl'0] let h = Real.(/) dt (FromInt.from_int m_sub) in gt_log_Real h Real.zero

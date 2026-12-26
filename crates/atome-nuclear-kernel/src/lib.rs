@@ -7,8 +7,9 @@
 //! Creusot-verified contracts (`#[cfg(creusot)]`) and Kani bounded model checks (`#[cfg(kani)]`)
 //! for neutronics (`marshak`, `nodal`, `transport`, `wielandt`, `kinetics`, `damping`, `axial`),
 //! depletion/CRAM (`zai`, `bateman`, `cram_ctrl`, `cram_lu`), multiphysics coupling & control
-//! (`pcqm_ctrl`, `coupling`, `stall`), and thermal-hydraulic closures (`closures`, `channel`,
-//! `subchannel`).
+//! (`pcqm_ctrl`, `coupling`, `stall`, `m20_contracts`), multi-cycle fuel management (`multicycle`),
+//! Method of Characteristics ray-tracing (`moc_rays`), and thermal-hydraulic closures (`closures`,
+//! `channel`, `subchannel`, `coolant_eos`).
 //!
 //! # Examples
 //!
@@ -46,6 +47,37 @@
 //! assert!((a0 + a1 + a2).abs() < 1.0e-15);
 //! # Ok::<(), atome_nuclear_kernel::SolverErr>(())
 //! ```
+//!
+//! Evaluate PWR compressed water density at `573.15 K, 15.5 MPa`:
+//!
+//! ```
+//! use atome_nuclear_kernel::coolant_eos::water_rho_f64;
+//!
+//! let rho = water_rho_f64(573.15, 15.5e6)?;
+//! assert!((rho - 726.0).abs() / 726.0 < 0.01);
+//! # Ok::<(), atome_nuclear_kernel::SolverErr>(())
+//! ```
+//!
+//! Validate a critical-boron bisection bracket and ADF table dimensions:
+//!
+//! ```
+//! use atome_nuclear_kernel::m20_contracts::{validate_adf_table_dims, validate_boron_bracket_f64};
+//!
+//! assert!(validate_adf_table_dims(4, 2, 8));
+//! validate_boron_bracket_f64(0.0, 2000.0, 3000.0, 1.08, 0.92)?;
+//! # Ok::<(), atome_nuclear_kernel::SolverErr>(())
+//! ```
+//!
+//! Validate a reflective MOC azimuthal pairing and fuel shuffle map:
+//!
+//! ```
+//! use atome_nuclear_kernel::moc_rays::{moc_angle_index_partner, moc_azimuthal_count};
+//! use atome_nuclear_kernel::multicycle::{FRESH_FUEL_SLOT, validate_shuffle_map};
+//!
+//! let n_azim = moc_azimuthal_count(8).expect("valid half count");
+//! assert_eq!(moc_angle_index_partner(0, n_azim), Some(n_azim - 1));
+//! assert!(validate_shuffle_map(3, &[1, FRESH_FUEL_SLOT, 0]));
+//! ```
 
 #![forbid(unsafe_code)]
 #![cfg_attr(
@@ -60,12 +92,16 @@ pub mod axial;
 pub mod bateman;
 pub mod channel;
 pub mod closures;
+pub mod coolant_eos;
 pub mod coupling;
 pub mod cram_ctrl;
 pub mod cram_lu;
 pub mod damping;
 pub mod kinetics;
+pub mod m20_contracts;
 pub mod marshak;
+pub mod moc_rays;
+pub mod multicycle;
 pub mod nodal;
 pub mod pcqm_ctrl;
 pub mod stall;

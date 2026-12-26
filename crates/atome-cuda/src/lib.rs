@@ -33,6 +33,7 @@ pub mod error;
 pub mod gpu_bench;
 pub mod kernels;
 pub mod launch;
+pub mod moc_gpu;
 pub mod nvrtc_cache;
 pub mod operators;
 pub mod oracle_verify;
@@ -70,12 +71,18 @@ pub use gpu_bench::{query_device_peak_spec, sample_used_vram_mib, time_cuda_even
 pub use kernels::GpuKernelLibrary;
 pub use kernels::{
     ATG_INT8_KERNEL_SRC, CMFD_RESIDENT_KERNEL_SRC, CRAM16_BATCHED_KERNEL_SRC,
-    SP3_BSR_KERNEL_SRC, SUBCHANNEL_TH_KERNEL_SRC, checked_grid_1d,
+    MOC_2D_KERNEL_SRC, SP3_BSR_KERNEL_SRC, SUBCHANNEL_TH_KERNEL_SRC, checked_grid_1d,
     is_nvrtc_header_free_clean, validate_embedded_kernels_metadata,
 };
 pub use launch::{
     BlockRule, GridRule, KERNEL_SIGS, KernelSig, ParamKind, kernel_sig,
     parse_cu_signatures,
+};
+#[cfg(feature = "cuda")]
+pub use moc_gpu::GpuMoc2dEngine;
+pub use moc_gpu::{
+    MOC_SWEEP_BLOCK_SIZE, MOC_SWEEP_KERNEL_NAME, MocGpuConfig, MocSweepBatchOutput,
+    moc_sweep_ray_batch_cpu_ref,
 };
 pub use nvrtc_cache::PtxDiskCache;
 pub use operators::{CudaDepletionEngine, CudaNeutronicsOperator, CudaSubchannelTh};
@@ -111,26 +118,26 @@ pub const DEFAULT_GPU_VRAM_CAP_BYTES: usize = 6 * 1024 * 1024 * 1024;
 
 // - enumerations section                                                             - //
 
-/// Locked M8b GPU within-group neutronics storage and solver architecture.
+/// GPU within-group neutronics storage and solver architecture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GpuNeutronicsStrategy {
-    /// Primary M8b baseline: stream 1 group at a time using a reusable `i32` BSR buffer + `f32`
+    /// Primary baseline: stream 1 group at a time using a reusable `i32` BSR buffer + `f32`
     /// within-group preconditioner + lean Krylov + `1G`/`2G` CMFD acceleration.
     SingleGroupReusableBsrSp3Cmfd,
     /// Matrix-free face-based `SP3` `SpMV` reading cell cross sections directly from GPU `SoA` buffers.
     MatrixFreeFaceSp3Cmfd,
-    /// Level 2 Trigonal-Z NEM response-matrix / `D_hat` outer sweep with `1G`/`2G` CMFD.
+    /// Trigonal-Z NEM response-matrix / `D_hat` outer sweep with `1G`/`2G` CMFD.
     TrigonalNemOuterCmfd,
 }
 
 // - structures section                                                               - //
 
-/// Runtime GPU execution parameters carrying the M8c `batch_size` warp-batching stride hook.
+/// Runtime GPU execution parameters carrying the multi-replica `batch_size` warp-batching hook.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GpuRunConfig {
     /// Neutronics GPU memory & operator strategy.
     pub strategy: GpuNeutronicsStrategy,
-    /// Simultaneous core replica count (`1` for M8b single-core, `B <= 64` for M8c BEPU/sweeps).
+    /// Simultaneous core replica count (`1` for single-core execution, `B <= 64` for batched BEPU/sweeps).
     pub batch_size: usize,
     /// Store/apply within-group preconditioner in FP32 while keeping outer vectors in strict FP64.
     pub precond_f32: bool,

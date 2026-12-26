@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 
-//! Multi-group `SP3`/`P1` neutronics, `DGFEM` `S_N` transport, Bondarenko `XS` evaluation,
-//! eigenvalue (`odCMFD`, Wielandt, Krylov-Schur), discrete adjoint, and `PCQM` transient solvers.
+//! Multi-group `SP3`/`P1` finite-volume neutronics, Trigonal-Z `NEM`, `DGFEM` `S_N`
+//! prism transport, `2D`/`2D-1D` Method of Characteristics (`MOC`), Bondarenko `XS`
+//! evaluation, `GET` assembly discontinuity factors (`ADF`), soluble-boron search,
+//! eigenvalue (`odCMFD`, Wielandt, Krylov-Schur) with optional thermal upscatter, exact
+//! discrete adjoints, `GPT`/`GLLS` sensitivity and assimilation, and `PCQM` transients.
 //!
 //! Public entry points are re-exported at the crate root for downstream callers.
 //! Internal helpers cover envelope/nested-dissection `2x2` block Cholesky (`envelope`, `ndchol`),
@@ -136,13 +139,17 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+pub mod adf;
 pub mod atg;
+pub mod boron;
 pub mod cmfd;
 mod coarse_krylov;
 pub mod eigen;
 mod envelope;
 pub mod error;
+pub mod gpt;
 pub mod krylov;
+pub mod moc;
 mod ndchol;
 pub mod nem;
 pub mod sn;
@@ -154,6 +161,7 @@ pub mod xs;
 
 pub use error::{NeutronicsError, Result as NeutronicsResult};
 
+pub use adf::FaceAdfTable;
 pub use atg::{
     ANTI_BLOAT_RATIO_CAP, AtgCompressedTrajectory, AtgDyadicCertifier, AtgLayoutDecision,
     AtgLayoutOptimizer, AtgTrajectoryManifest, BipartitionRank, OZAKI_GUARD_BITS_MIN,
@@ -162,6 +170,10 @@ pub use atg::{
     TwoErrorBudget, analyze_sn_angular_flux_atg, bipartition_eps_rank,
     compress_flux_trajectory_atg, compress_sn_angular_flux_atg, dp4a_packed_ref,
     ozaki_gemm_packed_cpu_ref, quantize_dyadic,
+};
+pub use boron::{
+    BoronSearchConfig, BoronSearchResult, apply_soluble_boron_macro_xs,
+    find_critical_boron_ppm,
 };
 pub use cmfd::coarse_iter::{
     COARSE_REDUCE_BLOCK, COARSE_REDUCE_MAX_BLOCKS, CoarseEigenSolver, CoarseLinAlg,
@@ -197,18 +209,29 @@ pub use eigen::{
     StateScatterView, TimeShiftedMPrecond, compute_kinetics_params,
     exact_perturbation_rho, normalize_power,
 };
+pub use gpt::{
+    GllsConfig, GllsResult, GptParameterPert, GptResponseRatio, GptResult,
+    compute_keff_sensitivities_gpt, run_glls_assimilation, sandwich_variance,
+    solve_gpt_response_ratio_sensitivity, transpose_csr_c58,
+};
 pub use krylov::{
     Block2x2Precond, CompactSp3View, KrylovProfile, PrecondKind, ScalarPrecond,
     bicgstab_matrix_free, eisenstat_walker_tol, gmres_matrix_free, p1_matvec,
     solve_p1_pcg_precond, solve_p1_pcg_profiled, solve_sp3_pcg_precond,
     solve_sp3_pcg_profiled, sp3_matvec,
 };
+pub use moc::{
+    Moc2d1dConfig, Moc2d1dSolution, Moc2d1dSolver, Moc2dSolver, MocEigenSolution,
+    MocFsrRegion, MocHomogenizedXs, MocLatticeSpec, MocPinCellSpec, MocRay,
+    MocRaySegment, MocRayTrace, MocSolverConfig, PolarQuadrature, TY3_SIN_THETA,
+    TY3_WEIGHTS, build_cyclic_ray_trace,
+};
 pub use nem::{
     NemMeshSetup, NemNode1d, NemWarmState, NodalEigenSolution, NodalKrylovSolver,
     NodalOperator, Sp3EigenModes, TransverseLeakageOrder, TrigonalNemConfig,
     TrigonalNemSolver, TwoNodeSp3Current, blend_partial_rod_macro_xs,
     compute_nodal_kinetics_params, solve_boundary_sp3_current,
-    solve_two_node_sp3_current, sp3_1d_eigen_modes,
+    solve_two_node_sp3_current, solve_two_node_sp3_current_with_adf, sp3_1d_eigen_modes,
 };
 pub use sn::{
     DiscreteAngle, SnAnisoScatter, SnConfig, SnEigenSolution, SnPrismSolver,
@@ -217,7 +240,8 @@ pub use sn::{
 pub use sp3::{
     CompactSp3CellSubset, MeshSparsityPattern, TransportMode, WithinGroupOperator,
     assemble_compact_sp3_cell_subset, assemble_within_group, assemble_within_group_p1,
-    assemble_within_group_p1_with_pattern, assemble_within_group_sp3,
+    assemble_within_group_p1_with_adf, assemble_within_group_p1_with_pattern,
+    assemble_within_group_sp3, assemble_within_group_sp3_with_adf,
     assemble_within_group_sp3_with_pattern, assemble_within_group_with_pattern,
     build_mesh_bsr_pattern, collect_incident_faces, solve_p1_pcg, solve_sp3_pcg,
     solve_within_group_pcg,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Batched resident `odCMFD` (M8c Phase 2): `B` replicas of one mesh solved in lockstep.
+//! Batched resident `odCMFD`: `B` replicas of one mesh solved in lockstep.
 //!
 //! Each replica (lane) is the single-core problem of [`super::solve_eigenvalue_cmfd_resident`]
 //! with its own cross sections, operator and warm start; the replicas share the mesh and the node
@@ -40,7 +40,7 @@ use super::{
 /// Inner-solve settings of one lane: relative tolerance, upscatter allowed, inner iteration cap.
 pub type InnerCfg = (f64, bool, usize);
 
-// - traits section                                                                   - //
+// - batched backend trait section                                                    - //
 
 /// Fine-level work of a batch of resident CMFD lanes. Every method acts on the lanes whose
 /// `mask` entry is `true` and leaves the others untouched; per-lane results of masked-out lanes
@@ -279,7 +279,7 @@ pub trait StreamingBatchedBackend {
     }
 }
 
-// - structures section                                                               - //
+// - host batched backend section                                                     - //
 
 /// [`BatchedResidentBackend`] over one [`HostResidentBackend`] per lane: the CPU reference of
 /// device batched backends (every lane bit for bit its single-lane solve).
@@ -647,7 +647,7 @@ struct Lane<'a> {
     st: ResidentState,
 }
 
-// - functions section                                                                - //
+// - lane state helpers section                                                       - //
 
 /// Initializes per-lane cycle bookkeeping state for a cold/warm batched resident `odCMFD` run.
 fn new_state() -> ResidentState {
@@ -684,7 +684,7 @@ fn cycle_inner_cfg(
     (inner_tol, eigen_cfg.allow_upscatter, eigen_cfg.max_inner)
 }
 
-// - traits section                                                                   - //
+// - cycle lane trait section                                                         - //
 
 /// Shared per-lane state interface across resident batched and streaming-batched drivers.
 trait CycleLaneState {
@@ -771,7 +771,7 @@ impl CycleLaneState for Lane<'_> {
     }
 }
 
-// - structures section                                                               - //
+// - streamed lane section                                                            - //
 
 /// Metadata kept per streamed lane in host RAM (`~10 MB` instead of `~4.6 GB` for XS + Op + Cache).
 struct StreamedLane<'a> {
@@ -843,7 +843,7 @@ impl CycleLaneState for StreamedLane<'_> {
     }
 }
 
-// - traits section                                                                   - //
+// - cycle backend trait section                                                      - //
 
 /// Internal backend adapter trait unifying borrowed and streaming batched resident backends.
 trait CycleBackendOps {
@@ -957,7 +957,7 @@ impl<B: BatchedResidentBackend> CycleBackendOps for B {
     }
 }
 
-// - structures section                                                               - //
+// - streaming adapter section                                                        - //
 
 /// Thin wrapper routing [`CycleBackendOps`] through a [`StreamingBatchedBackend`].
 struct StreamingAdapter<'a, B>(&'a mut B);
@@ -1031,7 +1031,7 @@ impl<B: StreamingBatchedBackend> CycleBackendOps for StreamingAdapter<'_, B> {
     }
 }
 
-// - functions section                                                                - //
+// - cycle execution section                                                          - //
 
 /// The node half of a lane's cycle after its restriction: CPU node solve and prolongation
 /// ratios (`(k_est, prolonged)`).
@@ -1697,7 +1697,7 @@ where
         .collect())
 }
 
-// - structures section                                                               - //
+// - shared geometry section                                                          - //
 
 /// Mesh-invariant index and area tables shared across all streaming lanes on the same mesh.
 struct SharedStreamingGeom {
@@ -1980,7 +1980,7 @@ struct StagedStreamLane {
     mode: TransportMode,
 }
 
-// - functions section                                                                - //
+// - streaming drivers section                                                        - //
 
 /// Builds the lane-0 shared topology, `AggPlan`, and `SharedStreamingGeom` once per batch.
 fn init_streaming_shared(
@@ -2627,7 +2627,7 @@ where
 
 /// Forward eigenpairs of a batch of replicas streamed one `(MacroXsField, MultiGroupOperator)`
 /// pair at a time into backend storage so only one fine-mesh operator resides on the host while
-/// preparing `B` lanes (`M8c` 90 GB Blackwell Regime A / B without host RAM exhaustion).
+/// preparing `B` lanes (90 GB Blackwell Regime A / B without host RAM exhaustion).
 ///
 /// # Errors
 /// Returns [`NeutronicsError`] on invalid or unsupported inputs, mismatched lane sizes, upload/backend

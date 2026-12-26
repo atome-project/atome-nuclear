@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Creusot-verified SP3 / P1 Marshak boundary elimination (`Milestone 2, C6` & `Proof P3`).
+//! Creusot-verified SP3 / P1 Marshak boundary elimination (contract `C6` & `Proof P3`).
 //!
 //! Single source of truth for `ATOME-SPEC-02` Sec. 1.4, Eqs. (1.4)-(1.9): both the Creusot
 //! `Real` ghost lemmas and the executable `f64` boundary matrix builder share the same

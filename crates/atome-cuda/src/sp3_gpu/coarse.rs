@@ -203,7 +203,7 @@ impl DeviceCoarseLinAlg<'_> {
         CudaError::InvalidInput(format!("device coarse slots aliased: {e:?}"))
     }
 
-    /// Fused multi-block device-scalar right-preconditioned Jacobi `BiCGSTAB` (Track G2):
+    /// Fused multi-block device-scalar right-preconditioned Jacobi `BiCGSTAB`:
     /// `5` launches/iter, `0` syncs/iter, `1` tiny status read per doubling batch (`2 -> 16`),
     /// bit-exact with `HostCoarseLinAlg` under `--fmad=false`.
     #[allow(

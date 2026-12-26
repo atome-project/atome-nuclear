@@ -1,0 +1,44 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 140 0 140 23 *)
+
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span swell_founded = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/well_founded.rs" 43 8 43 33
+let%span sm20_contracts = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 139 10 139 11
+let%span sm20_contracts'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 138 10 138 22
+let%span sm20_contracts'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 129 10 129 11
+let%span sm20_contracts'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 132 8 132 48
+
+use int.Int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+function pow2 [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 130 0 130 26] (n: int) : int
+
+axiom pow2_def: forall n: int [pow2 n]. pow2 n = ([%#sm20_contracts'2] if n <= 0 then 1 else 2 * pow2 (n - 1))
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
+  [%#swell_founded] ge_log_Int self 0 /\ gt_log_Int self other
+
+meta "rewrite_def" predicate well_founded_relation_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant n : int
+
+function pow2_pos [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 140 0 140 23] (n: int) : ()
+
+goal vc_pow2_pos: if gt_log_Int n 0 then
+    ([@expl:variant decreases] well_founded_relation_Int ([%#sm20_contracts] n) ([%#sm20_contracts] n - 1))
+    /\ (([@stop_split] [@expl:pow2_pos ensures] [%#sm20_contracts'0] ge_log_Int (pow2 (n - 1)) 1)
+    -> ([@stop_split] [@expl:pow2_pos ensures] [%#sm20_contracts'0] ge_log_Int (pow2 n) 1))
+  else
+    [@stop_split] [@expl:pow2_pos ensures] [%#sm20_contracts'0] ge_log_Int (pow2 n) 1
+  

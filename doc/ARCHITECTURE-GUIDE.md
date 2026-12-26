@@ -12,16 +12,17 @@ For problem statements, see [`PROBLEM.md`](PROBLEM.md). For theorem lists and ca
 
 ```mermaid
 flowchart TD
-    CORE["Upstream: atome-core (AtomeCore Rocq 50/191, 229+34 Creusot, 11+1 Kani)"]
+    CORE["Upstream: atome-core (AtomeCore Rocq, Creusot, Kani)"]
     L1["Layer 1: rocq/theories/ (Rocq 9.3.1, Flocq 4.2.2, Interval 4.11.5)"]
-    L1M["9 modules, 72 Qed., 0 Admitted, 48/48 headline theorems audited"]
+    L1M["12 modules, 95 Qed., 0 Admitted, 63/63 headline theorems audited"]
     L2A["Layer 2a: crates/atome-nuclear-kernel/ (#![forbid(unsafe_code)])"]
-    L2AM["115 Creusot proofs + 26 Kani (+ 2 in atome-data)"]
+    L2AM["137 Creusot proofs + 34 Kani (+ 2 in atome-data)"]
     L2B["Layer 2b: layer2_rust/host_audit/ (unsafe_code = forbid)"]
     L2BM["24 Creusot proofs, 3 Kani harnesses, 5/5 tests"]
     L3["Layer 3: opgraph/ (C++20 -ffp-contract=off -Werror)"]
-    L3M["Live crates/atome-cuda/kernels/*.cu, 15 ops, 40 perms, 8/8 mutations"]
-    BR["Seam check: scripts/check_bridge_map.sh (48/48 bijection)"]
+    L3M["All 6/6 live crates/atome-cuda/kernels/*.cu, 16 ops, 40+24 perms, 14/14 mutations"]
+    FA["Static DRF: scripts/check_faial_drf.sh (6/6 .cu files, 80 annotation blocks)"]
+    BR["Seam check: scripts/check_bridge_map.sh (63/63 bijection)"]
     TCB["Residual TCB: Rocq kernel, stdlib axioms, rustc/LLVM, Why3/SMT, CBMC, NVRTC"]
 
     CORE --> L2A
@@ -33,9 +34,11 @@ flowchart TD
     L2A --> L2AM
     L2B --> L2BM
     L3 --> L3M
+    L3 --> FA
     L2AM --> TCB
     L2BM --> TCB
     L3M --> TCB
+    FA --> TCB
 ```
 
 </div>
@@ -51,12 +54,12 @@ flowchart TD
     IN["Analytic Carbajo (2001) fresh-MOX correlation"]
     EXP["scripts/export_mox_k (untrusted certificate generator, --check)"]
     COEFFS["rocq/theories/MoxKCoeffs.v (640 exact dyadic pairs, SHA-256)"]
-    TH["rocq/theories/L1_1..L1_8.v (canonical 80-col banners)"]
+    TH["rocq/theories/L1_1a..L1_10.v (12 modules, canonical 80-col banners)"]
     SW["scripts/check_rocq_switch.sh (10/10 opam lock)"]
     BUILD["make rocq (dune build under rocq/_build/)"]
     STY["scripts/check_rocq_style.sh (SPDX, 80-col, unique sections)"]
-    AX["scripts/check_rocq_axioms.sh --strict (72 Qed., 0 Admitted)"]
-    AS["scripts/check_rocq_assumptions.sh (48/48, 300s timeout)"]
+    AX["scripts/check_rocq_axioms.sh --strict (95 Qed., 0 Admitted)"]
+    AS["scripts/check_rocq_assumptions.sh (63/63, 300s timeout)"]
 
     IN --> EXP
     EXP --> COEFFS
@@ -96,7 +99,7 @@ stateDiagram-v2
 
 ## 4. Layer 3 — Live CUDA `ExprDag` & Branch-Trace Equivalence (`opgraph/`)
 
-Unlike a copied-kernel sandbox, `opgraph/` compiles the **live** production files directly from `crates/atome-cuda/kernels/` — eliminating kernel drift:
+Unlike a copied-kernel sandbox, `opgraph/` compiles **all `6/6` live** production files directly from `crates/atome-cuda/kernels/` — eliminating kernel drift:
 
 <div align="center">
 
@@ -107,15 +110,15 @@ sequenceDiagram
     participant CU as ../crates/atome-cuda/kernels/*.cu
     participant R as Rust mirrors
 
-    T->>C: Compile and run harness
-    C->>CU: #include live .cu with opgraph::Real64 (15 ops)
-    CU->>C: launch_pool_permuted (24 S_4 + 16 grid=6)
+    T->>C: Compile and run harness (16 B Node/Key arena + CtaPool)
+    C->>CU: #include all 6 live .cu files with opgraph::Real64 (16 ops)
+    CU->>C: launch_pool_permuted (24 S_4 + 16 grid=6 + 24 S_4 sp3)
     C-->>T: Canonical S-expr + branch trace
     T->>R: Run Rust mirror on identical inputs
     R-->>T: Canonical S-expr + branch trace
-    T->>T: Assert exact DAG and branch-trace equality
-    T->>C: Run 3 toy + 4 live .cu + trace-divergence mutations
-    C-->>T: All 8 negative mutations caught
+    T->>T: Assert exact DAG and branch-trace equality (16 equiv tests)
+    T->>C: Run 3 toy + 10 live .cu + trace-divergence mutations
+    C-->>T: All 14/14 negative checks caught
 ```
 
 </div>
@@ -129,12 +132,14 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     PUSH["PR / Push"]
-    J1["rust-and-proofs (ubuntu + macos): scripts/ci.sh + package-check"]
-    J2["rocq-replay (ubuntu): switch lock, dune build, 48/48 assumptions"]
-    J3["opgraph-and-export (ubuntu): export-mox-k-check, live opgraph"]
-    J4["hygiene (ubuntu): shellcheck, cargo-deny, cargo-machete"]
-    J5["feature-powerset, asan-io, msrv (1.89.0)"]
-    J6["kani-verify (Kani 0.68.0): 26 kernel + 2 data + 3 host_audit"]
+    J1["rust-and-proofs (ubuntu + macos): scripts/ci.sh + package-check (13 crates)"]
+    J2["rocq-replay (ubuntu): switch lock, dune build, 63/63 assumptions"]
+    J3["creusot-replay (GHCR): 137 kernel + 24 host_audit Creusot proofs"]
+    J4["faial-drf (GHCR): static DRF across all 6/6 .cu files"]
+    J5["opgraph-and-export (ubuntu): export-mox-k-check, 6/6 live opgraph"]
+    J6["hygiene (ubuntu): shellcheck, cargo-deny, cargo-machete"]
+    J7["feature-powerset (85/85), asan-io, msrv (1.89.0)"]
+    J8["kani-verify (Kani 0.68.0): 34 kernel + 2 data + 3 host_audit"]
     GATE["ci-gate (single required status check)"]
 
     PUSH --> J1
@@ -143,12 +148,16 @@ flowchart TD
     PUSH --> J4
     PUSH --> J5
     PUSH --> J6
+    PUSH --> J7
+    PUSH --> J8
     J1 --> GATE
     J2 --> GATE
     J3 --> GATE
     J4 --> GATE
     J5 --> GATE
     J6 --> GATE
+    J7 --> GATE
+    J8 --> GATE
 ```
 
 </div>

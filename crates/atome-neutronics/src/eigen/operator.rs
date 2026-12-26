@@ -14,6 +14,8 @@ use rayon::prelude::*;
 
 use super::{AssembleProfile, EigenProfile};
 use crate::NeutronicsError;
+use crate::adf::FaceAdfTable;
+use crate::coarse_krylov::{GmresParams, GmresScratch, gmres_inplace};
 use crate::krylov::{
     Block2x2Precond, CompactSp3, CompactSp3View, KrylovProfile, PAR_CELL_THRESHOLD,
     PcgWorkspace, PrecondKind, ScalarPrecond, dot, elapsed_ns, p1_matvec,
@@ -24,10 +26,11 @@ use crate::sp3::{
     MeshSparsityPattern, TransportMode, WithinGroupOperator,
     assemble_compact_sp3_with_pattern_no_rhs,
     assemble_within_group_with_pattern_prevalidated_diag,
+    assemble_within_group_with_pattern_prevalidated_diag_adf,
     validate_mesh_and_xs_all_groups,
 };
 
-// - enumerations section                                                             - //
+// - preconditioner enum section                                                      - //
 
 /// Within-group preconditioner wrapper over `SP3` (`2x2` BSR) and `P1` (scalar CSR).
 #[derive(Clone, Debug)]
@@ -61,7 +64,7 @@ impl WithinGroupPrecond {
     }
 }
 
-// - functions section                                                                - //
+// - within group matvec section                                                      - //
 
 /// Dispatches a within-group matvec `y = A_g * x`, preferring [`CompactSp3`] when available.
 pub(super) fn matvec_within(
@@ -87,7 +90,7 @@ pub(super) fn compact_within(
     }
 }
 
-// - constants section                                                                - //
+// - adjoint tolerance section                                                        - //
 
 /// Exact algebraic transpose of a within-group operator. Its sparsity is the symmetric mesh
 /// pattern, whose own transpose map comes from the same `csr_transpose_u32_map`, so the result
@@ -96,7 +99,7 @@ pub(super) fn compact_within(
 /// evaluates `a_ij` and `a_ji` separately, and they agree to `~1e-16` of the largest entry.
 pub(super) const SELF_ADJOINT_RTOL: f64 = 1.0e-12;
 
-// - functions section                                                                - //
+// - self adjoint checks section                                                      - //
 
 /// `true` when `a` and `b` share a pattern and agree entrywise within [`SELF_ADJOINT_RTOL`] of
 /// the largest magnitude in `a`.
@@ -145,23 +148,53 @@ pub(super) fn transpose_within(
     }
 }
 
-/// Dispatches workspace-backed in-place within-group `PCG` for `SP3` (compact or BSR) or `P1`.
+/// Dispatches workspace-backed in-place within-group solve: SPD `PCG` when `is_nonsymmetric`
+/// is `false` (bit-identical symmetric path), or right-preconditioned `GMRES(m)` when `true`
+/// (heterogeneous GET `ADF` with `f_owner != f_neighbor`).
 #[allow(
     clippy::too_many_arguments,
-    reason = "internal workspace-backed in-place within-group PCG dispatcher"
+    reason = "internal workspace-backed in-place within-group solver dispatcher"
 )]
 pub(super) fn solve_within_with_precond_into_slice(
     op: &WithinGroupOperator,
     compact: Option<&CompactSp3>,
     precond: &WithinGroupPrecond,
+    is_nonsymmetric: bool,
     rhs: &[f64],
     x_out: &mut [f64],
     use_x_as_init: bool,
     tol: f64,
     max_iter: usize,
     ws: &mut PcgWorkspace,
+    gmres_ws: &mut Option<GmresScratch>,
     prof: Option<&mut KrylovProfile>,
 ) -> Result<usize, NeutronicsError> {
+    if is_nonsymmetric {
+        let n = rhs.len();
+        let restart = 30_usize.min(n).max(1);
+        let max_restarts = (max_iter / restart).max(8);
+        let gm = gmres_ws.get_or_insert_with(|| GmresScratch::new(n, restart));
+        if gm.x.len() < n || gm.m_cap < restart {
+            *gm = GmresScratch::new(n, restart);
+        }
+        let x0 = use_x_as_init.then_some(&x_out[..n]);
+        let iters = gmres_inplace(
+            n,
+            |v, y| matvec_within(op, None, v, y),
+            |r, z| precond.apply(r, z),
+            rhs,
+            x0,
+            GmresParams::with_roundoff_stagnation(restart, tol, max_restarts),
+            gm,
+        )?;
+        x_out[..n].copy_from_slice(&gm.x[..n]);
+        if let Some(p) = prof {
+            p.iters = p
+                .iters
+                .saturating_add(u64::try_from(iters).unwrap_or(u64::MAX));
+        }
+        return Ok(iters);
+    }
     match (op, precond) {
         (WithinGroupOperator::Sp3(m), WithinGroupPrecond::Sp3(p)) => match compact {
             Some(c) => solve_sp3_compact_pcg_ws_into_slice(
@@ -210,7 +243,7 @@ pub(super) fn solve_within_with_precond_into_slice(
 /// Shared `(indptr, indices)` cell-level CSR sparsity pattern.
 pub(super) type SharedCellCsr = (Arc<[u32]>, Arc<[u32]>);
 
-// - enumerations section                                                             - //
+// - storage enum section                                                             - //
 
 /// Within-group matrix storage of a [`MultiGroupOperator`], making full-BSR vs.
 /// steady-compact invariants explicit at compile time so empty-`within_group` indexing
@@ -300,7 +333,7 @@ impl WithinGroupStorage {
     }
 }
 
-// - structures section                                                               - //
+// - multigroup operator section                                                      - //
 
 /// Complete assembled multi-group forward and `C7`-transposed adjoint discrete operator (`M, F, M^T, F^T`).
 #[derive(Clone, Debug)]
@@ -336,6 +369,9 @@ pub struct MultiGroupOperator {
     pub(super) flat_cache: OnceLock<FlatScatter>,
     /// Whether any cell contains nonzero upscattering (`g_src > g_dst`).
     pub has_upscatter: bool,
+    /// Whether any within-group block is non-symmetric (e.g. non-unity GET `ADF` with
+    /// `f_owner != f_neighbor`), selecting right-preconditioned `GMRES(m)` over SPD `PCG`.
+    pub is_nonsymmetric: bool,
     /// Cell-group `nu * Sigma_f` `[1/cm]`.
     pub nu_sig_f: Vec<f64>,
     /// Total fission spectrum `chi`.
@@ -501,7 +537,7 @@ impl StateScatter {
         })
     }
 
-    /// Expands this state-indexed CSR into a legacy per-cell [`FlatScatter`].
+    /// Expands this state-indexed CSR into a per-cell [`FlatScatter`].
     pub(super) fn to_flat(
         &self,
         n_groups: usize,
@@ -594,12 +630,12 @@ pub(super) fn expand_state_array_par(
     out
 }
 
-// - constants section                                                                - //
+// - sweep block constants section                                                    - //
 
 /// Cells per parallel block of the group-sweep scatter-source and scalar-flux kernels.
 pub(super) const SWEEP_CELL_BLOCK: usize = 4_096;
 
-// - structures section                                                               - //
+// - adjoint parts section                                                            - //
 
 /// `C7`-transposed adjoint parts of a [`MultiGroupOperator`]: within-group `M_g^T`, their compact
 /// `SP3` forms, and the state-indexed inter-group `S_0^T` (rows `(state, src)`).
@@ -617,11 +653,16 @@ impl AdjointParts {
         within_group: &[WithinGroupOperator],
         scat_flat: &StateScatter,
         n_cells: usize,
+        is_nonsymmetric: bool,
     ) -> Result<Self, NeutronicsError> {
         let ng = within_group.len();
         let transpose_one = |op: &WithinGroupOperator| -> Result<_, NeutronicsError> {
             let op_t = transpose_within(op)?;
-            let compact_t = compact_within(&op_t)?;
+            let compact_t = if is_nonsymmetric {
+                None
+            } else {
+                compact_within(&op_t)?
+            };
             Ok((op_t, compact_t))
         };
         let pairs: Vec<(WithinGroupOperator, Option<CompactSp3>)> =
@@ -653,7 +694,7 @@ pub(super) struct GroupAsmEntry {
     wg_ns: u64,
 }
 
-// - functions section                                                                - //
+// - group assembly section                                                           - //
 
 /// Assembles one within-group operator and its optional [`CompactSp3`] representation.
 pub(super) fn assemble_group_entry(
@@ -714,7 +755,7 @@ pub(super) fn build_forward_preconds(
 /// Paired per-group within-group operators and optional compact `SP3` views.
 pub(super) type WithinGroupBundle = (Vec<WithinGroupOperator>, Vec<Option<CompactSp3>>);
 
-// - functions section                                                                - //
+// - adjoint preconditioners section                                                  - //
 
 /// Factors the adjoint within-group preconditioners (cloning the forward factor whenever the
 /// transposed operator is bitwise identical), in parallel across groups for large meshes.
@@ -807,7 +848,7 @@ pub(super) fn assemble_all_groups_bundle(
     Ok(((within_group, compact), has_upscatter))
 }
 
-// - structures section                                                               - //
+// - sweep workspace section                                                          - //
 
 /// Reusable scratch buffers for multi-group Gauss-Seidel / within-group `PCG` sweeps.
 #[derive(Default)]
@@ -818,6 +859,7 @@ pub(crate) struct GroupSweepWorkspace {
     pub(super) phi_scratch: Vec<f64>,
     pub(super) res_buf: Vec<f64>,
     pub(super) pcg_ws: PcgWorkspace,
+    pub(super) gmres_ws: Option<GmresScratch>,
 }
 
 impl GroupSweepWorkspace {
@@ -867,7 +909,12 @@ impl MultiGroupOperator {
         if let Some(p) = self.preconds.get() {
             return Ok(p);
         }
-        let built = build_forward_preconds(ops, self.precond_kind, self.n_cells)?;
+        let eff_kind = if self.is_nonsymmetric {
+            PrecondKind::BlockJacobi
+        } else {
+            self.precond_kind
+        };
+        let built = build_forward_preconds(ops, eff_kind, self.n_cells)?;
         let _ = self.preconds.set(built);
         self.preconds.get().map(Vec::as_slice).ok_or_else(|| {
             NeutronicsError::NonConverged(
@@ -883,7 +930,12 @@ impl MultiGroupOperator {
         if let Some(a) = self.adjoint.get() {
             return Ok(a);
         }
-        let built = AdjointParts::build(ops, &self.scat_flat, self.n_cells)?;
+        let built = AdjointParts::build(
+            ops,
+            &self.scat_flat,
+            self.n_cells,
+            self.is_nonsymmetric,
+        )?;
         let _ = self.adjoint.set(built);
         self.adjoint.get().ok_or_else(|| {
             NeutronicsError::NonConverged("adjoint operator cache unset".to_string())
@@ -898,6 +950,9 @@ impl MultiGroupOperator {
     /// # Errors
     /// Returns [`NeutronicsError`] if the transposed parts cannot be built.
     pub(crate) fn within_group_self_adjoint(&self) -> Result<bool, NeutronicsError> {
+        if self.is_nonsymmetric {
+            return Ok(false);
+        }
         let ops = self.within.full_ops("within_group_self_adjoint")?;
         let adj = self.adjoint_parts()?;
         Ok(adj
@@ -916,11 +971,16 @@ impl MultiGroupOperator {
         if let Some(p) = self.preconds_t.get() {
             return Ok(p);
         }
+        let eff_kind = if self.is_nonsymmetric {
+            PrecondKind::BlockJacobi
+        } else {
+            self.precond_kind
+        };
         let built = build_adjoint_preconds(
             ops,
             &self.adjoint_parts()?.within_group,
             self.forward_preconds()?,
-            self.precond_kind,
+            eff_kind,
             self.n_cells,
         )?;
         let _ = self.preconds_t.set(built);
@@ -1107,6 +1167,112 @@ impl MultiGroupOperator {
         Self::assemble_impl(mode, mesh, xs, precond, &pattern, None)
     }
 
+    /// Assembles a multi-group operator with optional Smith (1986) Generalized Equivalence Theory
+    /// assembly discontinuity factors (`ADF`).
+    ///
+    /// When `adf` is `None` or identically `1.0`, this delegates directly to [`Self::assemble`],
+    /// preserving `is_nonsymmetric = false` and exact bit-identity on all continuous-flux paths. When
+    /// any interior face has `f_owner != f_neighbor`, `is_nonsymmetric` is set to `true`,
+    /// `CompactSp3` is bypassed, within-group solves use right-preconditioned `GMRES(m)`, and
+    /// adjoint operators use the exact algebraic transpose `M^T`.
+    ///
+    /// # Errors
+    /// Returns [`NeutronicsError`] if `mesh`, `xs`, or `adf` fail validation or assembly.
+    pub fn assemble_with_adf(
+        mode: TransportMode,
+        mesh: &dyn GeometryEngine,
+        xs: &MacroXsField,
+        precond: PrecondKind,
+        adf: Option<&FaceAdfTable>,
+    ) -> Result<Self, NeutronicsError> {
+        let Some(table) = adf else {
+            return Self::assemble(mode, mesh, xs, precond);
+        };
+        table.validate_for(mesh.faces().len(), xs.n_groups)?;
+        if table.is_unity() {
+            return Self::assemble(mode, mesh, xs, precond);
+        }
+        let nc = mesh.num_cells();
+        let ng = xs.n_groups;
+        let i_del = xs.delayed_groups;
+        if nc == 0 || ng == 0 {
+            return Err(NeutronicsError::InvalidInput(
+                "MultiGroupOperator requires n_cells > 0 and n_groups > 0".to_string(),
+            ));
+        }
+        if xs.n_cells != nc || xs.validate_shapes().is_err() {
+            return Err(NeutronicsError::InvalidInput(
+                "MacroXsField dimensions do not match mesh n_cells / n_groups / delayed_groups"
+                    .to_string(),
+            ));
+        }
+        if mesh.faces().iter().any(|f| {
+            matches!(
+                f.kind,
+                atome_mesh::FaceKind::Boundary(BoundaryCond::MmsFlux(_))
+            )
+        }) {
+            return Err(NeutronicsError::InvalidInput(
+                "MultiGroupOperator::assemble_with_adf does not accept BoundaryCond::MmsFlux faces"
+                    .to_string(),
+            ));
+        }
+        let pattern = MeshSparsityPattern::build(mesh)?;
+        let (sig_s0_diag, has_upscatter) =
+            validate_mesh_and_xs_all_groups(mesh, xs, &pattern)?;
+        let within_group: Vec<WithinGroupOperator> = (0..ng)
+            .map(|g| {
+                assemble_within_group_with_pattern_prevalidated_diag_adf(
+                    mode,
+                    mesh,
+                    xs,
+                    &sig_s0_diag,
+                    g,
+                    &pattern,
+                    Some(table),
+                )
+            })
+            .collect::<Result<Vec<_>, NeutronicsError>>()?;
+        let compact = vec![None; ng];
+        let scat_flat = StateScatter::build(xs)?;
+        Ok(Self {
+            mode,
+            n_cells: nc,
+            n_groups: ng,
+            delayed_groups: i_del,
+            cell_volumes: mesh.cell_volumes().to_vec(),
+            pattern_cell_csr: Some((pattern.indptr_arc(), pattern.indices_arc())),
+            within: WithinGroupStorage::Full {
+                ops: within_group,
+                compact,
+            },
+            adjoint: OnceLock::new(),
+            preconds: OnceLock::new(),
+            preconds_t: OnceLock::new(),
+            precond_kind: precond,
+            scat_flat,
+            flat_cache: OnceLock::new(),
+            has_upscatter,
+            is_nonsymmetric: true,
+            nu_sig_f: expand_state_array_par(xs, xs.state_nu_sig_f(), ng),
+            chi: expand_state_array_par(xs, xs.state_chi(), ng),
+            chi_p: expand_state_array_par(xs, xs.state_chi_p(), ng),
+            chi_d: expand_state_array_par(xs, xs.state_chi_d(), i_del * ng),
+            beta_i: expand_state_array_par(xs, xs.state_beta_i(), i_del),
+            inv_vel: expand_state_array_par(xs, xs.state_inv_vel(), ng),
+            kappa_prompt_sig_f: expand_state_array_par(
+                xs,
+                xs.state_kappa_prompt_sig_f(),
+                ng,
+            ),
+            kappa_decay_sig_f: expand_state_array_par(
+                xs,
+                xs.state_kappa_decay_sig_f(),
+                ng,
+            ),
+        })
+    }
+
     /// Assembles the multi-group operator using a precomputed immutable [`MeshSparsityPattern`].
     ///
     /// # Errors
@@ -1203,6 +1369,7 @@ impl MultiGroupOperator {
             scat_flat,
             flat_cache: OnceLock::new(),
             has_upscatter,
+            is_nonsymmetric: false,
             nu_sig_f: expand_state_array_par(xs, xs.state_nu_sig_f(), ng),
             chi: expand_state_array_par(xs, xs.state_chi(), ng),
             chi_p: Vec::new(),
@@ -1314,6 +1481,7 @@ impl MultiGroupOperator {
             scat_flat,
             flat_cache: OnceLock::new(),
             has_upscatter,
+            is_nonsymmetric: false,
             nu_sig_f: expand_state_array_par(xs, xs.state_nu_sig_f(), ng),
             chi: expand_state_array_par(xs, xs.state_chi(), ng),
             chi_p: expand_state_array_par(xs, xs.state_chi_p(), ng),
@@ -2212,8 +2380,144 @@ impl MultiGroupOperator {
         Ok(b_norm)
     }
 
+    /// Performs a single Gauss-Seidel sweep across all energy groups with zero initial guess,
+    /// serving as a stationary linear right preconditioner for upscatter `GMRES(m)`.
+    fn apply_one_gs_sweep_prec(
+        &self,
+        adjoint: bool,
+        flat: &StateScatter,
+        rhs: &[f64],
+        inner_cfg: (f64, usize),
+        prec_ws: &mut GroupSweepWorkspace,
+        z_out: &mut [f64],
+    ) -> Result<(), NeutronicsError> {
+        let (within_tol, max_inner) = inner_cfg;
+        let dof_g = self.dof_per_group();
+        let total = self.total_dof();
+        prec_ws.ensure(total, dof_g, self.n_cells, self.n_groups);
+        z_out.fill(0.0);
+        prec_ws.phi0_cell.fill(0.0);
+        for step in 0..self.n_groups {
+            let g = if adjoint {
+                reverse_group_index(self.n_groups, step)
+            } else {
+                step
+            };
+            let g_off = g * dof_g;
+            prec_ws
+                .group_rhs
+                .copy_from_slice(&rhs[g_off..g_off + dof_g]);
+            self.accumulate_in_scatter_rhs_cell_cache(
+                flat,
+                g,
+                &prec_ws.phi0_cell,
+                &mut prec_ws.group_rhs,
+            );
+            let (op_g, compact_g, prec_g) = self.group_system(adjoint, g)?;
+            solve_within_with_precond_into_slice(
+                op_g,
+                compact_g,
+                prec_g,
+                self.is_nonsymmetric,
+                &prec_ws.group_rhs,
+                &mut z_out[g_off..g_off + dof_g],
+                false,
+                within_tol,
+                max_inner,
+                &mut prec_ws.pcg_ws,
+                &mut prec_ws.gmres_ws,
+                None,
+            )?;
+            if step + 1 < self.n_groups {
+                self.update_phi0_cell_group(
+                    &z_out[g_off..g_off + dof_g],
+                    g,
+                    &mut prec_ws.phi0_cell,
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Escalates stiff thermal upscatter solves to right-preconditioned matrix-free `GMRES(m)`
+    /// solving `M x = rhs` (or `M^T x = rhs` for adjoint) preconditioned by 1 Gauss-Seidel sweep.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "escalated matrix-free GMRES(m) upscatter solver reusing operator caches"
+    )]
+    fn solve_upscatter_gmres_into(
+        &self,
+        adjoint: bool,
+        flat: &StateScatter,
+        rhs: &[f64],
+        x_init: &[f64],
+        rel_tol: f64,
+        within_tol: f64,
+        max_inner: usize,
+        x_out: &mut [f64],
+        prof: Option<&mut EigenProfile>,
+    ) -> Result<(), NeutronicsError> {
+        let total = self.total_dof();
+        let restart = 20_usize.min(total).max(1);
+        let max_restarts = 15_usize;
+        let mut gm_ws = GmresScratch::new(total, restart);
+        let mut phi_scratch = Vec::new();
+        let mut prec_ws = GroupSweepWorkspace::default();
+        let mut mat_err: Option<NeutronicsError> = None;
+        let mut prec_err: Option<NeutronicsError> = None;
+        let params = GmresParams::strict(restart, rel_tol, max_restarts);
+        let iters = gmres_inplace(
+            total,
+            |v, y| {
+                let res = if adjoint {
+                    self.apply_m_transpose_into(v, &mut phi_scratch, y)
+                } else {
+                    self.apply_m_into(v, &mut phi_scratch, y)
+                };
+                if let Err(e) = res {
+                    if mat_err.is_none() {
+                        mat_err = Some(e);
+                    }
+                    y.fill(0.0);
+                }
+            },
+            |r, z| {
+                if let Err(e) = self.apply_one_gs_sweep_prec(
+                    adjoint,
+                    flat,
+                    r,
+                    (within_tol, max_inner),
+                    &mut prec_ws,
+                    z,
+                ) {
+                    if prec_err.is_none() {
+                        prec_err = Some(e);
+                    }
+                    z.fill(0.0);
+                }
+            },
+            rhs,
+            Some(x_init),
+            params,
+            &mut gm_ws,
+        )?;
+        if let Some(e) = mat_err.or(prec_err) {
+            return Err(e);
+        }
+        if let Some(p) = prof {
+            p.group_sweeps = p
+                .group_sweeps
+                .saturating_add(u64::try_from(iters).unwrap_or(u64::MAX));
+        }
+        x_out.copy_from_slice(&gm_ws.x[..total]);
+        Ok(())
+    }
+
     /// Solves `M x = rhs` (or `M^T x = rhs` when `adjoint`) by group Gauss-Seidel (downscatter in
-    /// one sweep; reverse group order for adjoint) writing the solution into `ws.x`.
+    /// one sweep; reverse group order for adjoint) writing the solution into `ws.x`. When
+    /// `allow_upscatter && self.has_upscatter` and Gauss-Seidel contracts slowly (ratio `> 0.85`
+    /// after 25 sweeps) or reaches its sweep cap, escalates automatically to right-preconditioned
+    /// matrix-free `GMRES(m)` preconditioned by 1 Gauss-Seidel sweep.
     pub(crate) fn solve_group_sweep_into(
         &self,
         adjoint: bool,
@@ -2258,7 +2562,9 @@ impl MultiGroupOperator {
             inner_tol
         };
         let max_sweeps = if allow_upscatter { 300 } else { 1 };
-
+        let upscat_active = allow_upscatter && self.has_upscatter;
+        let rel_target = upscat_tol * 4.0;
+        let mut prev_res = f64::INFINITY;
         for sweep in 0..max_sweeps {
             if let Some(p) = prof.as_deref_mut() {
                 p.group_sweeps = p.group_sweeps.saturating_add(1);
@@ -2283,17 +2589,18 @@ impl MultiGroupOperator {
                 }
                 let (op_g, compact_g, prec_g) = self.group_system(adjoint, g)?;
                 let kprof = prof.as_deref_mut().map(|p| &mut p.krylov);
-                let use_x_init = has_init || sweep > 0;
                 solve_within_with_precond_into_slice(
                     op_g,
                     compact_g,
                     prec_g,
+                    self.is_nonsymmetric,
                     &ws.group_rhs,
                     &mut ws.x[g_off..g_off + dof_g],
-                    use_x_init,
+                    has_init || sweep > 0,
                     within_tol,
                     max_inner,
                     &mut ws.pcg_ws,
+                    &mut ws.gmres_ws,
                     kprof,
                 )?;
                 if step + 1 < self.n_groups || allow_upscatter {
@@ -2307,27 +2614,57 @@ impl MultiGroupOperator {
             if !allow_upscatter {
                 return Ok(());
             }
-            if ws.res_buf.len() != total {
-                ws.res_buf.resize(total, 0.0);
-            }
-            if adjoint {
-                self.apply_m_transpose_into(&ws.x, &mut ws.phi_scratch, &mut ws.res_buf)?;
-            } else {
-                self.apply_m_into(&ws.x, &mut ws.phi_scratch, &mut ws.res_buf)?;
-            }
-            let res_norm = rhs
-                .iter()
-                .zip(&ws.res_buf)
-                .map(|(bi, yi)| (bi - yi).powi(2))
-                .sum::<f64>()
-                .sqrt();
-            if b_norm == 0.0 || res_norm <= upscat_tol * 4.0 * b_norm {
+            let res_norm = self.compute_sweep_residual(adjoint, rhs, ws)?;
+            if b_norm == 0.0 || res_norm <= rel_target * b_norm {
                 return Ok(());
             }
+            if upscat_active
+                && sweep >= 25
+                && prev_res.is_finite()
+                && res_norm > 0.85 * prev_res
+            {
+                let x_seed = ws.x.clone();
+                return self.solve_upscatter_gmres_into(
+                    adjoint, flat, rhs, &x_seed, rel_target, within_tol, max_inner,
+                    &mut ws.x, prof,
+                );
+            }
+            prev_res = res_norm;
+        }
+        if upscat_active {
+            let x_seed = ws.x.clone();
+            return self.solve_upscatter_gmres_into(
+                adjoint, flat, rhs, &x_seed, rel_target, within_tol, max_inner,
+                &mut ws.x, prof,
+            );
         }
         Err(NeutronicsError::NonConverged(
             "upscatter Gauss-Seidel sweep did not converge".to_string(),
         ))
+    }
+
+    /// Computes `||rhs - M ws.x||_2` (or `||rhs - M^T ws.x||_2` for adjoint) reusing `ws.res_buf`.
+    fn compute_sweep_residual(
+        &self,
+        adjoint: bool,
+        rhs: &[f64],
+        ws: &mut GroupSweepWorkspace,
+    ) -> Result<f64, NeutronicsError> {
+        let total = self.total_dof();
+        if ws.res_buf.len() != total {
+            ws.res_buf.resize(total, 0.0);
+        }
+        if adjoint {
+            self.apply_m_transpose_into(&ws.x, &mut ws.phi_scratch, &mut ws.res_buf)?;
+        } else {
+            self.apply_m_into(&ws.x, &mut ws.phi_scratch, &mut ws.res_buf)?;
+        }
+        Ok(rhs
+            .iter()
+            .zip(&ws.res_buf)
+            .map(|(bi, yi)| (bi - yi).powi(2))
+            .sum::<f64>()
+            .sqrt())
     }
 
     /// Allocating wrapper around [`Self::solve_group_sweep_into`].

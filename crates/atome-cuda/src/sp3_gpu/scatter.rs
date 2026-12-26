@@ -283,6 +283,7 @@ fn append_material_scatter_rows(
     for g in 0..n_groups {
         let rs = atome_kernel::cast::u32_to_usize(indptr[base + g]);
         let re = atome_kernel::cast::u32_to_usize(indptr[base + g + 1]);
+        mat_other.reserve(re - rs);
         for &o in &other[rs..re] {
             let o_i = i32::try_from(o).map_err(|_| {
                 CudaError::InvalidInput("scatter group index exceeds i32::MAX".to_owned())
@@ -352,7 +353,8 @@ pub fn deduplicate_flat_scatter(
             n_cells, n_groups, indptr, other, values, max_bytes,
         );
     }
-    let mut mat_indptr = vec![0_i32];
+    let mut mat_indptr = Vec::with_capacity(rep_cells.len().saturating_mul(n_groups) + 1);
+    mat_indptr.push(0_i32);
     let mut mat_other = Vec::new();
     let mut mat_vals = Vec::new();
     for &i in &rep_cells {
@@ -390,7 +392,7 @@ pub fn deduplicate_flat_scatter(
 
 /// Deduplicates state-indexed off-diagonal inter-group scattering tables in `O(n_states)` hash
 /// work while scanning `cell in 0..n_cells` in ascending order so material numbering matches
-/// [`deduplicate_flat_scatter_serial`] exactly.
+/// `deduplicate_flat_scatter_serial` exactly.
 ///
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] on dimension mismatch, out-of-bounds state index, or
@@ -431,7 +433,9 @@ pub fn deduplicate_state_scatter(
     let mut buckets: HashMap<u64, Vec<(usize, i32)>> = HashMap::new();
     let mut rep_states = Vec::new();
     let mut cell_mat_id = Vec::with_capacity(n_cells);
-    let mut mat_indptr = vec![0_i32];
+    let mut mat_indptr =
+        Vec::with_capacity(n_states.min(1_024).saturating_mul(n_groups) + 1);
+    mat_indptr.push(0_i32);
     let mut mat_other = Vec::new();
     let mut mat_vals = Vec::new();
 
@@ -501,7 +505,7 @@ pub fn deduplicate_state_scatter(
 ///
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] on length mismatch or `i32` overflow.
-pub fn deduplicate_flat_scatter_serial(
+pub(crate) fn deduplicate_flat_scatter_serial(
     n_cells: usize,
     n_groups: usize,
     indptr: &[u32],
@@ -516,7 +520,9 @@ pub fn deduplicate_flat_scatter_serial(
         ));
     }
     let mut cell_mat_id = Vec::with_capacity(n_cells);
-    let mut mat_indptr = vec![0_i32];
+    let mut mat_indptr =
+        Vec::with_capacity(n_cells.min(1_024).saturating_mul(n_groups) + 1);
+    mat_indptr.push(0_i32);
     let mut mat_other = Vec::new();
     let mut mat_vals = Vec::new();
     let mut rep_cells = Vec::new();

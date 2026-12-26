@@ -3,7 +3,7 @@
 //! Minimal overflow-safe IEEE-754 complex double (`C64`) arithmetic for CRAM solves.
 //!
 //! Division uses Smith's scaled algorithm so stiff Bateman eigenvalues and CRAM poles never
-//! overflow or underflow `c^2 + d^2`. [`SmithDiv`] precomputes the pivot branch, ratio `r`, and
+//! overflow or underflow `c^2 + d^2`. `SmithDiv` precomputes the pivot branch, ratio `r`, and
 //! denominator `denom` once per diagonal pivot for bit-identical reuse in sparse LU inner loops.
 
 use core::ops::{Add, Div, Mul, Neg, Sub};
@@ -11,6 +11,18 @@ use core::ops::{Add, Div, Mul, Neg, Sub};
 // - structures section                                                               - //
 
 /// Complex double-precision scalar `re + i * im`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_depletion::C64;
+///
+/// let a = C64::new(3.0, 4.0);
+/// let b = C64::new(1.0, -2.0);
+/// assert!((a.abs() - 5.0).abs() < 1.0e-15);
+/// let q = a / b;
+/// assert!((q.re - (-1.0)).abs() < 1.0e-15 && (q.im - 2.0).abs() < 1.0e-15);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct C64 {
     /// Real part.
@@ -164,7 +176,7 @@ impl Div for C64 {
 /// Reproduces [`C64::div`] bit for bit while hoisting the branch and two pivot operations out of
 /// inner elimination and back-substitution loops.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SmithDiv {
+pub(crate) struct SmithDiv {
     /// Scaled component ratio `d / c` (when `re_dom`) or `c / d`, always satisfying `|r| <= 1`.
     r: f64,
     /// Scaled denominator `c + d * r` or `c * r + d`.
@@ -178,7 +190,7 @@ impl SmithDiv {
     /// Precomputes Smith division factors for divisor `rhs`.
     #[inline]
     #[must_use]
-    pub fn from_divisor(rhs: C64) -> Self {
+    pub(crate) fn from_divisor(rhs: C64) -> Self {
         let (c, d) = (rhs.re, rhs.im);
         // Smith's scaling normalizes by the larger-magnitude component (`|c|` or `|d|`) so the
         // intermediate ratio `r` satisfies `|r| <= 1`, avoiding `c^2 + d^2` overflow/underflow.
@@ -202,7 +214,7 @@ impl SmithDiv {
     /// Evaluates `num / rhs` bit-identically to [`C64::div`].
     #[inline]
     #[must_use]
-    pub fn div_num(self, num: C64) -> C64 {
+    pub(crate) fn div_num(self, num: C64) -> C64 {
         let (a, b) = (num.re, num.im);
         if self.re_dom {
             C64 {

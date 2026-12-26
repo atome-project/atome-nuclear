@@ -15,7 +15,7 @@ documentation = "https://docs.rs/atome-th"
 readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
-description = "Radial MOX pin TDMA, liquid-sodium channel TH, and Picard AA coupling for Atome"
+description = "Multi-coolant reactor thermal-hydraulics, fuel-pin TDMA, plant-loop, and core-mechanics solver for Atome"
 exclude = [
   "why3find.proofs/",
   "verif/",

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-//! Embedded CUDA C++17 kernel sources, NVRTC disk-cached module loading (`compute_{major}{minor}`
-//! -> `sm_120` on Blackwell RTX), and Creusot `C29`-checked grid dimension helpers.
+//! Embedded header-free CUDA C++20 kernel sources (`6` modules, `80` `__global__` kernels),
+//! NVRTC disk-cached module loading (`compute_{major}{minor}` -> `sm_120` on Blackwell RTX),
+//! and verified 1D grid dimension helpers (`atome_nuclear_kernel::subchannel::cuda_grid_dim_1d`).
 
 use crate::CudaError;
 use atome_nuclear_kernel::subchannel::cuda_grid_dim_1d;
@@ -24,13 +25,18 @@ pub const CMFD_RESIDENT_KERNEL_SRC: &str = include_str!("../kernels/cmfd_residen
 /// Embedded self-contained CUDA C++20 source for ATG multi-slice `INT8 -> i64 -> FP64` GEMM
 /// (`atg_ozaki_gemm_batched_s8_f64`) and its matched FP64 reference kernel.
 pub const ATG_INT8_KERNEL_SRC: &str = include_str!("../kernels/atg_int8_kernels.cu");
+/// Embedded self-contained CUDA C++20 source for 2D MOC cyclic ray-batch sweeping
+/// (`moc_sweep_ray_batch_f64`) with deterministic `--fmad=false` arithmetic.
+pub const MOC_2D_KERNEL_SRC: &str = include_str!("../kernels/moc_2d_kernels.cu");
 /// NVRTC option of the resident module: no multiply-add contraction, so the device arithmetic
 /// equals the host mirrors of `atome-neutronics` bit for bit.
-pub const CMFD_RESIDENT_NVRTC_FMAD: &str = "--fmad=false";
+#[cfg(feature = "cuda")]
+const CMFD_RESIDENT_NVRTC_FMAD: &str = "--fmad=false";
 /// Explicit NVRTC FMA contraction option for throughput-oriented modules (pinned in PTX cache keys).
-pub const DEFAULT_NVRTC_FMAD: &str = "--fmad=true";
+#[cfg(feature = "cuda")]
+const DEFAULT_NVRTC_FMAD: &str = "--fmad=true";
 
-// - functions section                                                                - //
+// - kernel metadata helpers section                                                  - //
 
 /// Returns Creusot-proved (`C29`) 1D CUDA grid dimension covering `n_items` with `block_size`.
 ///
@@ -89,7 +95,7 @@ pub fn is_nvrtc_header_free_clean(src: &str) -> bool {
         .all(|tok| !FORBIDDEN_TOKENS.contains(&tok))
 }
 
-/// Validates that all embedded `.cu` kernel sources are header-free (NVRTC-safe), free of
+/// Validates that all 6 embedded `.cu` kernel sources are header-free (NVRTC-safe), free of
 /// undefined standard-header macros, and carry documented Faial/VerCors race-freedom annotations.
 #[must_use]
 pub fn validate_embedded_kernels_metadata() -> bool {
@@ -99,6 +105,7 @@ pub fn validate_embedded_kernels_metadata() -> bool {
         SUBCHANNEL_TH_KERNEL_SRC,
         CMFD_RESIDENT_KERNEL_SRC,
         ATG_INT8_KERNEL_SRC,
+        MOC_2D_KERNEL_SRC,
     ];
     srcs.iter().all(|s| {
         !s.contains("#include")
@@ -111,7 +118,8 @@ pub fn validate_embedded_kernels_metadata() -> bool {
 
 // - structures section                                                               - //
 
-/// Compiled and dynamically loaded `cudarc` function table for all M8b GPU modules (`--features cuda`).
+/// Compiled and dynamically loaded `cudarc` function table for all 6 embedded CUDA C++20
+/// kernel modules (`--features cuda`).
 #[cfg(feature = "cuda")]
 pub struct GpuKernelLibrary {
     /// FP64 row-major 2x2 BSR within-group `SP3` `SpMV` kernel.
@@ -162,8 +170,8 @@ pub struct GpuKernelLibrary {
     pub sp3_pcg_xr_precond_dots_beta_f32_f64: cudarc::driver::CudaFunction,
     /// Fused `x`/`r` update, FP64 block-Jacobi preconditioner, `<r,r>`/`<r,z>`, and `beta`.
     pub sp3_pcg_xr_precond_dots_beta_f64_f64: cudarc::driver::CudaFunction,
-    /// Lane-batched `sp3_bsr2x2_spmv_dot_alpha_f64` (lane `blockIdx.y`, buffers from pointer
-    /// tables; M8c Phase 2).
+    /// Lane-batched `sp3_bsr2x2_spmv_dot_alpha_f64` (lane `blockIdx.y`, buffers addressed
+    /// through device pointer tables).
     pub sp3_bsr2x2_spmv_dot_alpha_lanes_f64: cudarc::driver::CudaFunction,
     /// Lane-batched `sp3_pcg_xr_precond_dots_beta_f32_f64` with the device tolerance.
     pub sp3_pcg_xr_precond_dots_beta_lanes_f32_f64: cudarc::driver::CudaFunction,
@@ -209,13 +217,13 @@ pub struct GpuKernelLibrary {
     pub cram16_batched_ipf_f64: cudarc::driver::CudaFunction,
     /// Per-subassembly wire-wrapped subchannel axial enthalpy marcher (1 block / SA).
     pub subchannel_axial_march_block_f64: cudarc::driver::CudaFunction,
-    /// Per-subassembly wire-wrapped subchannel marcher with per-SA `h_conv` scaling (M8c Regime A).
+    /// Per-subassembly wire-wrapped subchannel marcher with per-SA `h_conv` scaling.
     pub subchannel_axial_march_scaled_block_f64: cudarc::driver::CudaFunction,
     /// Per-pin radial `TDMA` + Picard conduction kernel (1 thread / physical pin).
     pub subchannel_pin_tdma_f64: cudarc::driver::CudaFunction,
-    /// Per-pin radial `TDMA` with per-SA `k_fuel`, `h_gap` scaling and 3100 K hold (M8c Regime A).
+    /// Per-pin radial `TDMA` with per-SA `k_fuel`, `h_gap` scaling and `3100 K` hold.
     pub subchannel_pin_tdma_scaled_f64: cudarc::driver::CudaFunction,
-    /// Device-side per-`(sa, iz)` reduction of Tier 2b subchannel/pin fields for Regime A TH feedback.
+    /// Device-side per-`(sa, iz)` reduction of subchannel/pin fields for coupled TH feedback.
     pub subchannel_reduce_sa_feedback_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: unit leading moment initial flux.
     pub cmfd_flat_init_f64: cudarc::driver::CudaFunction,
@@ -277,6 +285,8 @@ pub struct GpuKernelLibrary {
     pub atg_ozaki_gemm_tiled_s8_f64: cudarc::driver::CudaFunction,
     /// Matched FP64 reference batched GEMM (`C = A * B^T`).
     pub atg_fp64_gemm_batched_ref: cudarc::driver::CudaFunction,
+    /// Deterministic 2D MOC ray-batch sweep kernel (`moc_2d_kernels.cu`).
+    pub moc_sweep_ray_batch_f64: cudarc::driver::CudaFunction,
     /// Total time spent compiling/loading NVRTC PTX modules during initialization `[s]`.
     pub nvrtc_init_s: f64,
     /// Number of NVRTC modules served from SHA-256 disk PTX cache.
@@ -285,7 +295,7 @@ pub struct GpuKernelLibrary {
     pub ptx_cache_misses: usize,
 }
 
-// - functions section                                                                - //
+// - nvrtc compilation section                                                        - //
 
 /// Compiles `src` via NVRTC (or loads from the SHA-256 disk `cache`) and loads the CUDA module
 /// targeting the runtime's compute capability.
@@ -345,15 +355,15 @@ fn load_fn(
 #[cfg(feature = "cuda")]
 impl GpuKernelLibrary {
     // constructors
-    /// Compiles (or loads from SHA-256 [`crate::PtxDiskCache`]) and loads all four M8b `.cu` modules
-    /// targeting the active GPU compute capability (`compute_120` on Blackwell RTX).
+    /// Compiles (or loads from SHA-256 [`crate::PtxDiskCache`]) and loads all 6 embedded `.cu`
+    /// modules targeting the active GPU compute capability (`compute_120` on Blackwell RTX).
     ///
     /// # Errors
     /// Returns [`CudaError::InvalidInput`] if NVRTC compilation, PTX cache I/O, or driver module
     /// loading fails.
     #[allow(
         clippy::too_many_lines,
-        reason = "loads all four M8b CUDA kernel modules and binds every kernel symbol sequentially"
+        reason = "loads all six embedded CUDA kernel modules and binds every kernel symbol sequentially"
     )]
     pub fn compile_and_load(
         rt: &crate::context::CudaRuntime,
@@ -398,9 +408,16 @@ impl GpuKernelLibrary {
             ATG_INT8_KERNEL_SRC,
             &[CMFD_RESIDENT_NVRTC_FMAD.to_owned()],
         )?;
+        let (m_moc, h_moc) = compile_and_load_module(
+            rt,
+            cache,
+            "moc_2d_kernels",
+            MOC_2D_KERNEL_SRC,
+            &[CMFD_RESIDENT_NVRTC_FMAD.to_owned()],
+        )?;
         let mut hits = 0_usize;
         let mut misses = 0_usize;
-        for hit in [h_sp3, h_cram, h_sub, h_res, h_atg] {
+        for hit in [h_sp3, h_cram, h_sub, h_res, h_atg, h_moc] {
             if hit {
                 hits += 1;
             } else {
@@ -586,6 +603,7 @@ impl GpuKernelLibrary {
             )?,
             atg_ozaki_gemm_tiled_s8_f64: load_fn(&m_atg, "atg_ozaki_gemm_tiled_s8_f64")?,
             atg_fp64_gemm_batched_ref: load_fn(&m_atg, "atg_fp64_gemm_batched_ref")?,
+            moc_sweep_ray_batch_f64: load_fn(&m_moc, "moc_sweep_ray_batch_f64")?,
             nvrtc_init_s: t_init.elapsed().as_secs_f64(),
             ptx_cache_hits: hits,
             ptx_cache_misses: misses,

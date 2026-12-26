@@ -28,7 +28,7 @@ pub const COARSE_REDUCE_BLOCK: usize = 256;
 /// Maximum reduction blocks (fixed, so the reduction order is the same on every device).
 pub const COARSE_REDUCE_MAX_BLOCKS: usize = 512;
 
-// - enumerations section                                                             - //
+// - coarse slots section                                                             - //
 
 /// Work vectors of the coarse solver (each of length `n`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,7 +87,7 @@ impl CoarseSlot {
     }
 }
 
-// - structures section                                                               - //
+// - coarse system section                                                            - //
 
 /// Assembled coarse operator of one cycle (host data; borrowed from the node state).
 #[derive(Clone, Copy, Debug)]
@@ -141,7 +141,7 @@ impl CoarseRequest {
     }
 }
 
-// - enumerations section                                                             - //
+// - coarse outcome section                                                           - //
 
 /// Result of a coarse eigensolve offered by a backend.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -161,7 +161,7 @@ pub enum CoarseOutcome {
     },
 }
 
-// - traits section                                                                   - //
+// - coarse linalg trait section                                                      - //
 
 /// Vector primitives of the coarse solver (one device kernel each; see the module docs).
 ///
@@ -277,7 +277,7 @@ pub trait CoarseLinAlg {
     }
 }
 
-// - functions section                                                                - //
+// - reduction helpers section                                                        - //
 
 /// Grid of the device reductions over `n` elements (`1..=512` blocks of 256 threads).
 #[must_use]
@@ -330,7 +330,7 @@ pub fn blocked_dot3(a: &[f64], b: &[f64]) -> [f64; 3] {
     total
 }
 
-// - structures section                                                               - //
+// - host linalg section                                                              - //
 
 /// Host implementation of [`CoarseLinAlg`] in the device kernels' arithmetic (bit-exact reference).
 #[derive(Clone, Debug, Default)]
@@ -341,7 +341,10 @@ pub struct HostCoarseLinAlg {
     values: Vec<f64>,
     diag: Vec<f64>,
     diag_f: Vec<f64>,
-    slots: Vec<Vec<f64>>,
+    /// Contiguous flat slot storage of length `CoarseSlot::COUNT * n` (each `CoarseSlot`
+    /// occupies `[slot.index() * n .. (slot.index() + 1) * n]`), eliminating per-slot heap
+    /// allocations and `std::mem::take`/`put` ownership juggling across `BiCGSTAB` steps.
+    slots: Vec<f64>,
 }
 
 impl HostCoarseLinAlg {
@@ -353,20 +356,14 @@ impl HostCoarseLinAlg {
     }
 
     // functions
-    fn take(&mut self, s: CoarseSlot) -> Vec<f64> {
-        std::mem::take(&mut self.slots[s.index()])
-    }
-
-    fn put(&mut self, s: CoarseSlot, v: Vec<f64>) {
-        self.slots[s.index()] = v;
-    }
-
+    #[inline]
     fn slot(&self, s: CoarseSlot) -> &[f64] {
-        &self.slots[s.index()]
+        let start = s.index() * self.n;
+        &self.slots[start..start + self.n]
     }
 }
 
-// - functions section                                                                - //
+// - slot validation section                                                          - //
 
 /// Checks that all provided [`CoarseSlot`] handles are pairwise distinct (no aliasing).
 fn distinct(slots: &[CoarseSlot]) -> Result<(), NeutronicsError> {
@@ -380,7 +377,7 @@ fn distinct(slots: &[CoarseSlot]) -> Result<(), NeutronicsError> {
     Ok(())
 }
 
-// - traits section                                                                   - //
+// - coarse solver trait section                                                      - //
 
 /// A solver of coarse eigenproblems offered to the CPU drivers (a device backend): the same
 /// contract as [`coarse_eigen_iterate`] on its own vector primitives.
@@ -398,7 +395,7 @@ pub trait CoarseEigenSolver {
     ) -> Result<CoarseOutcome, NeutronicsError>;
 }
 
-// - structures section                                                               - //
+// - host solver section                                                              - //
 
 /// [`CoarseEigenSolver`] running [`coarse_eigen_iterate`] on the host mirror [`HostCoarseLinAlg`]
 /// (bit for bit what the device solver computes), with counters.
@@ -444,7 +441,7 @@ impl CoarseEigenSolver for HostCoarseEigen {
     }
 }
 
-// - functions section                                                                - //
+// - coarse iteration section                                                         - //
 
 /// Validates the shape of a coarse system (CSR monotone and in range, lengths consistent).
 ///
@@ -496,21 +493,26 @@ impl CoarseLinAlg for HostCoarseLinAlg {
                 .map_err(|_| NeutronicsError::InvalidInput("index exceeds usize".into()))
         };
         self.n = sys.n;
-        self.indptr = sys
-            .indptr
-            .iter()
-            .map(|&v| to_usize(v))
-            .collect::<Result<_, _>>()?;
-        self.indices = sys
-            .indices
-            .iter()
-            .map(|&v| to_usize(v))
-            .collect::<Result<_, _>>()?;
-        self.values = sys.values.to_vec();
-        self.diag = sys.diag.to_vec();
-        self.diag_f = sys.diag_f.to_vec();
-        self.slots = vec![vec![0.0_f64; sys.n]; CoarseSlot::COUNT];
-        self.slots[CoarseSlot::Phi.index()].copy_from_slice(sys.phi_init);
+        self.indptr.clear();
+        self.indptr.reserve(sys.indptr.len());
+        for &v in sys.indptr {
+            self.indptr.push(to_usize(v)?);
+        }
+        self.indices.clear();
+        self.indices.reserve(sys.indices.len());
+        for &v in sys.indices {
+            self.indices.push(to_usize(v)?);
+        }
+        self.values.clear();
+        self.values.extend_from_slice(sys.values);
+        self.diag.clear();
+        self.diag.extend_from_slice(sys.diag);
+        self.diag_f.clear();
+        self.diag_f.extend_from_slice(sys.diag_f);
+        self.slots.clear();
+        self.slots.resize(CoarseSlot::COUNT * sys.n, 0.0_f64);
+        let phi_off = CoarseSlot::Phi.index() * sys.n;
+        self.slots[phi_off..phi_off + sys.n].copy_from_slice(sys.phi_init);
         Ok(())
     }
 
@@ -521,16 +523,16 @@ impl CoarseLinAlg for HostCoarseLinAlg {
         y: CoarseSlot,
     ) -> Result<(), NeutronicsError> {
         distinct(&[x, y])?;
-        let mut out = self.take(y);
-        let xv = self.slot(x);
-        for (i, o) in out.iter_mut().enumerate() {
+        let n = self.n;
+        let xo = x.index() * n;
+        let yo = y.index() * n;
+        for i in 0..n {
             let mut acc = 0.0_f64;
             for p in self.indptr[i]..self.indptr[i + 1] {
-                acc += self.values[p] * xv[self.indices[p]];
+                acc += self.values[p] * self.slots[xo + self.indices[p]];
             }
-            *o = acc - inv_ks * self.diag_f[i] * xv[i];
+            self.slots[yo + i] = acc - inv_ks * self.diag_f[i] * self.slots[xo + i];
         }
-        self.put(y, out);
         Ok(())
     }
 
@@ -541,28 +543,29 @@ impl CoarseLinAlg for HostCoarseLinAlg {
         z: CoarseSlot,
     ) -> Result<(), NeutronicsError> {
         distinct(&[r, z])?;
-        let mut out = self.take(z);
-        let rv = self.slot(r);
-        for (i, o) in out.iter_mut().enumerate() {
+        let n = self.n;
+        let ro = r.index() * n;
+        let zo = z.index() * n;
+        for i in 0..n {
             let dd = self.diag[i] - inv_ks * self.diag_f[i];
-            *o = if dd != 0.0 && dd.is_finite() {
-                rv[i] / dd
+            let rv = self.slots[ro + i];
+            self.slots[zo + i] = if dd != 0.0 && dd.is_finite() {
+                rv / dd
             } else {
-                rv[i]
+                rv
             };
         }
-        self.put(z, out);
         Ok(())
     }
 
     fn apply_f(&mut self, x: CoarseSlot, y: CoarseSlot) -> Result<(), NeutronicsError> {
         distinct(&[x, y])?;
-        let mut out = self.take(y);
-        let xv = self.slot(x);
-        for (i, o) in out.iter_mut().enumerate() {
-            *o = self.diag_f[i] * xv[i];
+        let n = self.n;
+        let xo = x.index() * n;
+        let yo = y.index() * n;
+        for i in 0..n {
+            self.slots[yo + i] = self.diag_f[i] * self.slots[xo + i];
         }
-        self.put(y, out);
         Ok(())
     }
 
@@ -576,12 +579,13 @@ impl CoarseLinAlg for HostCoarseLinAlg {
     ) -> Result<(), NeutronicsError> {
         distinct(&[x, out])?;
         distinct(&[y, out])?;
-        let mut o = self.take(out);
-        let (xv, yv) = (self.slot(x), self.slot(y));
-        for (i, v) in o.iter_mut().enumerate() {
-            *v = a * xv[i] + b * yv[i];
+        let n = self.n;
+        let xo = x.index() * n;
+        let yo = y.index() * n;
+        let oo = out.index() * n;
+        for i in 0..n {
+            self.slots[oo + i] = a * self.slots[xo + i] + b * self.slots[yo + i];
         }
-        self.put(out, o);
         Ok(())
     }
 
@@ -592,36 +596,40 @@ impl CoarseLinAlg for HostCoarseLinAlg {
         x: CoarseSlot,
     ) -> Result<(), NeutronicsError> {
         distinct(&[y, x])?;
-        let mut xv = self.take(x);
-        let yv = self.slot(y);
-        for (i, v) in xv.iter_mut().enumerate() {
-            *v += a * yv[i];
+        let n = self.n;
+        let xo = x.index() * n;
+        let yo = y.index() * n;
+        for i in 0..n {
+            self.slots[xo + i] += a * self.slots[yo + i];
         }
-        self.put(x, xv);
         Ok(())
     }
 
     fn bicg_xr(&mut self, alpha: f64, omega: f64) -> Result<(), NeutronicsError> {
-        let mut x = self.take(CoarseSlot::PhiT);
-        let mut r = self.take(CoarseSlot::R);
-        let (y, z) = (self.slot(CoarseSlot::Y), self.slot(CoarseSlot::Z));
-        let (s, t) = (self.slot(CoarseSlot::S), self.slot(CoarseSlot::T));
-        for i in 0..x.len() {
-            x[i] = (x[i] + alpha * y[i]) + omega * z[i];
-            r[i] = s[i] - omega * t[i];
+        let n = self.n;
+        let xo = CoarseSlot::PhiT.index() * n;
+        let ro = CoarseSlot::R.index() * n;
+        let yo = CoarseSlot::Y.index() * n;
+        let zo = CoarseSlot::Z.index() * n;
+        let so = CoarseSlot::S.index() * n;
+        let to = CoarseSlot::T.index() * n;
+        for i in 0..n {
+            self.slots[xo + i] = (self.slots[xo + i] + alpha * self.slots[yo + i])
+                + omega * self.slots[zo + i];
+            self.slots[ro + i] = self.slots[so + i] - omega * self.slots[to + i];
         }
-        self.put(CoarseSlot::PhiT, x);
-        self.put(CoarseSlot::R, r);
         Ok(())
     }
 
     fn bicg_p(&mut self, beta: f64, omega: f64) -> Result<(), NeutronicsError> {
-        let mut p = self.take(CoarseSlot::P);
-        let (r, v) = (self.slot(CoarseSlot::R), self.slot(CoarseSlot::V));
-        for i in 0..p.len() {
-            p[i] = r[i] + beta * (p[i] - omega * v[i]);
+        let n = self.n;
+        let po = CoarseSlot::P.index() * n;
+        let ro = CoarseSlot::R.index() * n;
+        let vo = CoarseSlot::V.index() * n;
+        for i in 0..n {
+            self.slots[po + i] = self.slots[ro + i]
+                + beta * (self.slots[po + i] - omega * self.slots[vo + i]);
         }
-        self.put(CoarseSlot::P, p);
         Ok(())
     }
 
@@ -640,17 +648,18 @@ impl CoarseLinAlg for HostCoarseLinAlg {
         dst: CoarseSlot,
     ) -> Result<(), NeutronicsError> {
         distinct(&[src, dst])?;
-        let mut d = self.take(dst);
-        let s = self.slot(src);
-        for (o, &v) in d.iter_mut().zip(s) {
-            *o = alpha * v;
+        let n = self.n;
+        let so = src.index() * n;
+        let doff = dst.index() * n;
+        for i in 0..n {
+            self.slots[doff + i] = alpha * self.slots[so + i];
         }
-        self.put(dst, d);
         Ok(())
     }
 
     fn scale(&mut self, alpha: f64, x: CoarseSlot) -> Result<(), NeutronicsError> {
-        for v in &mut self.slots[x.index()] {
+        let start = x.index() * self.n;
+        for v in &mut self.slots[start..start + self.n] {
             *v *= alpha;
         }
         Ok(())
@@ -667,7 +676,7 @@ impl CoarseLinAlg for HostCoarseLinAlg {
     }
 }
 
-// - structures section                                                               - //
+// - inner solve state section                                                        - //
 
 /// Result of one inner `BiCGSTAB` solve.
 struct InnerSolve {
@@ -675,7 +684,7 @@ struct InnerSolve {
     iters: usize,
 }
 
-// - functions section                                                                - //
+// - bicgstab solver section                                                          - //
 
 /// Right-preconditioned Jacobi `BiCGSTAB` for `(M - inv_ks F) x = b` into [`CoarseSlot::PhiT`],
 /// warm-started from `x0` (three reductions per iteration).

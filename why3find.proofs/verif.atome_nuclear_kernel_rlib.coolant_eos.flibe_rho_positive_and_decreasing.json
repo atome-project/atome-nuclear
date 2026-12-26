@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_flibe_rho_positive_and_decreasing": {
+        "prover": "alt-ergo",
+        "time": 0.019
+      }
+    }
+  }
+}

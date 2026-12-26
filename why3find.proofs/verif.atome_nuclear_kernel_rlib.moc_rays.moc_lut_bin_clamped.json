@@ -1,0 +1,9 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_moc_lut_bin_clamped_I": { "prover": "alt-ergo", "time": 0.056 },
+      "vc_scaled_to_bin_I": { "prover": "alt-ergo", "time": 0.029 }
+    }
+  }
+}

@@ -4,8 +4,9 @@
 //!
 //! External reactor studies (in separate study repositories)
 //! depend on `atome-sdk` as their sole entry point. Reactor-family physics live in
-//! feature-gated crates re-exported here (currently [`sfr`] under `features = ["sfr"]`,
-//! with future families such as `pwr`, `htgr`, or `msr` following the same pattern).
+//! feature-gated crates re-exported here (`sfr` under `features = ["sfr"]`, `pwr`
+//! under `features = ["pwr"]`, `htgr` under `features = ["htgr"]`, and `msr` under
+//! `features = ["msr"]`, or all at once via `features = ["all-families"]`).
 //!
 //! # Examples
 //!
@@ -28,6 +29,23 @@
 //! let summary = BepuDriver::summarize_wilks_95_95(&samples)?;
 //! assert!(summary.one_sided_lower <= summary.mean && summary.mean <= summary.one_sided_upper);
 //! assert!(summary.two_sided_lower <= summary.two_sided_upper);
+//! # Ok::<(), atome_sdk::SdkError>(())
+//! ```
+//!
+//! ## Sensitivity / `GPT` sandwich uncertainty vs. `BEPU`
+//!
+//! ```
+//! use atome_sdk::{GptSensitivityDriver, compare_analytical_vs_bepu};
+//!
+//! let driver = GptSensitivityDriver::new();
+//! let sens = vec![0.6, -0.8];
+//! let c_x = vec![1.0e-4, 0.0, 0.0, 1.0e-4];
+//! let c_r = driver.propagate_uncertainty(1, 2, &sens, &c_x)?;
+//! let n = 100_usize;
+//! let amp = c_r[0].sqrt() * (((n - 1) as f64) / (n as f64)).sqrt();
+//! let samples: Vec<f64> = (0..n).map(|i| if i % 2 == 0 { amp } else { -amp }).collect();
+//! let cmp = compare_analytical_vs_bepu(c_r[0], &samples, 0.01)?;
+//! assert!(cmp.within_tolerance);
 //! # Ok::<(), atome_sdk::SdkError>(())
 //! ```
 //!
@@ -170,11 +188,17 @@
 pub use atome_cuda;
 pub use atome_data;
 pub use atome_depletion;
+#[cfg(feature = "htgr")]
+pub use atome_htgr as htgr;
 pub use atome_io;
 pub use atome_kernel;
 pub use atome_mesh;
+#[cfg(feature = "msr")]
+pub use atome_msr as msr;
 pub use atome_neutronics;
 pub use atome_nuclear_kernel;
+#[cfg(feature = "pwr")]
+pub use atome_pwr as pwr;
 #[cfg(feature = "sfr")]
 pub use atome_sfr as sfr;
 pub use atome_th;
@@ -184,10 +208,17 @@ pub use atome_viz;
 pub mod bepu;
 pub mod error;
 pub mod pipeline;
+pub mod sensitivity;
 
 pub use bepu::{BepuDriver, WilksSummary};
 pub use error::{Result, SdkError};
 pub use pipeline::{BundleHandle, EigenRunConfig, EigenRunOutput, SolverSession};
+pub use sensitivity::{
+    AnalyticalVsBepuComparison, GllsAssimilationConfig, GllsAssimilationResult,
+    GptSensitivityDriver, compare_analytical_vs_bepu, run_glls,
+};
+
+// - prelude section                                                                  - //
 
 /// Convenience prelude re-exporting reactor-family-agnostic SDK types.
 pub mod prelude {
@@ -201,5 +232,9 @@ pub mod prelude {
     pub use crate::error::{Result, SdkError};
     pub use crate::pipeline::{
         BundleHandle, EigenRunConfig, EigenRunOutput, SolverSession,
+    };
+    pub use crate::sensitivity::{
+        AnalyticalVsBepuComparison, GllsAssimilationConfig, GllsAssimilationResult,
+        GptSensitivityDriver, compare_analytical_vs_bepu, run_glls,
     };
 }

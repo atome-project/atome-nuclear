@@ -8,7 +8,7 @@ use std::sync::Arc;
 #[cfg(feature = "cuda")]
 use crate::CudaError;
 
-// - structures section                                                               - //
+// - architecture section                                                             - //
 
 /// CUDA compute capability pair `(major, minor)` queried dynamically from the active context.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,7 +100,7 @@ impl GpuDeviceInfo {
 /// first use when a library is missing, so callers check this before touching the driver.
 #[cfg(feature = "cuda")]
 #[must_use]
-pub fn cuda_libraries_present() -> bool {
+pub(crate) fn cuda_libraries_present() -> bool {
     // ------------------------------------ UNSAFE ------------------------------------ //
     // SAFETY: `is_culib_present` only attempts to `dlopen` `libcuda` and reports success;
     // it dereferences nothing and has no preconditions.
@@ -116,7 +116,7 @@ pub fn cuda_libraries_present() -> bool {
     // ------------------------------------ UNSAFE ------------------------------------ //
 }
 
-// - structures section                                                               - //
+// - runtime section                                                                  - //
 
 /// Live `cudarc` driver runtime handle initialized via dynamic loading (`--features cuda`).
 #[cfg(feature = "cuda")]

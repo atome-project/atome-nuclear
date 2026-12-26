@@ -14,7 +14,7 @@ documentation = "https://docs.rs/atome-sdk"
 readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
-description = "Reactor-family-agnostic public facade SDK for Atome multiphysics models"
+description = "Reactor-family-agnostic public SDK facade, BEPU, and GPT/GLLS sensitivity driver for Atome"
 exclude = [
   "why3find.proofs/",
   "verif/",
@@ -27,7 +27,18 @@ exclude = [
 [features]
 default = ["sfr"]
 sfr = ["dep:atome-sfr"]
-cuda = ["dep:atome-cuda", "atome-cuda/cuda", "atome-sfr?/cuda"]
+pwr = ["dep:atome-pwr"]
+htgr = ["dep:atome-htgr"]
+msr = ["dep:atome-msr"]
+all-families = ["sfr", "pwr", "htgr", "msr"]
+cuda = [
+  "dep:atome-cuda",
+  "atome-cuda/cuda",
+  "atome-sfr?/cuda",
+  "atome-pwr?/cuda",
+  "atome-htgr?/cuda",
+  "atome-msr?/cuda",
+]
 
 
 # - dependencies section                                                               - #
@@ -44,6 +55,9 @@ atome-th = { path = "../atome-th", version = "0.1.0" }
 atome-uq.workspace = true
 atome-viz.workspace = true
 atome-sfr = { path = "../atome-sfr", version = "0.1.0", optional = true }
+atome-pwr = { path = "../atome-pwr", version = "0.1.0", optional = true }
+atome-htgr = { path = "../atome-htgr", version = "0.1.0", optional = true }
+atome-msr = { path = "../atome-msr", version = "0.1.0", optional = true }
 atome-cuda = { path = "../atome-cuda", version = "0.1.0", optional = true }
 thiserror.workspace = true
 

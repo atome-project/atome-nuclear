@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Creusot-verified odCMFD prolongation damping ladder (Milestone 7 performance pass 13, `C28`).
+//! Creusot-verified odCMFD prolongation damping ladder (contract `C28`).
 //!
 //! The multiplicative CMFD prolongation is relaxed by `omega = 2^-level` with
 //! `level in 0..=DAMPING_MAX_LEVEL` (`omega in {1, 1/2, 1/4, 1/8}`). A cycle whose fission-source

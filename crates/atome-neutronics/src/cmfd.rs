@@ -47,7 +47,7 @@ use mesh_cache::{
     CmfdMeshCache, CmfdMeshTopology, PRECOMPUTE_PAR_MIN_CELL_GROUPS, find_csr_slot,
 };
 
-// - enumerations section                                                             - //
+// - group mode section                                                               - //
 
 /// Coarse-group energy condensation partitioning mode for CMFD acceleration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,9 +62,19 @@ pub enum CmfdGroupMode {
     },
 }
 
-// - structures section                                                               - //
+// - configuration structures section                                                 - //
 
 /// Runtime configuration for 1-group / 2-group `odCMFD` eigenvalue acceleration.
+///
+/// # Examples
+///
+/// ```
+/// use atome_neutronics::{CmfdConfig, CmfdGroupMode};
+///
+/// let cfg = CmfdConfig::default();
+/// assert_eq!(cfg.group_mode, CmfdGroupMode::OneGroup);
+/// assert!(cfg.od_damping >= 0.0 && cfg.fine_sweeps_per_cycle >= 1);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CmfdConfig {
     /// Coarse-group partitioning (`OneGroup` or `TwoGroup { fast_split }`).
@@ -290,7 +300,7 @@ struct BoundaryFaceSlot {
     bnd_idx: usize,
 }
 
-// - enumerations section                                                             - //
+// - direction enum section                                                           - //
 
 /// Which eigenproblem a CMFD solve accelerates.
 ///
@@ -373,7 +383,7 @@ pub trait FineGroupSweeper {
     ) -> Result<(), NeutronicsError>;
 }
 
-// - structures section                                                               - //
+// - cpu sweeper section                                                              - //
 
 /// Default pure-Rust CPU multi-group sweep implementation delegating to [`MultiGroupOperator`].
 #[derive(Default)]

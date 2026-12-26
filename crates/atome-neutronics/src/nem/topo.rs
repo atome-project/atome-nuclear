@@ -15,7 +15,7 @@ use crate::sp3::MeshSparsityPattern;
 
 // === Mesh Sparsity & Directional Topology ===
 
-// - enumerations section                                                             - //
+// - face slot enum section                                                           - //
 
 /// Precomputed CSR/BSR block indices touched by a single mesh face during `D_hat` assembly.
 #[derive(Clone, Copy, Debug)]
@@ -31,7 +31,7 @@ pub(super) enum NemFaceSlots {
     },
 }
 
-// - structures section                                                               - //
+// - sparsity slots section                                                           - //
 
 /// Diagonal and per-face BSR/CSR slot tables derived once from a [`MeshSparsityPattern`].
 pub(super) struct NemSparsitySlots {
@@ -109,7 +109,7 @@ pub(super) struct CellFaceRef {
     pub(super) is_axial: bool,
 }
 
-// - enumerations section                                                             - //
+// - support enums section                                                            - //
 
 /// Upstream (`-u`) stencil support behind a node opposite the target face.
 #[derive(Clone, Debug)]
@@ -129,7 +129,7 @@ pub(super) enum BoundarySupport {
     General,
 }
 
-// - structures section                                                               - //
+// - directional topology section                                                     - //
 
 /// Precomputed directional 1D stencil topology for one side (owner or neighbor) of a face.
 /// Width ratios `ratio` are dimensionless (`d_other / d_self`).
@@ -145,12 +145,22 @@ pub(super) struct FaceSideTopo {
     pub(super) fwd_boundary: Option<BoundarySupport>,
 }
 
-/// Cached per-cell face adjacency and per-face-side directional stencils for a mesh.
+/// Cached per-cell face adjacency (flat CSR) and per-face-side directional stencils for a mesh.
 pub(super) struct NemMeshTopo {
-    pub(super) cell_faces: Vec<Vec<CellFaceRef>>,
+    pub(super) cell_face_ptr: Vec<usize>,
+    pub(super) cell_faces_flat: Vec<CellFaceRef>,
     pub(super) owner_side: Vec<FaceSideTopo>,
     pub(super) neighbor_side: Vec<Option<FaceSideTopo>>,
     pub(super) has_axial_faces: bool,
+}
+
+impl NemMeshTopo {
+    // functions
+    /// Returns the contiguous slice of incident faces for `cell`.
+    #[inline]
+    pub(super) fn cell_faces(&self, cell: usize) -> &[CellFaceRef] {
+        &self.cell_faces_flat[self.cell_face_ptr[cell]..self.cell_face_ptr[cell + 1]]
+    }
 }
 
 // - functions section                                                                - //
@@ -330,12 +340,12 @@ pub(super) fn populate_two_hop_collinear(
 }
 
 /// Verifies the `C24` `prism_face_slot` and `tri_in_hex_neighbor` lookup invariants on every
-/// 5-face triangular-prism cell in `cell_faces`.
+/// 5-face triangular-prism cell in the flat per-cell face CSR `cell_face_ptr`.
 pub(super) fn validate_nodal_prism_and_tri_slots(
-    cell_faces: &[Vec<CellFaceRef>],
+    cell_face_ptr: &[usize],
 ) -> Result<(), NeutronicsError> {
-    for (cell, c_faces) in cell_faces.iter().enumerate() {
-        if c_faces.len() == 5 {
+    for (cell, win) in cell_face_ptr.windows(2).enumerate() {
+        if win[1] - win[0] == 5 {
             if prism_face_slot(cell, 4).is_none() {
                 return Err(NeutronicsError::InvalidInput(format!(
                     "C24 prism_face_slot overflow at cell {cell}"
@@ -361,13 +371,41 @@ impl NemMeshTopo {
     /// `|n_z| > 0.9` and populating 1-hop and 2-hop directional stencils.
     #[allow(
         clippy::too_many_lines,
-        reason = "deduplicates cell materials, builds NodeStatics slots and precomputed (K_own+K_nei)^-1 tables"
+        reason = "builds flat CSR per-cell face adjacency and 1-hop/2-hop directional stencils"
     )]
     pub(super) fn build(mesh: &dyn GeometryEngine) -> Result<Self, NeutronicsError> {
         let nc = mesh.num_cells();
         let centroids = mesh.cell_centroids();
         let faces = mesh.faces();
-        let mut cell_faces = vec![Vec::new(); nc];
+        let mut counts = vec![0_usize; nc];
+        for f in faces {
+            if f.area_cm2 == 0.0 {
+                continue;
+            }
+            counts[f.owner] += 1;
+            if let FaceKind::Interior { neighbor, .. } = f.kind {
+                counts[neighbor] += 1;
+            }
+        }
+        let mut cell_face_ptr = Vec::with_capacity(nc + 1);
+        cell_face_ptr.push(0);
+        let mut total_cf = 0_usize;
+        for &c in &counts {
+            total_cf += c;
+            cell_face_ptr.push(total_cf);
+        }
+        let mut cursor = cell_face_ptr[..nc].to_vec();
+        let mut cell_faces_flat = vec![
+            CellFaceRef {
+                face_idx: 0,
+                is_owner: false,
+                other_cell: None,
+                d_other: 0.0,
+                normal: [0.0; 3],
+                is_axial: false,
+            };
+            total_cf
+        ];
         let mut has_axial_faces = false;
 
         for (f_idx, f) in faces.iter().enumerate() {
@@ -382,33 +420,39 @@ impl NemMeshTopo {
                     neighbor,
                     d_neighbor_cm,
                 } => {
-                    cell_faces[f.owner].push(CellFaceRef {
+                    let o_pos = cursor[f.owner];
+                    cursor[f.owner] = o_pos + 1;
+                    cell_faces_flat[o_pos] = CellFaceRef {
                         face_idx: f_idx,
                         is_owner: true,
                         other_cell: Some(neighbor),
                         d_other: d_neighbor_cm,
                         normal: n_own,
                         is_axial: is_ax,
-                    });
+                    };
                     let n_nei = unit_normal(centroids[neighbor], f.center_cm);
-                    cell_faces[neighbor].push(CellFaceRef {
+                    let n_pos = cursor[neighbor];
+                    cursor[neighbor] = n_pos + 1;
+                    cell_faces_flat[n_pos] = CellFaceRef {
                         face_idx: f_idx,
                         is_owner: false,
                         other_cell: Some(f.owner),
                         d_other: f.d_owner_cm,
                         normal: n_nei,
                         is_axial: is_ax,
-                    });
+                    };
                 }
                 FaceKind::Boundary(_) => {
-                    cell_faces[f.owner].push(CellFaceRef {
+                    let o_pos = cursor[f.owner];
+                    cursor[f.owner] = o_pos + 1;
+                    cell_faces_flat[o_pos] = CellFaceRef {
                         face_idx: f_idx,
                         is_owner: true,
                         other_cell: None,
                         d_other: f.d_owner_cm,
                         normal: n_own,
                         is_axial: is_ax,
-                    });
+                    };
                 }
             }
         }
@@ -418,6 +462,8 @@ impl NemMeshTopo {
         for f in faces {
             let n_own = unit_normal(centroids[f.owner], f.center_cm);
             let is_ax = n_own[2].abs() > 0.9;
+            let own_cf =
+                &cell_faces_flat[cell_face_ptr[f.owner]..cell_face_ptr[f.owner + 1]];
             match &f.kind {
                 FaceKind::Interior {
                     neighbor,
@@ -430,10 +476,12 @@ impl NemMeshTopo {
                         is_ax,
                         Some((*neighbor, d_neighbor_cm / f.d_owner_cm)),
                         None,
-                        &cell_faces[f.owner],
+                        own_cf,
                         faces,
                     );
                     let n_nei = unit_normal(centroids[*neighbor], f.center_cm);
+                    let nei_cf = &cell_faces_flat
+                        [cell_face_ptr[*neighbor]..cell_face_ptr[*neighbor + 1]];
                     let ns = build_side_topo(
                         *neighbor,
                         *d_neighbor_cm,
@@ -441,7 +489,7 @@ impl NemMeshTopo {
                         is_ax,
                         Some((f.owner, f.d_owner_cm / *d_neighbor_cm)),
                         None,
-                        &cell_faces[*neighbor],
+                        nei_cf,
                         faces,
                     );
                     owner_side.push(os);
@@ -455,7 +503,7 @@ impl NemMeshTopo {
                         is_ax,
                         None,
                         Some(boundary_support_kind(bc)),
-                        &cell_faces[f.owner],
+                        own_cf,
                         faces,
                     );
                     owner_side.push(os);
@@ -465,9 +513,10 @@ impl NemMeshTopo {
         }
 
         populate_two_hop_collinear(faces, &mut owner_side, &mut neighbor_side);
-        validate_nodal_prism_and_tri_slots(&cell_faces)?;
+        validate_nodal_prism_and_tri_slots(&cell_face_ptr)?;
         Ok(Self {
-            cell_faces,
+            cell_face_ptr,
+            cell_faces_flat,
             owner_side,
             neighbor_side,
             has_axial_faces,

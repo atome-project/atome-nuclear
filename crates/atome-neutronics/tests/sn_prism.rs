@@ -27,6 +27,8 @@ use atome_neutronics::{
     eval_real_sh,
 };
 
+// - tests section                                                                    - //
+
 fn legendre_p(l: usize, x: f64) -> f64 {
     match l {
         0 => 1.0,

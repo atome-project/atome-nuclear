@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Creusot-verified adaptive Wielandt eigenvalue shift clamp (Milestone 3, C8).
+//! Creusot-verified adaptive Wielandt eigenvalue shift clamp (contract `C8`).
 //!
 //! Single source of truth for `ATOME-SPEC-02` Sec. 2.3 (`alg:wielandt`):
 //! `k_s = k^{(m)} + max(delta_min, c_s * |k^{(m)} - k^{(m-1)}|)` with `delta_min > 0`,
@@ -116,6 +116,19 @@ fn wielandt_nonconv(msg: impl FnOnce() -> String) -> SolverErr {
 }
 
 /// Evaluates the clamped adaptive Wielandt shift `k_s` in `f64`, enforcing domain and no-singularity guards.
+///
+/// # Examples
+///
+/// ```
+/// use atome_nuclear_kernel::wielandt::{
+///     wielandt_cs_f64, wielandt_delta_min_f64, wielandt_shift_f64,
+/// };
+///
+/// let ks = wielandt_shift_f64(1.0, 1.001, wielandt_delta_min_f64(), wielandt_cs_f64())?;
+/// assert!(ks >= 1.02);
+/// assert!((1.0 / 1.0 - 1.0 / ks) > 0.0);
+/// # Ok::<(), atome_nuclear_kernel::SolverErr>(())
+/// ```
 ///
 /// # Errors
 /// Returns `SolverErr::InvalidInput` on non-finite or non-positive inputs, or `SolverErr::NonConverged`

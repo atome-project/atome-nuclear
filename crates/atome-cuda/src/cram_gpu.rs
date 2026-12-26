@@ -4,7 +4,9 @@
 //! within the `<= 300 MiB` VRAM cap (`<= 2,048` burnup zones per launch).
 
 use crate::CudaError;
+#[cfg(any(feature = "cuda", test))]
 use atome_kernel::launch::{checked_extent2, i32_count};
+#[cfg(any(feature = "cuda", test))]
 use atome_nuclear_kernel::subchannel::validate_pin_subchannel_map_i32;
 
 // - constants section                                                                - //
@@ -52,7 +54,8 @@ pub fn cram_chunk_zones(n_rows: usize, n_zones: usize) -> Result<usize, CudaErro
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] if `n_rows == 0`, `m_sub == 0`, counts overflow `i32`, or
 /// `(row_ptr, col_idx)` fails Creusot-verified CSR bounds checks.
-pub fn validate_cram_csr_inputs(
+#[cfg(any(feature = "cuda", test))]
+fn validate_cram_csr_inputs(
     n_rows: usize,
     row_ptr: &[i32],
     col_idx: &[i32],
@@ -90,7 +93,8 @@ pub fn validate_cram_csr_inputs(
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] on slice length mismatch or [`CudaError::NonConverged`]
 /// if any zone output contains a non-finite value.
-pub fn unpack_and_check_cram_chunk(
+#[cfg(any(feature = "cuda", test))]
+fn unpack_and_check_cram_chunk(
     n_rows: usize,
     n_init: &[&[f64]],
     out_flat: &[f64],

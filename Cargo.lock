@@ -61,6 +61,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "atome-htgr"
+version = "0.1.0"
+dependencies = [
+ "atome-cuda",
+ "atome-data",
+ "atome-mesh",
+ "atome-neutronics",
+ "atome-th",
+ "thiserror",
+]
+
+[[package]]
 name = "atome-io"
 version = "0.1.0"
 dependencies = [
@@ -93,6 +105,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "atome-msr"
+version = "0.1.0"
+dependencies = [
+ "atome-cuda",
+ "atome-data",
+ "atome-mesh",
+ "atome-neutronics",
+ "atome-th",
+ "thiserror",
+]
+
+[[package]]
 name = "atome-neutronics"
 version = "0.1.0"
 dependencies = [
@@ -114,17 +138,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "atome-pwr"
+version = "0.1.0"
+dependencies = [
+ "atome-cuda",
+ "atome-data",
+ "atome-mesh",
+ "atome-neutronics",
+ "atome-th",
+ "thiserror",
+]
+
+[[package]]
 name = "atome-sdk"
 version = "0.1.0"
 dependencies = [
  "atome-cuda",
  "atome-data",
  "atome-depletion",
+ "atome-htgr",
  "atome-io",
  "atome-kernel",
  "atome-mesh",
+ "atome-msr",
  "atome-neutronics",
  "atome-nuclear-kernel",
+ "atome-pwr",
  "atome-sfr",
  "atome-th",
  "atome-uq",

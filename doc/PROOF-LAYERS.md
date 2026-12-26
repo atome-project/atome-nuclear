@@ -1,8 +1,8 @@
 # Formal Proof Layers — `atome-nuclear`
 
-This document states the exact mathematical obligations, proof techniques, formal hypotheses, and verification commands implemented inside **`atome-nuclear`**. For problem statements, see [`PROBLEM.md`](PROBLEM.md); for the `48/48` theorem-to-artifact bijection, see [`BRIDGE-MAP.md`](BRIDGE-MAP.md).
+This document states the exact mathematical obligations, proof techniques, formal hypotheses, and verification commands implemented inside **`atome-nuclear`**. For problem statements, see [`PROBLEM.md`](PROBLEM.md); for the `63/63` theorem-to-artifact bijection, see [`BRIDGE-MAP.md`](BRIDGE-MAP.md).
 
-Physics-agnostic numerical proofs (`Ozaki`, `TT-SVD`, `PAV`, `Wilks`, `binary32` Jacobi, reductions, prefix/perm) and the opaque-FP `simd_lane/` workspace live in sibling `atome-core`.
+Physics-agnostic numerical proofs (`Ozaki`, `TT-SVD`, `PAV`, `Wilks`, `binary32` Jacobi, reductions, prefix/perm, and `L1_7_GpuReductions.v`) and the opaque-FP `simd_lane/` workspace live in sibling `atome-core`.
 
 ---
 
@@ -10,12 +10,13 @@ Physics-agnostic numerical proofs (`Ozaki`, `TT-SVD`, `PAV`, `Wilks`, `binary32`
 
 | Component | Verified Count | Command |
 | :--- | :--- | :--- |
-| Layer 1 `Rocq` modules (`rocq/theories/`, `AtomeNuclear`) | `9` files, **`72 Qed.`** total (`48/48` audited headline theorems, `0 Admitted`) | `make rocq && make check-axioms-strict && make check-assumptions` |
+| Layer 1 `Rocq` modules (`rocq/theories/`, `AtomeNuclear`) | `12` files, **`95 Qed.`** total (`63/63` audited headline theorems, `32` internal helper lemmas, `0 Admitted`) | `make rocq && make check-axioms-strict && make check-assumptions` |
 | Coefficient certificate generator (`scripts/export_mox_k/`) | `64 × 10 = 640` IEEE-754 dyadic pairs (SHA-256 drift guard) | `make export-mox-k-check` |
-| Layer 2 in-kernel contracts (`crates/atome-nuclear-kernel/`, `crates/atome-data/`) | **`115`** Creusot proof files, **`26 + 2 = 28`** Kani harnesses | `make creusot && make kani` |
+| Layer 2 in-kernel contracts (`crates/atome-nuclear-kernel/`, `crates/atome-data/`) | **`137`** Creusot proof files, **`34 + 2 = 36`** Kani harnesses | `make creusot && make kani` |
 | Layer 2 host controller (`layer2_rust/host_audit/`) | **`24`** Creusot proof files (`verif/` + `why3find.proofs/`), **`3`** Kani harnesses, **`5/5`** tests | `make layer2` |
-| Layer 3 live CUDA `ExprDag` (`opgraph/`) | **`3`** unit + **`7`** integration tests on **live** `crates/atome-cuda/kernels/*.cu`, `40` CTA perms, **`8/8`** mutations caught | `make opgraph` |
-| Theorem-to-code bridge map (`doc/BRIDGE-MAP.md`) | **`48/48`** exact bijection + `16` local files + `6` harnesses | `make check-bridge-map` |
+| Layer 3 live CUDA `ExprDag` (`opgraph/`) | **`4`** unit + **`16`** integration + **`3`** doc tests on **all `6/6` live** `crates/atome-cuda/kernels/*.cu` files, `16 B` packed `Node`/`Key` arena, `40 + 24` CTA perms, **`14/14`** negative checks (`3/3` toy + `10/10` live `.cu` + branch-trace) | `make opgraph` |
+| Static CUDA DRF & launch safety (`atome-cuda`, `scripts/check_faial_drf.sh`) | **`112/112`** `CheckedLaunch` sites, **`80`** `KernelSig` descriptors, **`80`** balanced `/*@ ... @*/` Faial blocks across **`6/6`** `.cu` files | `make faial-drf && make cuda-check` |
+| Theorem-to-code bridge map (`doc/BRIDGE-MAP.md`) | **`63/63`** exact bijection + `23` local files + `12` harnesses | `make check-bridge-map` |
 | `opam` switch lock (`rocq/atome-rocq.opam.switch`) | **`10/10`** pinned packages verified | `make check-rocq-switch` |
 
 ---
@@ -24,16 +25,17 @@ Physics-agnostic numerical proofs (`Ozaki`, `TT-SVD`, `PAV`, `Wilks`, `binary32`
 
 Verified with **The Rocq Prover 9.3.1**, **rocq-stdlib 9.2.0**, **coq-flocq 4.2.2**, and **coq-interval 4.11.5** inside the shared `atome-rocq` `opam` switch (`rocq/atome-rocq.opam.switch`; override via `ROCQ_SWITCH=<name>`).
 
-`make check-assumptions` runs `Print Assumptions` (with a portable `300 s` timeout, overridable via `ROCQ_ASSUMPTIONS_TIMEOUT`) on all **`48`** headline theorems and fails closed on any custom or unapproved axiom:
+`make check-assumptions` runs `Print Assumptions` (with a portable `300 s` timeout, overridable via `ROCQ_ASSUMPTIONS_TIMEOUT`) on all **`63`** headline theorems and fails closed on any custom or unapproved axiom:
 
-- **`18`** theorems closed under the global context (zero axioms — `MoxKCoeffs`, `L1_2_ZaiCodec`, `L1_4` pole/solve specs, `L1_5` ladder specs, `L1_6` cycle/latency specs, `L1_8_Axial`)
-- **`24`** theorems using only approved stdlib classical-reals axioms (`L1_3_Bateman`, real/Flocq parts of `L1_1`, `L1_4`–`L1_7`)
-- **`6`** theorems in `L1_1_ChebyshevClosures.v` using stdlib classical-reals axioms plus `coq-interval` kernel primitives
+- **`19`** theorems closed under the global context (zero axioms — `MoxKCoeffs`, `L1_2_ZaiCodec`, `L1_4` pole/solve specs, `L1_5` ladder specs, `L1_6` cycle/latency specs, `L1_8_Axial`, and `shuffle_map_bijection_count_eq` in `L1_10_MocBurnup`)
+- **`38`** theorems using only approved stdlib classical-reals axioms (`L1_3_Bateman`, real/Flocq parts of `L1_1`, `L1_4`–`L1_7`, `L1_9_WaterSaltEos`, and real-valued parts of `L1_10_MocBurnup`)
+- **`6`** theorems in `L1_1b_ChebyshevBounds.v` using stdlib classical-reals axioms plus `coq-interval` kernel primitives
 
 | Module | Headline Theorems | Total `Qed.` | Proof Technique, Obligations & Key Hypotheses |
 | :--- | ---: | ---: | :--- |
-| [`rocq/theories/MoxKCoeffs.v`](../rocq/theories/MoxKCoeffs.v) | `2` | `2` | Exact `64 × 10 = 640` IEEE-754 `(m, e)` pairs generated by the untrusted certificate tool `scripts/export_mox_k/` (SHA-256 `94b84e4abc106977a4911002f64a814d0a835364672574eefd29411013214958`) and independently validated inside `L1_1_ChebyshevClosures.v`. |
-| [`rocq/theories/L1_1_ChebyshevClosures.v`](../rocq/theories/L1_1_ChebyshevClosures.v) | `10` | `30` | Degree-9 × 64-panel Chebyshev `k(T)` `binary64` forward error via unconditional `error_N_FLT` (zero `op_ok` hyps; `<= 5500*u64`), `coq-interval` 64-panel enclosure, degree-9 Lipschitz bound, and end-to-end `delta_T <= 1e-8 K` incl. `\|u_f - u_map\| <= 16*u64` (nominal fresh MOX `x=0.02, p=0.05, bu=0`, first-order sensitivity proxy). |
+| [`rocq/theories/MoxKCoeffs.v`](../rocq/theories/MoxKCoeffs.v) | `2` | `2` | Exact `64 × 10 = 640` IEEE-754 `(m, e)` pairs generated by the untrusted certificate tool `scripts/export_mox_k/` (SHA-256 `94b84e4abc106977a4911002f64a814d0a835364672574eefd29411013214958`) and independently validated inside `L1_1b_ChebyshevBounds.v`. |
+| [`rocq/theories/L1_1a_ChebyshevBase.v`](../rocq/theories/L1_1a_ChebyshevBase.v) | `2` | `13` | Pure Stdlib (`374` LOC): analytic Carbajo (2001) fresh-MOX `k(T)` model & panel map, `cheb_T`/`cheb_U`/`sum_abs`/Clenshaw recurrence algebra, trig bounds, derivative, and degree-9 Lipschitz bound (`MVT_cor2`). |
+| [`rocq/theories/L1_1b_ChebyshevBounds.v`](../rocq/theories/L1_1b_ChebyshevBounds.v) | `8` | `17` | Flocq + Interval + `MoxKCoeffs` (`711` LOC): dyadic panel decoding, Horner equivalence, unconditional `error_N_FLT` (zero `op_ok` hyps; `<= 5500*u64`), `coq-interval` 64-panel enclosure, and end-to-end `delta_T <= 1e-8 K` incl. `\|u_f - u_map\| <= 16*u64` (nominal fresh MOX `x=0.02, p=0.05, bu=0`, first-order sensitivity proxy). |
 | [`rocq/theories/L1_2_ZaiCodec.v`](../rocq/theories/L1_2_ZaiCodec.v) | `6` | `7` | Constructive binary `Z` proofs for `zai.rs` (`C1`): `0 <= ZAI <= 1_183_009`, `valid_physical_zai`, left/right roundtrip bijectivity, injectivity, and disjointness from reserved LFP keys `[9_900_000, 9_909_999]` (`1` helper lemma: `zai_div_mod_encode`). |
 | [`rocq/theories/L1_3_Bateman.v`](../rocq/theories/L1_3_Bateman.v) | `8` | `9` | Real + Flocq proofs for `bateman.rs` (`C9`): entrywise non-negativity, loss non-negativity, exact scalar/vector conservation, idempotence, monotonicity bound, and `FLT_exp (-1074) 53` format preservation (`1` helper lemma: `list_sum_R_loss_nonneg`). |
 | [`rocq/theories/L1_4_CramCtrl.v`](../rocq/theories/L1_4_CramCtrl.v) | `4` | `4` | CRAM pole-pair count spec for `K in {14, 16}`, positive triangular-solve count, strictly positive substep `h = dt / m_sub`, and exact macro-step reconstruction (`cram_ctrl.rs`, `C10`). |
@@ -41,26 +43,30 @@ Verified with **The Rocq Prover 9.3.1**, **rocq-stdlib 9.2.0**, **coq-flocq 4.2.
 | [`rocq/theories/L1_6_Stall.v`](../rocq/theories/L1_6_Stall.v) | `4` | `4` | Progress-record monotonicity, overflow-free no-progress fallback latency, Picard stopping soundness (tol/shrinking/floor), and round-off floor non-negativity (`stall.rs`, `C32`). |
 | [`rocq/theories/L1_7_PcqmCtrl.v`](../rocq/theories/L1_7_PcqmCtrl.v) | `6` | `7` | PCQM denominator positivity, clamped step bounds, halving decrease & Archimedean termination (`inr_lt_two_pow` helper), BDF-2 sign/sum-zero consistency on `0 < r <= 2`, and exact quadratic differentiation (`pcqm_ctrl.rs`, `C14`). |
 | [`rocq/theories/L1_8_Axial.v`](../rocq/theories/L1_8_Axial.v) | `4` | `5` | Constructive `nat` proofs for 5-zone SFR axial layer allocation (`axial.rs`, `C25`): exact sum, positivity/symmetry, 1-layer share bounds, and `20*k` uniformity (`axial_outer_sum_lt` helper). |
+| [`rocq/theories/L1_9_WaterSaltEos.v`](../rocq/theories/L1_9_WaterSaltEos.v) | `10` | `11` | Real analysis proofs (`263` LOC) for multi-reactor coolant EOS, `ADF`, and boron search (`coolant_eos.rs`, `m20_contracts.rs`, `C50`–`C52`): subcooled `IAPWS-IF97` water density positivity & monotone enthalpy, ideal-gas helium density positivity, `FLiBe`/`NaF-ZrF4` & liquid-lead positive decreasing density, Arrhenius salt viscosity positivity, `ADF` ratio bounds & unit identity, and boron bracket midpoint preservation & Archimedean termination (`1` helper lemma). |
+| [`rocq/theories/L1_10_MocBurnup.v`](../rocq/theories/L1_10_MocBurnup.v) | `5` | `12` | Real + constructive `nat` proofs (`278` LOC) for 2D MOC ray tracking and multi-cycle burnup (`moc_rays.rs`, `multicycle.rs`, `C53`–`C56`): adjusted cyclic spacing `0 < d_eff <= d_req`, attenuation factor `1 - exp(-tau) in [0, 1)`, non-negative track angular-flux updates, assembly shuffle bijection slot-count conservation (closed over `nat`), and pure-decay nucleon number conservation (`7` helper lemmas). |
 
-> **Why `48` vs. `72 Qed.`?** `check_rocq_assumptions.sh` and `BRIDGE-MAP.md` track the **`48` headline theorems** exposed as contracts. The remaining **`24 Qed.`** are internal helper lemmas proved inside the same files (zero `Admitted`).
+> **Why `63` vs. `95 Qed.`?** `check_rocq_assumptions.sh` and `BRIDGE-MAP.md` track the **`63` headline theorems** exposed as contracts. The remaining **`32 Qed.`** are internal helper lemmas proved inside the same files (zero `Admitted`).
 
 ---
 
 ## Layer 2 — Deductive Rust Verification & Bounded Checking
 
 1. **In-kernel contracts (`crates/atome-nuclear-kernel/`, `crates/atome-data/`):**
-   - `115` Creusot `0.16` proof files (`verif/` + `why3find.proofs/`), `26 + 2 = 28` Kani `0.68.0` harnesses, `#![forbid(unsafe_code)]` on `atome-nuclear-kernel`.
+   - **`137`** Creusot `0.16` proof files (`verif/` + `why3find.proofs/`, `0` `#[trusted]`), **`34 + 2 = 36`** Kani `0.68.0` harnesses, `#![forbid(unsafe_code)]` on `atome-nuclear-kernel`.
+   - Covers transport/nodal/Marshak/Wielandt/kinetics/damping/stall/axial/Bateman/CRAM/PCQM/coupling/TH closures, multi-coolant `CoolantEos` (`C50`), `ADF` & boron contracts (`C51`–`C52`), 2D MOC ray spacing/attenuation/CSR segment-table validation (`C53`–`C54`), and multi-cycle shuffle/decay conservation (`C55`–`C56`).
 2. **Isolated host controller (`layer2_rust/host_audit/`):**
-   - `24` Creusot proof files (`verif/` + `why3find.proofs/`), `3` Kani harnesses (`check_cmfd_cycle_terminates`, `check_batched_lane_offset_bounds`, `check_within_group_storage_no_panic`), `5/5` tests, `unsafe_code = "forbid"`, and `#![deny(clippy::indexing_slicing)]`.
+   - **`24`** Creusot proof files (`verif/` + `why3find.proofs/`), **`3`** Kani harnesses (`check_cmfd_cycle_terminates`, `check_batched_lane_offset_bounds`, `check_within_group_storage_no_panic`), **`5/5`** tests, `unsafe_code = "forbid"`, and `#![deny(clippy::indexing_slicing)]`.
    - Verifies mode-safe `WithinGroupStorage`, budget-preserving `CmfdController` with verified `drive_to_termination`, overflow-checked `BatchedLaneLayout`, and lifetime-bound `SharedXsLease`.
 
 ---
 
 ## Layer 3 — Live Symbolic `ExprDag` & Branch-Trace Equivalence (`opgraph/`)
 
-Compiles the **live** production CUDA C++20 kernels (`crates/atome-cuda/kernels/{cram16_batched,cmfd_resident,subchannel_th}.cu`) directly via `-I ../crates/atome-cuda/kernels` with `double` redirected to `opgraph::Real64` (`-std=c++20 -O2 -ffp-contract=off -Wall -Wextra -Werror`):
+Compiles **all `6/6` live** production CUDA C++20 kernels (`crates/atome-cuda/kernels/{cram16_batched,cmfd_resident,subchannel_th,atg_int8_kernels,sp3_bsr_kernels,moc_2d_kernels}.cu`) directly via `-I ../crates/atome-cuda/kernels` with `atome::f64` redirected to `opgraph::Real64` (`atome::f32` kept as `float`; `-std=c++20 -O2 -ffp-contract=off -Wall -Wextra -Werror`):
 
-- `15` `Op` variants (incl. `exp`, `pow`, `atan`), compound assignments (`+=`, `-=`, `*=`, `/=`), and value comparisons match C++20 ↔ Rust.
-- `cram16_batched.cu` (incl. `cram16_branches` covering `<T/<F/=T/=F/>T/>F/GT/GF`), `cmfd_resident.cu` scaling/fission (`24/24` DAGs), `subchannel_th.cu` closures (`5/5` DAGs + branch trace), and **`40` permuted CTA arrival schedules** (`24` `S_4` + `16` `grid=6`).
-- Negative-mutation suite confirms **`8/8` injected faults are caught** (`3` toy, `4` live `.cu` mirror faults, and `1` branch-trace divergence).
-- **Limitation:** Because comparisons evaluate concrete `.val` fields, equivalence holds along exercised branch paths rather than universally over all inputs. NVRTC strict-flag hardening protocol: [`opgraph/NVRTC_FLAGS.md`](../opgraph/NVRTC_FLAGS.md).
+- `16` `Op` variants (incl. `exp`, `pow`, `atan`, `ldexp`), compound assignments (`+=`, `-=`, `*=`, `/=`), and value comparisons match C++20 ↔ Rust. Both sides use a packed `16 B` (`align 4`) `Node`/`Key` layout with a separate `input_labels` side table, and C++20 reuses a persistent 256-thread `CtaPool` across permuted CTA schedules.
+- Covers `cram16_batched.cu` (incl. `cram16_branches` `<T/<F/=T/=F/>T/>F/GT/GF`), `cmfd_resident.cu` scaling/fission (`24/24` DAGs) and `coarse_dot3_last_block` (`40` perms), `subchannel_th.cu` closures (`5/5` DAGs + branch trace), `atg_int8_kernels.cu` (`atg_fp64_gemm_batched_ref` + batched/tiled Ozaki `Op::Ldexp` + `max_acc_out`), `sp3_bsr_kernels.cu` (core + extended `23/23`, fused PCG pipeline `8` kernels `114/114` DAGs + trace, ticketed permuted `sp3_bsr2x2_spmv_dot_alpha_f64` `24/24` `S_4` perms + `13/13` DAGs, and `6` 2D lane-batched kernels `144/144` DAGs + disabled-lane skip), and `moc_2d_kernels.cu` (`moc_sweep_ray_batch_f64`, `5/5` DAGs + `>T`/`>F` attenuation/void branch trace).
+- Negative-mutation suite confirms **`14/14` injected faults are caught** (`3/3` toy, `10/10` live `.cu` mirror faults, and `1` branch-trace divergence).
+- **Static DRF annotations (`make faial-drf`):** All `6/6` `.cu` files carry balanced `/*@ ... @*/` Faial DRF blocks (`80` blocks covering all `80` `__global__` kernels) wired into CI (`ghcr.io/atome-project/faial-drf:2026.12`).
+- **Limitation:** Because comparisons evaluate concrete `.val` fields, equivalence holds along exercised branch paths rather than universally over all inputs. NVRTC strict-flag hardening protocol across all `6` `.cu` modules: [`opgraph/NVRTC_FLAGS.md`](../opgraph/NVRTC_FLAGS.md).

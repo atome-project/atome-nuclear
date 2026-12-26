@@ -28,6 +28,8 @@ use atome_neutronics::{
 };
 use atome_nuclear_kernel::zai::zai_encode;
 
+// - tests section                                                                    - //
+
 #[allow(
     clippy::unwrap_used,
     reason = "synthetic test helper; test dimensions always fit in u32"
@@ -1845,7 +1847,7 @@ fn build_lfp_yield_test_bundle(
 
 #[test]
 fn lfp_parent_keyed_independent_yields_and_chain_reduction() {
-    // M4-M01 + M4-m02: U-235 & Pu-239 with distinct indep != cum A=135 chain yields routed into
+    // U-235 & Pu-239 with distinct indep != cum A=135 chain yields routed into
     // actinide-specific LFP_U235 (9900235) and LFP_Pu239 (9900239), plus OpenMC chain reduction.
     let other_fp_zai = 551_370_u32;
     let lfp_u235_zai = 9_900_235_u32;
@@ -2080,7 +2082,7 @@ fn build_precursor_breeding_bundle(z_u239: u32, z_np239: u32) -> NuclearDataBund
     reason = "explicit precursor breeding test slightly exceeds 120 lines after 80-col wrapping"
 )]
 fn explicit_precursor_breeding_bol_matches_equilibrium() {
-    // M4-M02 + M4-m05: Explicit U-238 -> U-239 (23.5m) -> Np-239 (2.36d) -> Pu-239 -> Pu-240 chain.
+    // Explicit U-238 -> U-239 (23.5m) -> Np-239 (2.36d) -> Pu-239 -> Pu-240 breeding chain.
     let z_u239 = 922_390_u32;
     let z_np239 = 932_390_u32;
     let bundle = build_precursor_breeding_bundle(z_u239, z_np239);
@@ -2373,7 +2375,7 @@ fn build_closed_rx4_nuclides(
 
 #[test]
 fn bundle_assembled_closed_chain_rx4_and_conservation() {
-    // M4-M04 + M4-m03: Bundle-assembled 5-nuclide closed cycle exercising decay branching,
+    // Bundle-assembled 5-nuclide closed cycle exercising decay branching,
     // isomeric (n,g), (n,n') rx_id=4, (n,2n), (n,p), and (n,alpha).
     let z_a = 952_410_u32;
     let z_b = 952_420_u32;
@@ -2547,7 +2549,7 @@ fn build_poison_volume_test_bundle() -> NuclearDataBundle {
 
 #[test]
 fn poison_estimator_volume_weighting_and_fast_sfr_sub_threshold() {
-    // M4-M03: (a) Volume weighting over 1 cm^3 fissile zone vs 1e6 cm^3 absorber blanket lowers
+    // (a) Volume weighting over 1 cm^3 fissile zone vs 1e6 cm^3 absorber blanket lowers
     // core-wide poison absorption fraction below 50 pcm; (b) Fast SFR Xe/Sm stays < 50 pcm at BOL.
     let bundle = build_poison_volume_test_bundle();
     let chain = vec![922_350, 922_380, ZAI_XE135, ZAI_SM149];
@@ -2717,7 +2719,7 @@ fn verify_depletion_engine_bad_th_and_timestamp() -> Result<(), DepletionError> 
 
 #[test]
 fn depletion_engine_contract_clamp_warnings_fallback_and_ipf_pfd_equivalence() {
-    // 1. M4-N01: IPF === PFD equivalence across scalar & matrix solves
+    // 1. IPF === PFD equivalence across scalar & matrix solves
     let a = CsrMatrixF64 {
         n_rows: 2,
         n_cols: 2,
@@ -2755,7 +2757,7 @@ fn depletion_engine_contract_clamp_warnings_fallback_and_ipf_pfd_equivalence() {
         assert!(diff < 1.0e-13, "{order:?} IPF vs PFD diff={diff:.3e}");
     }
 
-    // 2. M4-m04 & M4-m06: clamp warning surfacing + Metzler fallback counting
+    // 2. Negative-density clamp warning surfacing + Metzler fallback counting
     let bad_offdiag = CsrMatrixF64 {
         n_rows: 2,
         n_cols: 2,
@@ -2794,7 +2796,7 @@ fn depletion_engine_contract_clamp_warnings_fallback_and_ipf_pfd_equivalence() {
     .unwrap();
     assert!(fb_res.used_metzler_fallback);
 
-    // 3. M4-m01: CramDepletionEngine rejects bad timestamps & out-of-bounds TH index
+    // 3. CramDepletionEngine rejects bad timestamps & out-of-bounds TH index
     verify_depletion_engine_bad_th_and_timestamp().unwrap();
 }
 

@@ -5,8 +5,8 @@
 //! No physics, mesh, neutronics, depletion, or TH crate may depend on `atome-io`.
 //! Responsibilities:
 //! - SHA-256 and `TOCTOU`-verified loading of `NuclearDataBundle` archives
-//!   (`manifest.json` + `bundle.h5`, schema `1.0.0`/`1.5.0`/`2.0.0`), including
-//!   `sigma_0`-axis reversal so `ln(sigma_0)` is strictly ascending;
+//!   (`manifest.json` + `bundle.h5`, schema `1.0.0`/`1.5.0`/`2.0.0`/`2.1.0`/`3.0.0`),
+//!   including `sigma_0`-axis reversal so `ln(sigma_0)` is strictly ascending;
 //! - canonical JSON serialization for core maps and validation scorecards;
 //! - `OpenMC` statepoint `/k_combined` and tally readers;
 //! - [`oracle`]: SHA-256-sealed CPU-vs-GPU parity fixture suites.
@@ -115,7 +115,7 @@ struct ManifestJson {
     rx_names: Vec<String>,
     rx_ss_names: Vec<String>,
     nuclide_zais: Vec<u32>,
-    /// Schema `2.0.0`: the nuclides with `/uq/covariances/` entries.
+    /// Schema `2.0.0`/`2.1.0`/`3.0.0`: the nuclides with `/uq/covariances/` entries.
     #[serde(default)]
     uq_covariance_zais: Vec<u32>,
 }
@@ -258,15 +258,21 @@ fn flip_s0_axis(
 /// Validates schema version, bounds, path-safe region IDs, and precomputes total-order
 /// `sqrt(T)` and strictly ascending `ln(sigma_0)` lookup keys.
 fn normalize_manifest(raw: ManifestJson) -> Result<(Manifest, Vec<u32>), IoError> {
-    if !matches!(raw.schema_version.as_str(), "1.0.0" | "1.5.0" | "2.0.0") {
+    if !matches!(
+        raw.schema_version.as_str(),
+        "1.0.0" | "1.5.0" | "2.0.0" | "2.1.0" | "3.0.0"
+    ) {
         return Err(IoError::InvalidInput(format!(
-            "unsupported NuclearDataBundle schema_version '{}' (expected '1.0.0', '1.5.0' or '2.0.0')",
+            "unsupported NuclearDataBundle schema_version '{}' (expected '1.0.0', '1.5.0', '2.0.0', '2.1.0', or '3.0.0')",
             raw.schema_version
         )));
     }
-    if raw.schema_version != "2.0.0" && !raw.uq_covariance_zais.is_empty() {
+    if !matches!(raw.schema_version.as_str(), "2.0.0" | "2.1.0" | "3.0.0")
+        && !raw.uq_covariance_zais.is_empty()
+    {
         return Err(IoError::InvalidInput(
-            "uq_covariance_zais requires schema_version '2.0.0'".to_string(),
+            "uq_covariance_zais requires schema_version '2.0.0', '2.1.0', or '3.0.0'"
+                .to_string(),
         ));
     }
     if raw.legendre_order_max > MAX_LEGENDRE_ORDER {
@@ -379,7 +385,7 @@ pub fn parse_manifest_bytes(bytes: &[u8]) -> Result<Manifest, IoError> {
 }
 
 /// Parses and validates `manifest.json` bytes, returning the normalized [`Manifest`] and optional
-/// schema `2.0.0` covariance `ZAI` keys.
+/// schema `2.0.0`/`2.1.0`/`3.0.0` covariance `ZAI` keys.
 fn parse_manifest_bytes_with_cov(bytes: &[u8]) -> Result<(Manifest, Vec<u32>), IoError> {
     if bytes.len() > MAX_MANIFEST_BYTES {
         return Err(IoError::InvalidInput(format!(
@@ -391,21 +397,27 @@ fn parse_manifest_bytes_with_cov(bytes: &[u8]) -> Result<(Manifest, Vec<u32>), I
 }
 
 /// Reads `manifest.json` capped at [`MAX_MANIFEST_BYTES`] and returns the normalized
-/// [`Manifest`] alongside optional schema `2.0.0` covariance `ZAI` keys.
+/// [`Manifest`] alongside optional schema `2.0.0`/`2.1.0`/`3.0.0` covariance `ZAI` keys.
 fn load_and_verify_manifest(
     manifest_path: &Path,
 ) -> Result<(Manifest, Vec<u32>), IoError> {
-    let mut manifest_bytes = Vec::new();
     let manifest_file = File::open(manifest_path)?;
     let max_bytes_u64 = usize_to_u64(MAX_MANIFEST_BYTES)?;
+    let cap = manifest_file
+        .metadata()
+        .ok()
+        .and_then(|m| usize::try_from(m.len()).ok())
+        .map_or(0, |n| n.min(MAX_MANIFEST_BYTES + 1));
+    let mut manifest_bytes = Vec::with_capacity(cap);
     manifest_file
         .take(max_bytes_u64 + 1)
         .read_to_end(&mut manifest_bytes)?;
     parse_manifest_bytes_with_cov(&manifest_bytes)
 }
 
-/// Reads one schema `2.0.0` nuclide covariance (`/uq/covariances/{Z}_{A}_{M}/...` or
-/// `/uq/covariances/lfp/{zai}/...` matching `service_a` `writer.ml`).
+/// Reads one schema `2.0.0`/`2.1.0`/`3.0.0` nuclide covariance
+/// (`/uq/covariances/{Z}_{A}_{M}/...` or `/uq/covariances/lfp/{zai}/...` matching
+/// `service_a` `writer.ml`).
 fn load_nuclide_covariance(
     h5: &Hdf5File,
     zai: u32,
@@ -419,7 +431,12 @@ fn load_nuclide_covariance(
             "{prefix}/zai holds {stored}, expected {zai}"
         )));
     }
-    let (_, reactions) = h5.read_u32_vec(&format!("{prefix}/reactions"))?;
+    let (rx_shape, reactions) = h5.read_u32_vec(&format!("{prefix}/reactions"))?;
+    if rx_shape.len() != 1 {
+        return Err(IoError::InvalidInput(format!(
+            "{prefix}/reactions expected 1D shape, got {rx_shape:?}"
+        )));
+    }
     let n = reactions.len().checked_mul(n_groups).ok_or_else(|| {
         IoError::InvalidInput(format!("{prefix}: covariance order overflows"))
     })?;
@@ -816,8 +833,8 @@ fn load_pin_form_factors(
 }
 
 /// Loads, cryptographically verifies (`bundle_sha256`), normalizes, and validates a
-/// `NuclearDataBundle` (schema `1.0.0`, `1.5.0`, or `2.0.0`) directory (`manifest.json` +
-/// `bundle.h5`).
+/// `NuclearDataBundle` (schema `1.0.0`, `1.5.0`, `2.0.0`, `2.1.0`, or `3.0.0`) directory
+/// (`manifest.json` + `bundle.h5`).
 ///
 /// # Errors
 /// Returns [`IoError::InvalidInput`] if JSON/HDF5 files are malformed or exceed size caps, or
@@ -849,7 +866,11 @@ pub fn load_bundle(bundle_dir: &Path) -> Result<NuclearDataBundle, IoError> {
         .iter()
         .map(|&zai| load_nuclide_covariance(&h5, zai, g))
         .collect::<Result<Vec<_>, _>>()?;
+    // Release the HDF5 handle and staging lock before bundle validation and assembly.
+    drop(h5);
+    drop(cov_zais);
 
+    nuclides.shrink_to_fit();
     let mut bundle = NuclearDataBundle::try_new_with_pin_recon(
         manifest,
         inv_velocity_s_per_cm,
@@ -891,7 +912,7 @@ struct CoreMapJson {
 }
 
 /// Parses and validates serialized hexagonal core map JSON bytes, enforcing [`MAX_CORE_MAP_BYTES`]
-/// and supported `schema_version` (`1.0.0`, `1.5.0`, `2.0.0`).
+/// and supported `schema_version` (`1.0.0`, `1.5.0`, `2.0.0`, `2.1.0`, `3.0.0`).
 ///
 /// # Errors
 /// Returns `IoError::Json`, `IoError::InvalidInput`, or `IoError::Data` on size-cap violation,
@@ -903,9 +924,12 @@ pub fn parse_core_map_bytes(bytes: &[u8]) -> Result<CoreMap, IoError> {
         )));
     }
     let dto: CoreMapJson = serde_json::from_slice(bytes)?;
-    if !matches!(dto.schema_version.as_str(), "1.0.0" | "1.5.0" | "2.0.0") {
+    if !matches!(
+        dto.schema_version.as_str(),
+        "1.0.0" | "1.5.0" | "2.0.0" | "2.1.0" | "3.0.0"
+    ) {
         return Err(IoError::InvalidInput(format!(
-            "unsupported CoreMap schema_version '{}' (expected '1.0.0', '1.5.0', or '2.0.0')",
+            "unsupported CoreMap schema_version '{}' (expected '1.0.0', '1.5.0', '2.0.0', '2.1.0', or '3.0.0')",
             dto.schema_version
         )));
     }
@@ -935,15 +959,21 @@ pub fn parse_core_map_bytes(bytes: &[u8]) -> Result<CoreMap, IoError> {
 }
 
 /// Loads and validates a serialized hexagonal core map JSON file,
-/// enforcing [`MAX_CORE_MAP_BYTES`] and supported `schema_version` (`1.0.0`, `1.5.0`, `2.0.0`).
+/// enforcing [`MAX_CORE_MAP_BYTES`] and supported `schema_version`
+/// (`1.0.0`, `1.5.0`, `2.0.0`, `2.1.0`, `3.0.0`).
 ///
 /// # Errors
 /// Returns `IoError::StdIo`, `IoError::Json`, `IoError::InvalidInput`, or `IoError::Data`
 /// on file I/O, size-cap violation, JSON syntax, unsupported schema version, or inventory mismatch.
 pub fn load_core_map(path: &Path) -> Result<CoreMap, IoError> {
-    let mut bytes = Vec::new();
     let file = File::open(path)?;
     let max_bytes_u64 = usize_to_u64(MAX_CORE_MAP_BYTES)?;
+    let cap = file
+        .metadata()
+        .ok()
+        .and_then(|m| usize::try_from(m.len()).ok())
+        .map_or(0, |n| n.min(MAX_CORE_MAP_BYTES + 1));
+    let mut bytes = Vec::with_capacity(cap);
     file.take(max_bytes_u64 + 1).read_to_end(&mut bytes)?;
     parse_core_map_bytes(&bytes)
 }
@@ -1003,8 +1033,9 @@ pub fn core_map_json_string(map: &CoreMap) -> Result<String, IoError> {
             })
             .collect(),
     };
-    let json = serde_json::to_string_pretty(&dto)?;
-    Ok(format!("{json}\n"))
+    let mut json = serde_json::to_string_pretty(&dto)?;
+    json.push('\n');
+    Ok(json)
 }
 
 /// Serializes a validated [`CoreMap`] cleanly to JSON.
@@ -1054,6 +1085,23 @@ pub struct OpenMcTally {
 
 impl OpenMcTally {
     /// Mean of `score` in filter bin `bin`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_io::OpenMcTally;
+    ///
+    /// let tally = OpenMcTally {
+    ///     n_realizations: 10,
+    ///     n_bins: 2,
+    ///     n_scores: 2,
+    ///     means: vec![1.0, 2.0, 3.0, 4.0],
+    ///     stds: vec![0.1, 0.2, 0.3, 0.4],
+    /// };
+    /// assert_eq!(tally.mean(1, 0), 3.0);
+    /// assert_eq!(tally.get_std(1, 1), Some(0.4));
+    /// assert_eq!(tally.get_mean(2, 0), None);
+    /// ```
     #[must_use]
     pub fn mean(&self, bin: usize, score: usize) -> f64 {
         self.means[bin * self.n_scores + score]
@@ -1157,6 +1205,8 @@ pub fn load_openmc_tally(
         })?;
     let n_real_f = atome_kernel::cast::u64_to_f64(n_real_u);
     let (shape, raw) = h5.read_f64_vec(&results_path)?;
+    // Release the HDF5 handle before validating/transforming the raw tally buffer.
+    drop(h5);
     if shape.len() != 3 || shape[0] == 0 || shape[1] == 0 || shape[2] != 2 {
         return Err(IoError::InvalidInput(format!(
             "OpenMC tally {tally_id} results shape {shape:?} must be [n_bins > 0, n_scores > 0, 2]"
@@ -1184,6 +1234,7 @@ pub fn load_openmc_tally(
         means.push(mean);
         stds.push(std);
     }
+    drop(raw);
     Ok((
         k_combined,
         k_std,
@@ -1210,6 +1261,7 @@ pub fn load_openmc_core_statepoint(
     let (k_combined, k_std, tally_opt) = load_openmc_tally(path, tally_id)?;
     let (n_realizations, bin_means, bin_stds) = match tally_opt {
         None => (0, Vec::new(), Vec::new()),
+        Some(t) if t.n_scores == 1 => (t.n_realizations, t.means, t.stds),
         Some(t) => {
             let mut means = Vec::with_capacity(t.n_bins);
             let mut stds = Vec::with_capacity(t.n_bins);
@@ -1533,6 +1585,45 @@ mod tests {
         let too_big_map = vec![b' '; MAX_CORE_MAP_BYTES + 1];
         assert!(matches!(
             parse_core_map_bytes(&too_big_map),
+            Err(IoError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn manifest_and_core_map_schema_210_300_and_cov_gating() {
+        for schema in ["2.0.0", "2.1.0", "3.0.0"] {
+            let mut raw = sample_manifest_json(vec![1.0, 100.0]);
+            raw.schema_version = schema.to_string();
+            raw.uq_covariance_zais = vec![922_350];
+            let (m, cov_zais) = normalize_manifest(raw).unwrap();
+            assert_eq!(m.schema_version, schema);
+            assert!(m.supports_covariances());
+            assert_eq!(
+                m.supports_thermal_upscatter_schema(),
+                matches!(schema, "2.1.0" | "3.0.0")
+            );
+            assert_eq!(cov_zais, vec![922_350]);
+
+            let map_json = core_map_json_string(&synthetic_hex7_map())
+                .unwrap()
+                .replace("\"1.5.0\"", &format!("\"{schema}\""));
+            assert!(parse_core_map_bytes(map_json.as_bytes()).is_ok());
+        }
+
+        for legacy in ["1.0.0", "1.5.0"] {
+            let mut raw = sample_manifest_json(vec![1.0, 100.0]);
+            raw.schema_version = legacy.to_string();
+            raw.uq_covariance_zais = vec![922_350];
+            assert!(matches!(
+                normalize_manifest(raw),
+                Err(IoError::InvalidInput(_))
+            ));
+        }
+
+        let mut bad = sample_manifest_json(vec![1.0, 100.0]);
+        bad.schema_version = "4.0.0".to_string();
+        assert!(matches!(
+            normalize_manifest(bad),
             Err(IoError::InvalidInput(_))
         ));
     }

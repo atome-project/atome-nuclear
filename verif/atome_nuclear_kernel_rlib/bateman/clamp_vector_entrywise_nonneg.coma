@@ -1,12 +1,12 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 210 0 210 58 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 219 0 219 58 *)
 
 let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
-let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 208 11 208 32
-let%span sbateman'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 209 10 209 49
-let%span sbateman'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 143 4 145 59
-let%span sbateman'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 128 8 128 56
-let%span sbateman'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 147 46 147 48
-let%span sbateman'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 136 8 136 57
+let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 217 11 217 32
+let%span sbateman'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 218 10 218 49
+let%span sbateman'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 152 4 154 59
+let%span sbateman'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 137 8 137 56
+let%span sbateman'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 156 46 156 48
+let%span sbateman'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 145 8 145 57
 
 use real.Real
 use seq.Seq
@@ -16,13 +16,13 @@ predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [
 
 meta "rewrite_def" predicate ge_log_Real
 
-function clamp_nonneg_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 126 0 126 41] (x: Real.real) : Real.real
+function clamp_nonneg_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 135 0 135 41] (x: Real.real) : Real.real
  = [%#sbateman'2] if ge_log_Real x Real.zero then x else Real.zero
 
-function clamped_loss_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 134 0 134 41] (x: Real.real) : Real.real
+function clamped_loss_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 143 0 143 41] (x: Real.real) : Real.real
  = [%#sbateman'4] if ge_log_Real x Real.zero then Real.zero else Real.(-_) x
 
-function clamp_nonneg_exact_accounting [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 147 0 147 45] (x: Real.real) : ()
+function clamp_nonneg_exact_accounting [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 156 0 156 45] (x: Real.real) : ()
  = [%#sbateman'3] ()
 
 axiom clamp_nonneg_exact_accounting_spec:
@@ -37,7 +37,7 @@ constant s : Seq.seq Real.real
 
 constant i : int
 
-function clamp_vector_entrywise_nonneg [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 210 0 210 58] (s: Seq.seq Real.real) (i: int) : ()
+function clamp_vector_entrywise_nonneg [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 219 0 219 58] (s: Seq.seq Real.real) (i: int) : ()
 
 goal vc_clamp_vector_entrywise_nonneg: ([%#sbateman] 0 <= i /\ i < Seq.length s)
   -> ([@stop_split] [@expl:clamp_nonneg_exact_accounting ensures] [%#sbateman'1] ge_log_Real (clamp_nonneg_real (Seq.get s i)) Real.zero
