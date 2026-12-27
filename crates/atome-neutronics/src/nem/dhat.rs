@@ -22,7 +22,7 @@ use crate::NeutronicsError;
 use crate::adf::FaceAdfTable;
 use crate::sp3::{TransportMode, WithinGroupOperator};
 
-// === NLI State, D_hat Equivalence & Wielandt Outer Loop ===
+// - nli state, d_hat equivalence, and wielandt outer loop                            - //
 
 // - damping metadata section                                                         - //
 

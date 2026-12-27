@@ -1,6 +1,6 @@
 # Implementation TODO — `atome-nuclear` (`dev/0.2.0` → `M35`)
 
-Actionable, milestone-ordered checklist for **`atome-nuclear`** on branch `dev/0.2.0` (`main` stays frozen for Sunday's `v0.1.0` crates.io publish).
+Actionable, milestone-ordered checklist for **`atome-nuclear`** on branch `dev/0.2.0` (`v0.1.0` is tagged on `main` at `f5069d2`; `dev/0.2.0` is staged for `v0.2.0` merge).
 
 For the technical spec, see [`M20-MULTI-REACTOR-SPEC.md`](M20-MULTI-REACTOR-SPEC.md); for live gates, see [`TESTING-AND-PROMOTION.md`](TESTING-AND-PROMOTION.md); for numeric thresholds, see [`ROADMAP-VALIDATION-THRESHOLDS.md`](ROADMAP-VALIDATION-THRESHOLDS.md).
 
@@ -13,8 +13,8 @@ For the technical spec, see [`M20-MULTI-REACTOR-SPEC.md`](M20-MULTI-REACTOR-SPEC
 - [x] Extend `opgraph/` to **`moc_2d_kernels.cu`** (`6/6` `.cu` files, `4` unit + `16` integration + `3` doc tests incl. `opgraph_moc_2d_sweep_matches_unmodified_cu`, `14/14` negative checks: `3/3` toy + `10/10` live `.cu` mutations + branch-trace divergence, `16 B` packed `Node`/`Key` arena + `CtaPool`).
 - [x] Add `scripts/check_faial_drf.sh`, `make faial-drf`, and CI job `faial-drf` (`ghcr.io/atome-project/faial-drf:2026.12`) across all `6` `.cu` kernel files (`80` balanced `/*@...@*/` annotation blocks checked locally; `112/112` `CheckedLaunch`, `80` `KernelSig`).
 - [ ] Run live **Faial** DRF solver across all `6` `.cu` kernel files once `ghcr.io/atome-project/faial-drf:2026.12` publishes.
-- [ ] **Sunday live-GPU Gate 3:** run `make cuda-sanitize` (`memcheck`/`racecheck`/`initcheck`) and record `--fmad=false` timing/parity delta on `G4`/`A100`/`L4`; check off Gate 3 in [`TESTING-AND-PROMOTION.md`](TESTING-AND-PROMOTION.md).
-- [ ] After `atome-core 0.1.0` publishes to crates.io, drop temporary pre-publish sibling `[patch.crates-io]` fallback in `.github/workflows/ci.yml`.
+- [ ] **Live-GPU Gate 3:** run `make cuda-sanitize` (`memcheck`/`racecheck`/`initcheck`) and record `--fmad=false` timing/parity delta on `G4`/`A100`/`L4`; check off Gate 3 in [`TESTING-AND-PROMOTION.md`](TESTING-AND-PROMOTION.md).
+- [ ] After `atome-core 0.2.0` publishes to crates.io, drop temporary pre-publish sibling `[patch.crates-io]` fallback in `.github/workflows/ci.yml`.
 - [x] Wire shared `ghcr.io/atome-project/creusot-why3:0.16` CI job (`creusot-replay`) into `.github/workflows/ci.yml` and `ci-gate` to run `make creusot && make layer2`.
 - [ ] Confirm live `creusot-replay` CI execution once `atome-ci-images` publishes `ghcr.io/atome-project/creusot-why3:0.16` (closes **Gate 6**).
 - [x] Split `rocq/theories/L1_1_ChebyshevClosures.v` into `L1_1a_ChebyshevBase.v` (`374` LOC, `2` headline / `13 Qed.`, pure Stdlib) + `L1_1b_ChebyshevBounds.v` (`711` LOC, `8` headline / `17 Qed.`, Flocq + Interval + `MoxKCoeffs`).
@@ -34,7 +34,7 @@ For the technical spec, see [`M20-MULTI-REACTOR-SPEC.md`](M20-MULTI-REACTOR-SPEC
 
 - [x] Define `CoolantEos` trait in `atome-th` and implement `WaterEos` (`IAPWS-IF97`), `HeliumEos`, `SaltEos` (`FLiBe`/`NaF-ZrF4`), and `LeadEos` alongside sodium (`crates/atome-th/src/coolants.rs`).
 - [x] Add verified contracts **`C50`–`C52`** (EOS clamping/positivity, `ADF` bounds, boron bracket preconditions) in `crates/atome-nuclear-kernel/src/{coolant_eos,m20_contracts}.rs` + Creusot/Kani replays.
-- [x] Prove `rocq/theories/L1_9_WaterSaltEos.v` on the locked `atome-rocq` switch; update [`BRIDGE-MAP.md`](BRIDGE-MAP.md) and assumption counts atomically (`63/63`).
+- [x] Prove `rocq/theories/L1_9_WaterSaltEos.v` on the locked `atome-rocq` switch; update [`BRIDGE-MAP.md`](BRIDGE-MAP.md) and assumption counts atomically (`73/73`).
 
 ---
 
@@ -66,6 +66,6 @@ For the technical spec, see [`M20-MULTI-REACTOR-SPEC.md`](M20-MULTI-REACTOR-SPEC
 | Parallel Repo | Blocking? | Hand-Off Point |
 | :--- | :---: | :--- |
 | `atome-core` | **No** (`dev/0.2.0`) | `C-M20b` (`Xyz3dMesh`) landed and consumed by `atome-pwr` / `atome-htgr`; `0.1.0` publish removes pre-publish CI `[patch.crates-io]` |
-| `atome-ndgen` | **No** | `ND-4` native `--no-njoy` (`build-native-mg`, `116/116` tests, `217 Qed.`) offline-complete; external `JEFF-3.3` `< 10 pcm` parity pending |
+| `atome-ndgen` | **No** | `ND-4` native `--no-njoy` (`build-native-mg`, `v8b` `+22.9 pcm` vs NJOY2016 SPX); `< 10 pcm` closure & `MF=32` covariances pending |
 | `atome-results` | **No** | All `6` study crates, offline `M25`/`M30`/`M35` runners, `scorecard` (`12/12`), and `9/9` PDFs live-verified; live GPU Gate 3 + external `JEFF-3.3`/`OpenMC` pending |
 | `atome-mc` | **No** | Permanently decoupled (zero solver dependency; offline `MC-2` ACE+HDF5, `MC-3` physics/Woodcock, and `MC-4` ICSBEP decks complete) |

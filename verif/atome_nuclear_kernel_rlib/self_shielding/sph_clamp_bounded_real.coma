@@ -1,0 +1,25 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/self_shielding.rs" 101 0 101 58 *)
+
+let%span sself_shielding = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/self_shielding.rs" 96 11 96 40
+let%span sself_shielding'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/self_shielding.rs" 98 4 98 68
+
+use real.Real
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant lo : Real.real
+
+constant hi : Real.real
+
+constant x : Real.real
+
+function sph_clamp_bounded_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/self_shielding.rs" 101 0 101 58] (lo: Real.real) (hi: Real.real) (x: Real.real) : ()
+
+goal vc_sph_clamp_bounded_real: ([%#sself_shielding] Real.(<) Real.zero lo /\ Real.(<=) lo hi)
+  -> ([@stop_split] [@expl:sph_clamp_bounded_real ensures] [%#sself_shielding'0] let clamped = if Real.(<) x lo then
+    lo
+  else
+    if Real.(<) hi x then hi else x
+   in Real.(<) Real.zero clamped /\ Real.(<=) lo clamped /\ Real.(<=) clamped hi)

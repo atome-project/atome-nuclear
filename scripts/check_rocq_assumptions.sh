@@ -12,7 +12,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 BUILD_THEORIES="${ROOT_DIR}/rocq/_build/default/theories"
 ROCQ_SWITCH="${ROCQ_SWITCH:-atome-rocq}"
-EXPECTED_THEOREMS="${EXPECTED_THEOREMS:-69}"
+EXPECTED_THEOREMS="${EXPECTED_THEOREMS:-73}"
 
 if [[ ! -d "${BUILD_THEORIES}" ]]; then
   echo "error: Dune build output not found at '${BUILD_THEORIES}' — run 'make rocq' first." >&2
@@ -88,6 +88,7 @@ From AtomeNuclear Require Import
   L1_8_Axial
   L1_9_WaterSaltEos
   L1_10_MocBurnup
+  L1_12_SelfShielding
   OpgraphFlocqAst.
 
 Print Assumptions mox_k_coeffs_panel_count.
@@ -162,6 +163,11 @@ Print Assumptions moc_attenuation_factor_bounds.
 Print Assumptions moc_flux_update_nonneg.
 Print Assumptions shuffle_map_bijection_count_eq.
 Print Assumptions cooling_decay_nucleon_conservation.
+
+Print Assumptions carlvik_sigma_e_bounds.
+Print Assumptions subgroup_eff_2_bounds.
+Print Assumptions subgroup_eff_2_monotone_s0.
+Print Assumptions sph_clamp_bounds_pos.
 
 Print Assumptions opgraph_flocq_ast_count.
 Print Assumptions opgraph_all_consts_binary64_format.

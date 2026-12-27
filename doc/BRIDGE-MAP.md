@@ -1,12 +1,12 @@
 # Machine-Checked Layer 1 ↔ Layer 2 ↔ Layer 3 Bridge Map (`atome-nuclear`)
 
-Maps **all `69/69` audited Layer 1 Rocq headline theorems** (verified against `scripts/check_rocq_assumptions.sh`, `rocq/theories/*.v`, and live Rust/CUDA/opgraph harnesses by `scripts/check_bridge_map.sh`) to their production artifacts in `atome-nuclear`.
+Maps **all `73/73` audited Layer 1 Rocq headline theorems** (verified against `scripts/check_rocq_assumptions.sh`, `rocq/theories/*.v`, and live Rust/CUDA/opgraph harnesses by `scripts/check_bridge_map.sh`) to their production artifacts in `atome-nuclear`.
 
-> **Semantic seam status:** Semi-automated (bit-exact `scripts/export_mox_k` certificate + `opgraph/src/bin/export_opgraph_flocq.rs` `ExprDag`-to-Flocq AST generator + CI-checked `69/69` bijection + bounded `Kani` harnesses + live `opgraph` symbolic DAG equivalence). Automated `Real`-to-`f64` refinement from Rocq to Rust/CUDA is out of scope.
+> **Semantic seam status:** Semi-automated (bit-exact `scripts/export_mox_k` certificate + `opgraph/src/bin/export_opgraph_flocq.rs` `ExprDag`-to-Flocq AST generator + CI-checked `73/73` bijection + bounded `Kani` harnesses + live `opgraph` symbolic DAG equivalence). Automated `Real`-to-`f64` refinement from Rocq to Rust/CUDA is out of scope.
 
 ---
 
-## 1. Complete 69-Theorem Layer 1 → Domain → Layer 2 / Layer 3 Map
+## 1. Complete 73-Theorem Layer 1 → Domain → Layer 2 / Layer 3 Map
 
 | Layer 1 Rocq Theorem | Module | Target Artifact (`atome-nuclear`) | Key Hypothesis / Caveat |
 | :--- | :--- | :--- | :--- |
@@ -73,6 +73,10 @@ Maps **all `69/69` audited Layer 1 Rocq headline theorems** (verified against `s
 | `moc_flux_update_nonneg` | `rocq/theories/L1_10_MocBurnup.v` | `crates/atome-nuclear-kernel/src/moc_rays.rs` | Track angular flux update preserves non-negativity (`C54`) |
 | `shuffle_map_bijection_count_eq` | `rocq/theories/L1_10_MocBurnup.v` | `crates/atome-nuclear-kernel/src/multicycle.rs` | Closed over `nat`; assembly shuffle map preserves slot counts (`C55`) |
 | `cooling_decay_nucleon_conservation` | `rocq/theories/L1_10_MocBurnup.v` | `crates/atome-nuclear-kernel/src/multicycle.rs` | Pure decay conserves total nucleon number across chain (`C56`) |
+| `carlvik_sigma_e_bounds` | `rocq/theories/L1_12_SelfShielding.v` | `crates/atome-nuclear-kernel/src/self_shielding.rs` | Carlvik (1967) escape XS strictly positive and bounded by `1.5*(1-c)/l` (`C59`) |
+| `subgroup_eff_2_bounds` | `rocq/theories/L1_12_SelfShielding.v` | `crates/atome-nuclear-kernel/src/self_shielding.rs` | Two-band subgroup effective XS lies in `[s1, s2]` (`C60`) |
+| `subgroup_eff_2_monotone_s0` | `rocq/theories/L1_12_SelfShielding.v` | `crates/atome-nuclear-kernel/src/self_shielding.rs` | Two-band subgroup effective XS monotone in background `sigma0` (`C60`) |
+| `sph_clamp_bounds_pos` | `rocq/theories/L1_12_SelfShielding.v` | `crates/atome-nuclear-kernel/src/self_shielding.rs` | SPH equivalence clamping preserves positivity and `[mu_min, mu_max]` (`C61`) |
 | `opgraph_flocq_ast_count` | `rocq/theories/OpgraphFlocqAst.v` | `opgraph/src/bin/export_opgraph_flocq.rs` (`--check`) | Exactly `6` exported live `ExprDag` kernel ASTs (SHA-256 checked) |
 | `opgraph_all_consts_binary64_format` | `rocq/theories/OpgraphFlocqAst.v` | `opgraph/src/bin/export_opgraph_flocq.rs` | Every constant in all `6` ASTs satisfies Flocq `FLT_exp (-1074) 53` |
 | `opgraph_sp3_axpy_real_eq` | `rocq/theories/OpgraphFlocqAst.v` | `crates/atome-cuda/kernels/sp3_bsr_kernels.cu` | Exact `eval_real` equivalence for `sp3_vec_axpy_f64` (`y0 + alpha * x0`) |
@@ -86,7 +90,7 @@ Maps **all `69/69` audited Layer 1 Rocq headline theorems** (verified against `s
 
 | Layer Obligation | File | Proof / Test Mechanism |
 | :--- | :--- | :--- |
-| **In-Kernel & Data Contracts** | `crates/atome-nuclear-kernel/src/` & `crates/atome-data/` | Creusot (`137` proofs, `0` `#[trusted]`) + `34 + 2 = 36` Kani harnesses |
+| **In-Kernel & Data Contracts** | `crates/atome-nuclear-kernel/src/` & `crates/atome-data/` | Creusot (`140` proofs, `0` `#[trusted]`) + `37 + 2 = 39` Kani harnesses (+ `11` in `atome-continuous-mc`) |
 | **Host Controller Typestate & Panic Freedom** | `layer2_rust/host_audit/src/lib.rs` | Creusot (`24` proofs; `drive_to_termination`) + `3` Kani harnesses (`check_cmfd_cycle_terminates`, `check_batched_lane_offset_bounds`, `check_within_group_storage_no_panic`) |
 | **Live CUDA `ExprDag` & Branch-Trace Equivalence** | `opgraph/tests/opgraph_equiv.rs` | Compiles all **6/6** live `crates/atome-cuda/kernels/{cmfd_resident,cram16_batched,subchannel_th,atg_int8_kernels,sp3_bsr_kernels,moc_2d_kernels}.cu` (`-ffp-contract=off -Wall -Wextra -Werror`, `16` ops incl. `Op::Ldexp`, packed `16 B` `Node`/`Key` arena + `CtaPool`), `4` unit + `16` integration + `3` doc tests incl. `opgraph_moc_2d_sweep_matches_unmodified_cu` (`5/5` DAGs + `>T`/`>F` branch trace), `opgraph_cmfd_dot3_permuted_schedule_matches_blocked_dot3` (`40` perms), `opgraph_cram16_all_branches_and_trace_match`, `opgraph_subchannel_th_matches_unmodified_cu` (`5/5` closure DAGs incl. `exp`/`pow`/`atan` + branch trace), `opgraph_atg_ozaki_batched_and_tiled_match_unmodified_cu` (`4/4 + 4/4` batched/tiled Ozaki + `max_acc_out`), `opgraph_sp3_extended_kernels_and_branches_match_unmodified_cu` (`15/15` DAGs + trace), `opgraph_sp3_pcg_pipeline_matches_unmodified_cu` (`8` fused PCG kernels, `114/114` DAGs + trace), `opgraph_sp3_bsr2x2_spmv_dot_alpha_permuted_schedule_matches_cu` (`24/24` `S_4` perms + `13/13` DAGs), `opgraph_sp3_lanes_match_unmodified_cu` (`6` 2D lane-batched kernels, `144/144` DAGs), **`14/14`** negative checks (`3/3` toy + `10/10` live `.cu` mutations + branch-trace divergence) caught, [`opgraph/NVRTC_FLAGS.md`](../opgraph/NVRTC_FLAGS.md) |
 | **CUDA Launch Safety & Static DRF Annotations** | `crates/atome-cuda/src/launch.rs` & `scripts/check_faial_drf.sh` | **`112/112`** `CheckedLaunch` sites (`0` raw `launch_builder` outside `launch.rs`), **`80`** `KernelSig` descriptors matching all `80` `__global__` kernels across **`6/6`** header-free `.cu` files, **`80`** balanced `/*@ ... @*/` Faial DRF blocks (`make faial-drf`) |

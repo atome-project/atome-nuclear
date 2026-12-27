@@ -423,7 +423,7 @@ fn sparse_lu_amd_and_residual_on_stiff_and_large_bateman_graph() {
     assert!(rel_res < 1.0e-13, "SparseComplexLu rel_res={rel_res:.3e}");
 }
 
-// ---- Pure-Rust double-double (~106-bit significand) extended-precision arithmetic ----
+// - pure-rust double-double arithmetic helpers                                       - //
 #[derive(Clone, Copy, Debug)]
 struct Dd {
     hi: f64,

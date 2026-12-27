@@ -929,7 +929,7 @@ define_rat_const!(
 
 // - functions section                                                                - //
 
-// === Logic Real Specifications (Algebraic / Polynomial / Rational) ===
+// - logic real specifications (algebraic / polynomial / rational)                    - //
 
 #[logic(open)]
 pub fn f_por_real(p: Real) -> Real {
@@ -1209,7 +1209,7 @@ pub fn ct_wire_mixing_positive(
 ) {
 }
 
-// === Creusot Formal Proofs (Why3 -> Z3 / Alt-Ergo / CVC5) ===
+// - creusot formal proofs (why3 -> z3 / alt-ergo / cvc5)                             - //
 
 /// Proves `F_por(p) > 0.6` and strict monotonic decrease on `p in [0, 0.15]`.
 #[logic]
@@ -1412,7 +1412,7 @@ pub fn liquid_metal_nusselt_positive(
 ) {
 }
 
-// === Executable f64 Evaluators (Single Source of Truth) ===
+// - executable f64 evaluators (single source of truth)                               - //
 
 /// Evaluates MOX porosity correction factor `F_por(p) = (1 - p) / (1 + 2p)` (`ATOME-SPEC-01` Eq. 5.5).
 ///

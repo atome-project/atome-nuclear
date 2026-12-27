@@ -25,6 +25,10 @@ jobs:
         with:
           repository: atome-project/atome-core
           path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - name: Install system HDF5 and C++20 compiler (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config g++ clang
@@ -114,7 +118,7 @@ jobs:
           opam install --yes --jobs="$(nproc)" ${PKGS}
       - name: Verify installed opam versions match rocq/atome-rocq.opam.switch
         run: opam exec -- make check-rocq-switch
-      - name: Build Rocq proofs out-of-tree (Dune) & audit 63 headline theorems
+      - name: Build Rocq proofs out-of-tree (Dune) & audit 73 headline theorems
         run: |
           opam exec -- make rocq
           make check-axioms-strict
@@ -175,6 +179,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
       - name: Verify MoxKCoeffs.v freshness (standalone SHA-256 check)
         run: make export-mox-k-check
+      - name: Verify opgraph Flocq export freshness
+        run: make export-opgraph-flocq-check
       - name: Clippy & symbolic ExprDag op-graph equivalence on live CUDA kernels
         run: make opgraph
 
@@ -190,6 +196,10 @@ jobs:
         with:
           repository: atome-project/atome-core
           path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cargo-deny
       - uses: taiki-e/install-action@cargo-machete
@@ -205,6 +215,8 @@ jobs:
           EOF
       - working-directory: atome-nuclear
         run: shellcheck -S error scripts/*.sh
+      - working-directory: atome-nuclear
+        run: ./scripts/check_trusted_count.sh
       - working-directory: atome-nuclear
         run: make deny
       - working-directory: atome-nuclear
@@ -222,6 +234,10 @@ jobs:
         with:
           repository: atome-project/atome-core
           path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -285,6 +301,10 @@ jobs:
         with:
           repository: atome-project/atome-core
           path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
       - uses: dtolnay/rust-toolchain@1.89.0
       - uses: Swatinem/rust-cache@v2
@@ -304,7 +324,7 @@ jobs:
         run: cargo check --workspace --all-targets --locked
 
   kani-verify:
-    name: Kani 0.68.0 Bounded Model Checking (36 + 3 harnesses)
+    name: Kani 0.68.0 Bounded Model Checking (39 + 3 harnesses)
     runs-on: ubuntu-latest
     env:
       KANI_VERSION: 0.68.0
@@ -317,6 +337,10 @@ jobs:
         with:
           repository: atome-project/atome-core
           path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache Kani verifier and CBMC bundle

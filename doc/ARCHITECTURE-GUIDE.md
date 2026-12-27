@@ -14,15 +14,15 @@ For problem statements, see [`PROBLEM.md`](PROBLEM.md). For theorem lists and ca
 flowchart TD
     CORE["Upstream: atome-core (AtomeCore Rocq, Creusot, Kani)"]
     L1["Layer 1: rocq/theories/ (Rocq 9.3.1, Flocq 4.2.2, Interval 4.11.5)"]
-    L1M["12 modules, 95 Qed., 0 Admitted, 63/63 headline theorems audited"]
+    L1M["14 modules, 106 Qed., 0 Admitted, 73/73 headline theorems audited"]
     L2A["Layer 2a: crates/atome-nuclear-kernel/ (#![forbid(unsafe_code)])"]
-    L2AM["137 Creusot proofs + 34 Kani (+ 2 in atome-data)"]
+    L2AM["140 Creusot proofs + 37 Kani (+ 2 data + 11 continuous-mc)"]
     L2B["Layer 2b: layer2_rust/host_audit/ (unsafe_code = forbid)"]
     L2BM["24 Creusot proofs, 3 Kani harnesses, 5/5 tests"]
     L3["Layer 3: opgraph/ (C++20 -ffp-contract=off -Werror)"]
     L3M["All 6/6 live crates/atome-cuda/kernels/*.cu, 16 ops, 40+24 perms, 14/14 mutations"]
     FA["Static DRF: scripts/check_faial_drf.sh (6/6 .cu files, 80 annotation blocks)"]
-    BR["Seam check: scripts/check_bridge_map.sh (63/63 bijection)"]
+    BR["Seam check: scripts/check_bridge_map.sh (73/73 bijection)"]
     TCB["Residual TCB: Rocq kernel, stdlib axioms, rustc/LLVM, Why3/SMT, CBMC, NVRTC"]
 
     CORE --> L2A
@@ -54,12 +54,12 @@ flowchart TD
     IN["Analytic Carbajo (2001) fresh-MOX correlation"]
     EXP["scripts/export_mox_k (untrusted certificate generator, --check)"]
     COEFFS["rocq/theories/MoxKCoeffs.v (640 exact dyadic pairs, SHA-256)"]
-    TH["rocq/theories/L1_1a..L1_10.v (12 modules, canonical 80-col banners)"]
+    TH["rocq/theories/L1_1a..L1_12.v (14 modules, canonical 80-col banners)"]
     SW["scripts/check_rocq_switch.sh (10/10 opam lock)"]
     BUILD["make rocq (dune build under rocq/_build/)"]
     STY["scripts/check_rocq_style.sh (SPDX, 80-col, unique sections)"]
-    AX["scripts/check_rocq_axioms.sh --strict (95 Qed., 0 Admitted)"]
-    AS["scripts/check_rocq_assumptions.sh (63/63, 300s timeout)"]
+    AX["scripts/check_rocq_axioms.sh --strict (106 Qed., 0 Admitted)"]
+    AS["scripts/check_rocq_assumptions.sh (73/73, 300s timeout)"]
 
     IN --> EXP
     EXP --> COEFFS
@@ -132,14 +132,14 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     PUSH["PR / Push"]
-    J1["rust-and-proofs (ubuntu + macos): scripts/ci.sh + package-check (13 crates)"]
-    J2["rocq-replay (ubuntu): switch lock, dune build, 63/63 assumptions"]
-    J3["creusot-replay (GHCR): 137 kernel + 24 host_audit Creusot proofs"]
+    J1["rust-and-proofs (ubuntu + macos): scripts/ci.sh + package-check (14 crates)"]
+    J2["rocq-replay (ubuntu): switch lock, dune build, 73/73 assumptions"]
+    J3["creusot-replay (GHCR): 140 kernel + 24 host_audit Creusot proofs"]
     J4["faial-drf (GHCR): static DRF across all 6/6 .cu files"]
     J5["opgraph-and-export (ubuntu): export-mox-k-check, 6/6 live opgraph"]
     J6["hygiene (ubuntu): shellcheck, cargo-deny, cargo-machete"]
     J7["feature-powerset (85/85), asan-io, msrv (1.89.0)"]
-    J8["kani-verify (Kani 0.68.0): 34 kernel + 2 data + 3 host_audit"]
+    J8["kani-verify (Kani 0.68.0): 37 kernel + 2 data + 11 continuous-mc + 3 host_audit"]
     GATE["ci-gate (single required status check)"]
 
     PUSH --> J1

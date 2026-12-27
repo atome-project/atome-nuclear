@@ -58,8 +58,9 @@ pub use metrics::{
 };
 pub use multicycle::{
     ATOMS_PER_CM3_PER_BARN_CM, CycleOperation, DEFAULT_ASSEMBLY_VOLUME_CM3,
-    DEFAULT_MASS_BALANCE_TOL_REL, FuelBatchInventory, HEAVY_METAL_MIN_Z, JOULE_PER_MEV,
-    MultiCycleChain, MultiCycleDriver, MultiCycleReport, MultiCycleSchedule,
+    DEFAULT_MASS_BALANCE_TOL_REL, FuelBatchInventory, GD_CAPTURE_SIGMA_B, GD_CHAIN_ZAIS,
+    HEAVY_METAL_MIN_Z, JOULE_PER_MEV, MultiCycleChain, MultiCycleDriver,
+    MultiCycleReport, MultiCycleSchedule, OnionRingDepleter, OnionRingStepResult,
     REFERENCE_CHAIN_NUCLIDES, StepKind, StepSummary, build_reference_180_nuclide_chain,
     build_reference_fresh_fuel_inventory,
 };

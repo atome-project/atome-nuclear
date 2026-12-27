@@ -38,14 +38,14 @@ cuda = ["dep:cudarc"]
 
 # runtime
 [dependencies]
-atome-data = { path = "../atome-data", version = "0.1.0" }
-atome-depletion = { path = "../atome-depletion", version = "0.1.0" }
-atome-io = { path = "../atome-io", version = "0.1.0" }
+atome-data = { path = "../atome-data", version = "0.2.0" }
+atome-depletion = { path = "../atome-depletion", version = "0.2.0" }
+atome-io = { path = "../atome-io", version = "0.2.0" }
 atome-kernel.workspace = true
-atome-nuclear-kernel = { path = "../atome-nuclear-kernel", version = "0.1.0" }
+atome-nuclear-kernel = { path = "../atome-nuclear-kernel", version = "0.2.0" }
 atome-mesh.workspace = true
-atome-neutronics = { path = "../atome-neutronics", version = "0.1.0" }
-atome-th = { path = "../atome-th", version = "0.1.0" }
+atome-neutronics = { path = "../atome-neutronics", version = "0.2.0" }
+atome-th = { path = "../atome-th", version = "0.2.0" }
 atome-viz.workspace = true
 sha2 = "0.10"
 thiserror.workspace = true

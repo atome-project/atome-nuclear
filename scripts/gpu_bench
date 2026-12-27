@@ -297,7 +297,7 @@ fi
 
 if [[ "${MODE}" == "sanitize" ]]; then
   # compute-sanitizer slows kernels 10-100x: shrink the default problems (explicit sizes are kept).
-  [[ "${SPX_NZ}" == "40" ]] && SPX_NZ="4"
+  [[ "${SPX_NZ}" == "40" ]] && SPX_NZ="5"
   [[ "${TH_NZ}" == "40" ]] && TH_NZ="4"
   [[ "${CRAM_ZONES}" == "2048" ]] && CRAM_ZONES="64"
   EFFECTIVE_ITERS=1
@@ -368,15 +368,68 @@ case "${MODE}" in
       exit 1
     fi
     # Out-of-bounds / misaligned accesses, shared-memory races, illegal barriers, and reads of
-    # uninitialized device memory, over every kernel the micro bench launches (resident CMFD included).
-    for tool in memcheck racecheck synccheck initcheck; do
-      run_cmd compute-sanitizer --tool "${tool}" --error-exitcode 1 \
-        --log-file "${OUT_DIR}/sanitize_${tool}.log" \
-        -- "${ATOME_BIN}" ${CLI_ARGS[@]+"${CLI_ARGS[@]}"}
-      if [[ "${DRY_RUN}" -eq 0 ]]; then
-        echo "[gpu_bench] compute-sanitizer ${tool}: clean (${OUT_DIR}/sanitize_${tool}.log)"
+    # uninitialized device memory. `memcheck` stays low-RAM on the full micro-bench suite.
+    run_cmd compute-sanitizer --tool memcheck --error-exitcode 1 \
+      --log-file "${OUT_DIR}/sanitize_memcheck.log" \
+      -- "${ATOME_BIN}" ${CLI_ARGS[@]+"${CLI_ARGS[@]}"}
+    if [[ "${DRY_RUN}" -eq 0 ]]; then
+      echo "[gpu_bench] compute-sanitizer memcheck: clean (${OUT_DIR}/sanitize_memcheck.log)"
+    fi
+    if [[ "${EFFECTIVE_KERNELS}" != "all" ]]; then
+      for tool in racecheck synccheck initcheck; do
+        extra_args=()
+        [[ "${tool}" == "racecheck" ]] && extra_args=(--racecheck-report=hazard)
+        run_cmd compute-sanitizer --tool "${tool}" ${extra_args[@]+"${extra_args[@]}"} \
+          --error-exitcode 1 \
+          --log-file "${OUT_DIR}/sanitize_${tool}.log" \
+          -- "${ATOME_BIN}" ${CLI_ARGS[@]+"${CLI_ARGS[@]}"}
+        if [[ "${DRY_RUN}" -eq 0 ]]; then
+          echo "[gpu_bench] compute-sanitizer ${tool}: clean (${OUT_DIR}/sanitize_${tool}.log)"
+        fi
+      done
+    else
+      # Avoid Colab 53 GB host-RAM OOM from monolithic `racecheck` on full-core `profile-gpu`:
+      # run `racecheck`, `synccheck`, and `initcheck` per isolated low-RAM kernel-family test.
+      SANITIZE_TESTS=(
+        gpu_atg_ozaki_tiled_matches_fp64_and_host_bitwise
+        gpu_coarse_primitives_match_host_mirror_bitwise
+        gpu_moc_2d_sweep_matches_cpu_ref
+        gpu_checked_launch_refuses_misuse
+      )
+      if [[ "${DRY_RUN}" -eq 1 ]]; then
+        printf '[dry-run] TEST_BIN=$(cd %s && cargo test --release --no-run --features cuda --lib --locked --message-format=json | ...)\n' \
+          "${ATOME_CUDA_DIR}"
+        for tool in racecheck synccheck initcheck; do
+          extra_flag=""
+          [[ "${tool}" == "racecheck" ]] && extra_flag=" --racecheck-report=hazard"
+          for t in "${SANITIZE_TESTS[@]}"; do
+            printf '[dry-run] ATOME_REQUIRE_GPU=1 compute-sanitizer --tool %s%s --error-exitcode 1 -- "$TEST_BIN" --exact gpu_tests::%s --nocapture >> %s/sanitize_%s.log 2>&1\n' \
+              "${tool}" "${extra_flag}" "${t}" "${OUT_DIR}" "${tool}"
+          done
+        done
+      else
+        TEST_BIN="$(cd "${ATOME_CUDA_DIR}" && \
+          cargo test --release --no-run --features cuda --lib --locked --message-format=json \
+          | grep -o '"executable":"[^"]*atome_cuda-[^"]*"' | tail -n 1 | cut -d'"' -f4)"
+        [[ -n "${TEST_BIN}" && -x "${TEST_BIN}" ]] || {
+          echo "error: failed to locate built atome_cuda test binary" >&2
+          exit 1
+        }
+        for tool in racecheck synccheck initcheck; do
+          extra_args=()
+          [[ "${tool}" == "racecheck" ]] && extra_args=(--racecheck-report=hazard)
+          log_path="${OUT_DIR}/sanitize_${tool}.log"
+          : > "${log_path}"
+          for t in "${SANITIZE_TESTS[@]}"; do
+            printf -- '--- %s: %s ---\n' "${tool}" "${t}" >> "${log_path}"
+            ATOME_REQUIRE_GPU=1 compute-sanitizer --tool "${tool}" \
+              ${extra_args[@]+"${extra_args[@]}"} --error-exitcode 1 \
+              -- "${TEST_BIN}" --exact "gpu_tests::${t}" --nocapture >> "${log_path}" 2>&1
+          done
+          echo "[gpu_bench] compute-sanitizer ${tool}: clean (${log_path})"
+        done
       fi
-    done
+    fi
     ;;
 esac
 

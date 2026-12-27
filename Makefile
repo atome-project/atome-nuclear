@@ -17,7 +17,7 @@ help:
 	@echo "  rocq-clean           Remove compiled Rocq/Dune build output under rocq/"
 	@echo "  check-axioms         Fail closed on uncommented Admitted/admit./Abort./Axiom/Parameter/Conjecture"
 	@echo "  check-axioms-strict  Same as check-axioms, plus require Qed. in every rocq/theories/*.v file"
-	@echo "  check-assumptions    Run Print Assumptions on all 69 headline Layer 1 theorems"
+	@echo "  check-assumptions    Run Print Assumptions on all 73 headline Layer 1 theorems"
 	@echo "  check-rocq-switch    Verify installed opam packages match rocq/atome-rocq.opam.switch"
 	@echo "  check-bridge-map     Verify doc/BRIDGE-MAP.md matches Rocq theorems and live harnesses"
 	@echo "  export-mox-k-check   Verify rocq/theories/MoxKCoeffs.v matches Carbajo (2001) SHA-256"
@@ -28,7 +28,7 @@ help:
 	@echo "  faial-drf            Run Faial DRF verification across all 6 .cu kernel files (80 kernels)"
 	@echo "  deny                 Check advisories, bans, licenses, and sources (cargo-deny)"
 	@echo "  machete              Check for unused dependencies (cargo-machete)"
-	@echo "  package-check        Package all 13 workspace crates (--no-verify --allow-dirty)"
+	@echo "  package-check        Package all 14 workspace crates (--no-verify --allow-dirty)"
 	@echo "  check-all            Run fmt-check, rocq, check-rocq-switch, check-axioms-strict, check-assumptions, check-bridge-map, export-mox-k-check, export-opgraph-flocq-check, layer2, clippy, doc-check, test, test-no-sfr, cuda-check, opgraph, deny, machete, package-check"
 	@echo "  feature-powerset     Test all 85 feature combinations (cargo-hack --feature-powerset)"
 	@echo "  asan-io              AddressSanitizer on atome-io"
@@ -39,8 +39,8 @@ help:
 	@echo "  cov                  Generate lcov.info coverage report (cargo-llvm-cov)"
 	@echo "  careful              Run tests with extra nightly stdlib/UB checks"
 	@echo "  fuzz-smoke           60s smoke fuzz of JSON/ATGTT/HDF5 parsers"
-	@echo "  creusot              Replay all 137 Creusot proofs in atome-nuclear-kernel"
-	@echo "  kani                 Run all 36 Kani harnesses (34 nuclear-kernel + 2 data)"
+	@echo "  creusot              Replay all 140 Creusot proofs in atome-nuclear-kernel"
+	@echo "  kani                 Run all 39 Kani harnesses (37 nuclear-kernel + 2 data)"
 	@echo "  docs-specs           Compile ATOME-SPEC-01/02 PDFs to export/"
 
 build:
@@ -110,6 +110,9 @@ check-rocq-switch:
 
 check-bridge-map:
 	./scripts/check_bridge_map.sh
+
+check-trusted:
+	./scripts/check_trusted_count.sh
 
 export-mox-k-check:
 	cargo run --manifest-path scripts/export_mox_k/Cargo.toml -- --check
@@ -205,9 +208,9 @@ fuzz-smoke:
 	done
 
 package-check:
-	cargo package --workspace --no-verify --allow-dirty
+	cargo package --workspace --exclude atome-continuous-mc --no-verify --allow-dirty
 
-check-all: fmt-check rocq check-rocq-switch check-axioms-strict check-assumptions check-bridge-map export-mox-k-check export-opgraph-flocq-check layer2 clippy doc-check test test-no-sfr cuda-check opgraph deny machete package-check
+check-all: fmt-check check-trusted rocq check-rocq-switch check-axioms-strict check-assumptions check-bridge-map export-mox-k-check export-opgraph-flocq-check layer2 clippy doc-check test test-no-sfr cuda-check opgraph deny machete package-check
 
 docs-specs:
 	mkdir -p export

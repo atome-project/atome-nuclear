@@ -437,18 +437,14 @@ impl DevTables {
                 let bnd_h = if bnd_h_bits_eq(&t.bnd_h, s.bnd_h_src) {
                     Arc::clone(&s.bnd_h)
                 } else {
-                    let bnd_h_flat: Vec<f64> =
-                        t.bnd_h.iter().flat_map(|h| [h[0], h[1]]).collect();
-                    Arc::new(up(stream, &bnd_h_flat, "bnd_h")?)
+                    Arc::new(up(stream, t.bnd_h.as_flattened(), "bnd_h")?)
                 };
                 (prod, f_emit, chi_cell, bnd_h)
             } else {
-                let bnd_h_flat: Vec<f64> =
-                    t.bnd_h.iter().flat_map(|h| [h[0], h[1]]).collect();
                 let prod = Arc::new(up(stream, t.prod, "prod")?);
                 let f_emit = Arc::new(up(stream, f_emit_src, "fission spectrum")?);
                 let chi_cell = Arc::new(up(stream, t.chi_cell, "chi_cell")?);
-                let bnd_h = Arc::new(up(stream, &bnd_h_flat, "bnd_h")?);
+                let bnd_h = Arc::new(up(stream, t.bnd_h.as_flattened(), "bnd_h")?);
                 *slot = Some(SharedConstantXs {
                     prod_src: t.prod,
                     prod: Arc::clone(&prod),
@@ -462,13 +458,11 @@ impl DevTables {
                 (prod, f_emit, chi_cell, bnd_h)
             }
         } else {
-            let bnd_h_flat: Vec<f64> =
-                t.bnd_h.iter().flat_map(|h| [h[0], h[1]]).collect();
             (
                 Arc::new(up(stream, t.prod, "prod")?),
                 Arc::new(up(stream, f_emit_src, "fission spectrum")?),
                 Arc::new(up(stream, t.chi_cell, "chi_cell")?),
-                Arc::new(up(stream, &bnd_h_flat, "bnd_h")?),
+                Arc::new(up(stream, t.bnd_h.as_flattened(), "bnd_h")?),
             )
         };
         Ok(Self {

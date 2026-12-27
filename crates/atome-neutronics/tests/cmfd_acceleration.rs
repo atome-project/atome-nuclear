@@ -2167,7 +2167,7 @@ fn resident_cmfd_cell_level_matches_cpu_cmfd() {
     }
 }
 
-// ---- Generic Wielandt solve (the algorithm the GPU backend runs) --------------------------------
+// - generic wielandt solve section                                                   - //
 
 /// The Wielandt test operators: the resident cores (with and without upscatter), the 19-hex core
 /// in `P1` and a 33-group ECCO-33 core, each with its eigen configuration.

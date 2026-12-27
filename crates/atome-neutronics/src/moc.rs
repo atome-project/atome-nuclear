@@ -50,8 +50,10 @@ mod solver;
 
 pub use coupling_2d1d::{Moc2d1dConfig, Moc2d1dSolution, Moc2d1dSolver};
 pub use geometry::{
-    MocFsrRegion, MocLatticeSpec, MocPinCellSpec, MocRay, MocRaySegment, MocRayTrace,
-    PolarQuadrature, TY3_SIN_THETA, TY3_WEIGHTS, build_cyclic_ray_trace,
+    MocFsrRegion, MocHexLatticeSpec, MocLatticeSpec, MocPinCellSpec, MocRay,
+    MocRaySegment, MocRayTrace, MocSideBc, PolarQuadrature, TY3_SIN_THETA, TY3_WEIGHTS,
+    build_cyclic_ray_trace, build_cyclic_ray_trace_with_bc,
+    build_cyclic_ray_trace_with_options,
 };
 pub use solver::{Moc2dSolver, MocEigenSolution, MocHomogenizedXs, MocSolverConfig};
 

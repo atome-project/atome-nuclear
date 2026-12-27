@@ -31,10 +31,10 @@ use coarse_op::{
 };
 #[allow(unused_imports, reason = "re-exported for sibling cmfd submodules")]
 use collapse::{
-    CellCollapseBuffers, assemble_coarse_group_within_into, canonicalize_sign,
-    canonicalize_sign_meta, collapse_cell_xs_into, compute_boundary_aj,
-    compute_interior_aj, fine_eigen_residual_ws, prolong_multiplicative,
-    validate_eigen_tol,
+    CellCollapseBuffers, assemble_coarse_group_within_into,
+    assemble_coarse_group_within_with_scratch, canonicalize_sign, canonicalize_sign_meta,
+    collapse_cell_xs_into, compute_boundary_aj, compute_interior_aj,
+    fine_eigen_residual_ws, prolong_multiplicative, validate_eigen_tol,
 };
 #[allow(unused_imports, reason = "re-exported for sibling cmfd submodules")]
 use cycle::{

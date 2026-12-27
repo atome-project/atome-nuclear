@@ -227,6 +227,8 @@ impl HostRestrict<'_> {
         scratch: &mut HostRestrictScratch,
         out: &mut CoarseRestriction,
     ) {
+        // Lazily populate `fine_tau0_fm` if the cache was constructed for device-resident solves.
+        let _ = self.cache.ensure_fine_tau0(self.xs);
         collapse_cell_xs_into(
             self.cache,
             self.xs,
@@ -891,17 +893,22 @@ fn build_tables<'a>(
         neighbor.push(to_u32(f.neighbor)?);
         sign.push(s);
     }
-    let mut tau = vec![0.0_f64; cif_fine.len() * ng];
-    let gather = |(t, &(int_idx, _)): (&mut [f64], &(usize, f64))| {
-        t.copy_from_slice(&cache.fine_tau0_fm[int_idx * ng..(int_idx + 1) * ng]);
-    };
-    if tau.len() >= PRECOMPUTE_PAR_MIN_CELL_GROUPS {
-        tau.par_chunks_mut(ng)
-            .zip(cif_fine.par_iter())
-            .for_each(gather);
+    let tau = if cache.fine_tau0_fm.is_empty() {
+        super::mesh_cache::cif_face_conductances(&cache.interior_faces, cif_fine, xs)?
     } else {
-        tau.chunks_mut(ng).zip(cif_fine).for_each(gather);
-    }
+        let mut tau = vec![0.0_f64; cif_fine.len() * ng];
+        let gather = |(t, &(int_idx, _)): (&mut [f64], &(usize, f64))| {
+            t.copy_from_slice(&cache.fine_tau0_fm[int_idx * ng..(int_idx + 1) * ng]);
+        };
+        if tau.len() >= PRECOMPUTE_PAR_MIN_CELL_GROUPS {
+            tau.par_chunks_mut(ng)
+                .zip(cif_fine.par_iter())
+                .for_each(gather);
+        } else {
+            tau.chunks_mut(ng).zip(cif_fine).for_each(gather);
+        }
+        tau
+    };
     let coarse = agg.coarse();
     let cif_area = coarse.interior_faces.iter().map(|f| f.area).collect();
     let mut bnd_owner = Vec::with_capacity(cache.boundary_faces.len());
@@ -1239,19 +1246,14 @@ where
         return Err(NeutronicsError::InvalidInput(why.to_string()));
     }
     let group_map = CoarseGroupMap::build(op.n_groups, cmfd_cfg.group_mode)?;
-    let cache = CmfdMeshCache::build_without_ilu(
-        mesh,
-        xs,
-        op.mode,
-        &group_map,
-        dir,
-        op.cell_pattern(),
-    )?;
+    let topo = super::CmfdMeshTopology::build(mesh, op.cell_pattern(), false)?;
+    let cache =
+        CmfdMeshCache::from_topology_resident(mesh, &topo, xs, op.mode, &group_map, dir)?;
     let spatial_agg = match partition {
         Some(part) => SpatialAgg::from_partition(part.clone(), cache.n_cells)?,
         None => SpatialAgg::uniform(cache.n_cells, cmfd_cfg.spatial_block.max(1))?,
     };
-    let mut agg = AggState::build(
+    let mut agg = AggState::build_resident(
         mesh,
         &cache,
         group_map.n_coarse,

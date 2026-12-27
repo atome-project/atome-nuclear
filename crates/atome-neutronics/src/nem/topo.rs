@@ -13,7 +13,7 @@ use super::dhat::NemStaticsCache;
 use crate::NeutronicsError;
 use crate::sp3::MeshSparsityPattern;
 
-// === Mesh Sparsity & Directional Topology ===
+// - mesh sparsity and directional topology                                           - //
 
 // - face slot enum section                                                           - //
 

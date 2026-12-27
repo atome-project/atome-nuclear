@@ -878,9 +878,155 @@ pub fn calibrate_tri1_mesh_sph(
     })
 }
 
-// ------------------------------------------------------------------------------------ //
+/// Heterogeneous Monte Carlo / fine-transport reference tallies per `(region, group)`
+/// used to calibrate heterogeneous SPH factors and control-rod equivalence (`cmp_het` /
+/// `cmp_het_ari`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeterogeneousRefTallies {
+    /// Number of distinct homogenized regions.
+    pub n_regions: usize,
+    /// Number of energy groups.
+    pub n_groups: usize,
+    /// Reference eigenvalue `k_eff` from heterogeneous transport / CE Monte Carlo.
+    pub k_ref: f64,
+    /// Flat `[n_regions * n_groups]` volume-integrated reference flux `phi_ref`.
+    pub flux_ref: Vec<f64>,
+    /// Flat `[n_regions * n_groups]` reference absorption reaction rate `R_a`.
+    pub abs_rate_ref: Vec<f64>,
+    /// Optional reference fission production rate `nu * R_f`.
+    pub nuf_rate_ref: Vec<f64>,
+}
+
+/// Result of heterogeneous control-rod bank equivalence (`cmp_het` / `cmp_het_ari`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlRodEquivalence {
+    /// Reference rod worth `(1/k_aro - 1/k_ari) * 1e5` `[pcm]`.
+    pub worth_ref_pcm: f64,
+    /// Equivalent homogenized rod worth after SPH calibration `[pcm]`.
+    pub worth_hom_pcm: f64,
+    /// Residual rod-worth mismatch `worth_hom_pcm - worth_ref_pcm` `[pcm]`.
+    pub worth_err_pcm: f64,
+    /// Converged per-`(region, group)` heterogeneous SPH factors `mu_{r,g}`.
+    pub mu_rg: Vec<f64>,
+    /// Final max relative reaction-rate mismatch across active `(region, group)` bins.
+    pub max_rel_rate_err: f64,
+    /// Number of SPH fixed-point iterations executed.
+    pub iterations: usize,
+}
+
+/// Calibrates heterogeneous Superhomogenization (SPH) factors `mu_{r,g}` matching
+/// reference heterogeneous reaction rates (`cmp_het`) using verified clamping (`C61`).
+///
+/// # Errors
+/// Returns [`NeutronicsError::InvalidInput`] on shape mismatches or non-positive inputs.
+pub fn calibrate_heterogeneous_sph(
+    tallies: &HeterogeneousRefTallies,
+    hom_flux_eval: impl Fn(&[f64]) -> Result<(f64, Vec<f64>), NeutronicsError>,
+    mu_min: f64,
+    mu_max: f64,
+    damping: f64,
+    max_iters: usize,
+    tol_rel: f64,
+) -> Result<(Vec<f64>, f64, f64, usize), NeutronicsError> {
+    let n = tallies.n_regions * tallies.n_groups;
+    if n == 0 || tallies.flux_ref.len() != n || tallies.abs_rate_ref.len() != n {
+        return Err(NeutronicsError::InvalidInput(
+            "HeterogeneousRefTallies shape mismatch".to_owned(),
+        ));
+    }
+    if !tallies.k_ref.is_finite()
+        || tallies.k_ref <= 0.0
+        || damping <= 0.0
+        || damping > 1.0
+    {
+        return Err(NeutronicsError::InvalidInput(
+            "invalid k_ref or damping for calibrate_heterogeneous_sph".to_owned(),
+        ));
+    }
+    let mut mu = vec![1.0_f64; n];
+    let mut last_k = tallies.k_ref;
+    let mut max_err = 0.0_f64;
+    let mut iters = 0_usize;
+    for it in 1..=max_iters.max(1) {
+        iters = it;
+        let (k_hom, phi_hom) = hom_flux_eval(&mu)?;
+        last_k = k_hom;
+        if phi_hom.len() != n {
+            return Err(NeutronicsError::InvalidInput(
+                "hom_flux_eval returned wrong length".to_owned(),
+            ));
+        }
+        let mut next_mu = mu.clone();
+        max_err = 0.0;
+        let mut max_delta = 0.0_f64;
+        for i in 0..n {
+            let pr = tallies.flux_ref[i];
+            let ph = phi_hom[i];
+            if pr > MIN_SPH_FLUX && ph > MIN_SPH_FLUX {
+                let err = ((mu[i] * ph) / pr - 1.0).abs();
+                max_err = max_err.max(err);
+                let target = pr / ph;
+                let damped = mu[i] * (1.0 - damping) + target * damping;
+                let clamped =
+                    atome_nuclear_kernel::self_shielding::sph_factor_clamped_f64(
+                        damped, mu_min, mu_max,
+                    )
+                    .map_err(|e| NeutronicsError::InvalidInput(e.to_string()))?;
+                max_delta = max_delta.max((clamped / mu[i] - 1.0).abs());
+                next_mu[i] = clamped;
+            }
+        }
+        mu = next_mu;
+        if max_delta <= tol_rel && max_err <= tol_rel {
+            break;
+        }
+    }
+    Ok((mu, last_k, max_err, iters))
+}
+
+/// Evaluates control-rod equivalence (`cmp_het_ari`) by calibrating heterogeneous SPH
+/// factors for the all-rods-in (`ARI`) state relative to an all-rods-out (`ARO`) baseline.
+///
+/// # Errors
+/// Propagates calibration errors or invalid eigenvalues.
+pub fn evaluate_control_rod_equivalence(
+    k_aro_ref: f64,
+    tallies_ari: &HeterogeneousRefTallies,
+    hom_ari_eval: impl Fn(&[f64]) -> Result<(f64, Vec<f64>), NeutronicsError>,
+    mu_min: f64,
+    mu_max: f64,
+) -> Result<ControlRodEquivalence, NeutronicsError> {
+    if !k_aro_ref.is_finite()
+        || k_aro_ref <= 0.0
+        || !tallies_ari.k_ref.is_finite()
+        || tallies_ari.k_ref <= 0.0
+    {
+        return Err(NeutronicsError::InvalidInput(
+            "invalid eigenvalues for evaluate_control_rod_equivalence".to_owned(),
+        ));
+    }
+    let (mu_rg, k_ari_hom, max_rel_rate_err, iterations) = calibrate_heterogeneous_sph(
+        tallies_ari,
+        hom_ari_eval,
+        mu_min,
+        mu_max,
+        0.7,
+        25,
+        1.0e-5,
+    )?;
+    let worth_ref_pcm = (1.0 / k_aro_ref - 1.0 / tallies_ari.k_ref) * 1.0e5;
+    let worth_hom_pcm = (1.0 / k_aro_ref - 1.0 / k_ari_hom) * 1.0e5;
+    Ok(ControlRodEquivalence {
+        worth_ref_pcm,
+        worth_hom_pcm,
+        worth_err_pcm: worth_hom_pcm - worth_ref_pcm,
+        mu_rg,
+        max_rel_rate_err,
+        iterations,
+    })
+}
+
 // - tests section                                                                    - //
-// ------------------------------------------------------------------------------------ //
 
 #[cfg(test)]
 mod tests {

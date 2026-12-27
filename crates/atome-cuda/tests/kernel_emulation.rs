@@ -53,9 +53,9 @@ use atome_neutronics::{
     solve_eigenvalue_cmfd_resident_partitioned,
 };
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Emulator: C++ build of the kernel source + a script runner
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 // - tests section                                                                    - //
 
@@ -674,9 +674,9 @@ fn sum_partials3(p: &[f64], n: usize) -> [f64; 3] {
     s
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Fixtures
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 struct Lcg(u64);
 
@@ -907,9 +907,9 @@ fn core(
     (mesh, xs, op, cfg)
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Coarse-solver kernels against `HostCoarseLinAlg`
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 #[test]
 fn emulated_coarse_kernels_match_host_mirror_bitwise() {
@@ -1087,9 +1087,9 @@ fn emulated_coarse_kernels_match_host_mirror_bitwise() {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Reductions against the device-order mirror
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 #[test]
 fn emulated_reductions_match_blocked_mirror_bitwise() {
@@ -1180,9 +1180,9 @@ fn emulated_reductions_match_blocked_mirror_bitwise() {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Restriction, fission, prolongation and flat start against the CPU
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 /// Owned copy of the restriction tables of a resident solve.
 #[derive(Default, Clone)]
@@ -1723,9 +1723,9 @@ fn emulation_covers_every_resident_kernel() {
     assert_eq!(resident.len(), tested.len());
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Fused PCG kernels against the five-launch sequence
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 /// Reduction grid of the device PCG (`checked_grid_1d(n_cells, 256)` clamped to 512 blocks).
 fn pcg_grid(n_cells: usize) -> usize {
@@ -2025,9 +2025,9 @@ fn emulated_fused_pcg_matches_five_launch_sequence_bitwise() {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Lane-batched PCG kernels against single-lane runs
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 /// The BSR matrix of `base` with `shift` added to the diagonal entries of its diagonal blocks
 /// (still SPD), for lanes with distinct operators on one pattern.
@@ -3135,6 +3135,227 @@ fn emulated_subchannel_th_and_pin_tdma_match_cpu() {
     }
     eprintln!(
         "[emu] subchannel_th MOX-271 (coalesced + dynamic shmem + parallel reductions): dt_na={dt_na:.2e} K, dt_fmax={dt_fmax:.2e} K"
+    );
+}
+
+/// Verifies the mixed-precision `f32 -> f64` pin TDMA warm-up path activated under
+/// `PinSolverConfig::verification()` (`picard_tol_k = 1e-11 K`, `max_picard_iters = 64`).
+#[test]
+fn emulated_subchannel_pin_tdma_mixed_precision_matches_cpu_verification_tol() {
+    use atome_cuda::subchannel_gpu::{
+        transpose_sa_device_to_item_axial, transpose_sa_item_axial_to_device,
+    };
+    use atome_data::{Kelvin, Pascal};
+    use atome_nuclear_kernel::subchannel::ct_wire_mixing_f64;
+    use atome_th::{
+        Clad316TiSpec, CoolantEos, GapModel, MoxFuelSpec, NusseltModel, PinGeometry,
+        PinSolverConfig, RadialMesh, SodiumFinkLeibowitz, SubchannelAssemblySpec,
+        SubchannelConfig, SubchannelGraph, compute_subchannel_flow_split,
+        solve_subchannel_assembly_steady,
+    };
+    let Some(emu) = emulator() else {
+        return;
+    };
+
+    let nz = 2_usize;
+    let graph = SubchannelGraph::hex_271_pin().unwrap();
+    let spec = SubchannelAssemblySpec {
+        graph,
+        dz_m: vec![0.15_f64; nz],
+        k_orif_inlet: 16.5,
+        boiling_margin_k: 10.0,
+        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_mox_pin(16, 6)).unwrap(),
+        fuel: MoxFuelSpec::oxide_sfr_inner(),
+        clad: Clad316TiSpec::default(),
+        gap: GapModel::default(),
+        nusselt: NusseltModel::SchadModified,
+    };
+    let g = &spec.graph;
+    let cfg = SubchannelConfig {
+        pin_cfg: PinSolverConfig::verification(),
+        ..SubchannelConfig::default()
+    };
+    let mdot_sa = 95.0_f64;
+    let t_in = 668.15_f64;
+    let p_out = 2.0e5_f64;
+    let mut pin_power = vec![0.0_f64; g.n_pins * nz];
+    for p in 0..g.n_pins {
+        let tilt = 1.0 + 0.15 * (usize_to_f64(p) / usize_to_f64(g.n_pins) - 0.5);
+        for iz in 0..nz {
+            pin_power[p * nz + iz] = 2_500.0 * tilt * (0.8 + 0.1 * usize_to_f64(iz));
+        }
+    }
+    let cpu =
+        solve_subchannel_assembly_steady(&spec, &pin_power, mdot_sa, t_in, p_out, &cfg)
+            .unwrap();
+
+    let adj_gap_over_dist: Vec<f64> = g
+        .adj_gap_width_m
+        .iter()
+        .zip(&g.adj_centroid_dist_m)
+        .map(|(&gw, &d)| gw / d)
+        .collect();
+    let eos = SodiumFinkLeibowitz;
+    let rho_in = eos.density(Kelvin::new(t_in), Pascal::new(p_out)).unwrap();
+    let mu_in = eos
+        .viscosity(Kelvin::new(t_in), Pascal::new(p_out))
+        .unwrap();
+    let (x_split, m_sub) =
+        compute_subchannel_flow_split(g, mdot_sa, rho_in, mu_in).unwrap();
+    let u_b = mdot_sa / (rho_in * g.bundle.a_flow_m2);
+    let re_b = rho_in * u_b * g.bundle.d_h_m / mu_in;
+    let (eps1, c1l, kap) = ct_wire_mixing_f64(
+        re_b,
+        g.bundle.p_over_d,
+        g.bundle.hw_over_d,
+        g.bundle.d_wire_m / g.bundle.d_pin_m,
+        g.pin_wall_dist_m / g.bundle.d_pin_m,
+    )
+    .unwrap();
+    let mix = [eps1, c1l, kap, u_b * x_split[0], u_b * x_split[1]];
+    let delta_gap_m = match spec.gap {
+        GapModel::RossStoute(rp) => rp.delta_gap_m,
+        GapModel::Constant(_) => panic!("expected RossStoute"),
+    };
+    let pwr_dev = transpose_sa_item_axial_to_device(1, g.n_pins, nz, &pin_power);
+
+    let mut sc = Script::new("subchannel_mox271_verif");
+    let b_adj_rp = sc.i32s(emu, &g.adj_row_ptr);
+    let b_adj_ci = sc.i32s(emu, &g.adj_col_idx);
+    let b_gap_d = sc.f64s(emu, &adj_gap_over_dist);
+    let b_gw = sc.f64s(emu, &g.adj_gap_width_m);
+    let b_sw = sc.i8s(emu, &g.adj_swirl_dir);
+    let b_sp_rp = sc.i32s(emu, &g.sub_pin_row_ptr);
+    let b_sp_ci = sc.i32s(emu, &g.sub_pin_col_idx);
+    let b_sp_w = sc.f64s(emu, &g.sub_pin_weight);
+    let b_dz = sc.f64s(emu, &spec.dz_m);
+    let b_pwr = sc.f64s(emu, &pwr_dev);
+    let b_msub = sc.f64s(emu, &m_sub);
+    let b_mix = sc.f64s(emu, &mix);
+    let b_tin = sc.f64s(emu, &[t_in]);
+    let b_h_sub = sc.zeros(g.n_sub * nz);
+    let b_t_sub = sc.zeros(g.n_sub * nz);
+    let b_hconv = sc.zeros(nz);
+
+    sc.launch(
+        "subchannel_axial_march_block_f64",
+        1,
+        256,
+        &[
+            Arg::I(1),
+            Arg::I(i32_of(g.n_sub)),
+            Arg::I(i32_of(nz)),
+            Arg::D(g.d_h_m[0]),
+            Arg::D(g.bundle.a_flow_m2),
+            Arg::D(g.bundle.d_h_m),
+            Arg::D(g.bundle.p_over_d),
+            Arg::I(0),
+            Arg::D(0.0),
+            Arg::B(b_adj_rp),
+            Arg::B(b_adj_ci),
+            Arg::B(b_gap_d),
+            Arg::B(b_gw),
+            Arg::B(b_sw),
+            Arg::B(b_sp_rp),
+            Arg::B(b_sp_ci),
+            Arg::B(b_sp_w),
+            Arg::I(i32_of(g.n_pins)),
+            Arg::B(b_dz),
+            Arg::B(b_pwr),
+            Arg::B(b_msub),
+            Arg::B(b_mix),
+            Arg::B(b_tin),
+            Arg::I(i32::from(cfg.enable_wire_mixing)),
+            Arg::I(i32::from(cfg.enable_edge_swirl)),
+            Arg::I(i32::from(cfg.enable_conduction)),
+            Arg::D(cfg.layer_tol_rel),
+            Arg::B(b_h_sub),
+            Arg::B(b_t_sub),
+            Arg::B(b_hconv),
+        ],
+    );
+
+    let b_ps_rp = sc.i32s(emu, &g.pin_sub_row_ptr);
+    let b_ps_ci = sc.i32s(emu, &g.pin_sub_col_idx);
+    let b_ps_w = sc.f64s(emu, &g.pin_sub_weight);
+    let b_s_area = sc.f64s(emu, &spec.pin_mesh.area);
+    let b_s_dr = sc.f64s(emu, &spec.pin_mesh.dr);
+    let b_f_r = sc.f64s(emu, &spec.pin_mesh.r_hi);
+    let b_favg = sc.zeros(g.n_pins * nz);
+    let b_fmax = sc.zeros(g.n_pins * nz);
+    let b_ci = sc.zeros(g.n_pins * nz);
+    let b_co = sc.zeros(g.n_pins * nz);
+    let nr = spec.pin_mesh.geom.n_radial();
+    let nf = spec.pin_mesh.geom.n_fuel;
+    let x_stoich = 2.0 - spec.fuel.om_ratio;
+    sc.launch(
+        "subchannel_pin_tdma_f64",
+        g.n_pins.div_ceil(128),
+        128,
+        &[
+            Arg::I(1),
+            Arg::I(i32_of(g.n_pins)),
+            Arg::I(i32_of(g.n_sub)),
+            Arg::I(i32_of(nz)),
+            Arg::I(i32_of(nr)),
+            Arg::I(i32_of(nf)),
+            Arg::D(spec.pin_mesh.geom.r_fo_m),
+            Arg::D(spec.pin_mesh.geom.r_ci_m),
+            Arg::D(spec.pin_mesh.geom.r_co_m),
+            Arg::D(spec.pin_mesh.area_fuel),
+            Arg::D(delta_gap_m),
+            Arg::D(x_stoich),
+            Arg::D(spec.fuel.porosity),
+            Arg::D(spec.fuel.burnup_gwd_thm),
+            Arg::D(cfg.pin_cfg.picard_tol_k),
+            Arg::I(i32_of(cfg.pin_cfg.max_picard_iters)),
+            Arg::B(b_ps_rp),
+            Arg::B(b_ps_ci),
+            Arg::B(b_ps_w),
+            Arg::B(b_s_area),
+            Arg::B(b_s_dr),
+            Arg::B(b_f_r),
+            Arg::B(b_dz),
+            Arg::B(b_pwr),
+            Arg::B(b_t_sub),
+            Arg::B(b_hconv),
+            Arg::B(b_favg),
+            Arg::B(b_fmax),
+            Arg::B(b_ci),
+            Arg::B(b_co),
+        ],
+    );
+    sc.dump(emu, "fmax", b_fmax);
+    sc.dump(emu, "ci", b_ci);
+    sc.dump(emu, "co", b_co);
+    let out = sc.run(emu);
+
+    let fmax_host = transpose_sa_device_to_item_axial(1, g.n_pins, nz, &out["fmax"]);
+    let ci_host = transpose_sa_device_to_item_axial(1, g.n_pins, nz, &out["ci"]);
+    let co_host = transpose_sa_device_to_item_axial(1, g.n_pins, nz, &out["co"]);
+    let dt_fmax = fmax_host
+        .iter()
+        .zip(&cpu.t_fuel_max_pin_k)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    let dt_ci = ci_host
+        .iter()
+        .zip(&cpu.t_clad_in_pin_k)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    let dt_co = co_host
+        .iter()
+        .zip(&cpu.t_clad_out_pin_k)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    assert!(
+        dt_fmax <= 1.0e-8,
+        "verif pin TDMA dt_fmax={dt_fmax:e} > 1e-8 K"
+    );
+    assert!(dt_ci <= 1.0e-8, "verif pin TDMA dt_ci={dt_ci:e} > 1e-8 K");
+    assert!(dt_co <= 1.0e-8, "verif pin TDMA dt_co={dt_co:e} > 1e-8 K");
+    eprintln!(
+        "[emu] subchannel_th MOX-271 verification tol (1e-11 K, f32->f64): dt_fmax={dt_fmax:.2e} K, dt_ci={dt_ci:.2e} K, dt_co={dt_co:.2e} K"
     );
 }
 

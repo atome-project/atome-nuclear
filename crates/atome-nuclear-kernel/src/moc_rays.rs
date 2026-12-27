@@ -223,7 +223,7 @@ pub fn moc_attenuation_lut(tau: f64) -> Result<f64, SolverErr> {
 
 // - functions section                                                                - //
 
-// === C53: Azimuthal Quadrature, Pairing Involution & Track Counts ===
+// - c53 azimuthal quadrature, pairing involution, and track counts                   - //
 
 /// Computes the full-circle azimuthal angle count `2 * n_half` (`>= 2`, even), returning `None`
 /// if `n_half == 0` or `n_half > MOC_MAX_N_HALF` (`C53`).
@@ -359,7 +359,7 @@ pub fn adjust_cyclic_ray_spacing(
     Ok((nx, ny, theta_eff, delta_eff))
 }
 
-// === C54: CSR Ray-Segment Table, Attenuation & Volume Renormalization ===
+// - c54 csr ray-segment table, attenuation, and volume renormalization               - //
 
 /// Logic predicate for a valid CSR MOC ray-to-segment table (`C54`).
 #[logic(open)]

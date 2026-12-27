@@ -4,20 +4,20 @@ version = 4
 
 [[package]]
 name = "atome-opgraph"
-version = "0.1.0"
+version = "0.2.0"
 
 [[patch.unused]]
 name = "atome-kernel"
-version = "0.1.0"
+version = "0.2.0"
 
 [[patch.unused]]
 name = "atome-mesh"
-version = "0.1.0"
+version = "0.2.0"
 
 [[patch.unused]]
 name = "atome-uq"
-version = "0.1.0"
+version = "0.2.0"
 
 [[patch.unused]]
 name = "atome-viz"
-version = "0.1.0"
+version = "0.2.0"

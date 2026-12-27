@@ -25,7 +25,7 @@ use crate::krylov::{
 };
 use crate::sp3::{TransportMode, WithinGroupOperator};
 
-// === Within-Group Preconditioners & Flat Scattering ===
+// - within-group preconditioners and flat scattering                                 - //
 
 // - enumerations section                                                             - //
 

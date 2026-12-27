@@ -368,6 +368,25 @@ impl Hdf5File {
         Ok((shape, buf))
     }
 
+    /// Reads a signed 32-bit integer scalar (`[]` or `[1]`).
+    pub(crate) fn read_i32_scalar(&self, h5_path: &str) -> Result<i32, IoError> {
+        let cstr = CString::new(h5_path)
+            .map_err(|_| IoError::InvalidInput("invalid HDF5 path".to_string()))?;
+        let mut val: i32 = 0;
+        let _guard = lock_hdf5();
+        // ---------------------------------- UNSAFE ---------------------------------- //
+        // SAFETY: `val` points to a valid initialized `i32` and `HDF5_LOCK` is held.
+        let rc =
+            unsafe { atome_h5_read_i32_scalar(self.fid, cstr.as_ptr(), &raw mut val) };
+        // ---------------------------------- UNSAFE ---------------------------------- //
+        if rc != 0 {
+            return Err(IoError::Hdf5(format!(
+                "failed to read i32 scalar dataset '{h5_path}'"
+            )));
+        }
+        Ok(val)
+    }
+
     /// Reads a signed integer scalar (`[]` or `[1]`), trying `i64` first and
     /// widening `i32` for `OpenMC` statepoint compatibility.
     pub(crate) fn read_i64_scalar(&self, h5_path: &str) -> Result<i64, IoError> {

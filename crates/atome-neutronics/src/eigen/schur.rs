@@ -8,7 +8,7 @@ use atome_kernel::cast::usize_to_f64;
 use crate::NeutronicsError;
 use crate::krylov::dot;
 
-// === Small Dense Hessenberg & Real Schur Helpers for Krylov-Schur (m <= 30) ===
+// - small dense hessenberg and real schur helpers section                            - //
 
 // - dense matrix type section                                                        - //
 

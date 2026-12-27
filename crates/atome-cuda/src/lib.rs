@@ -46,8 +46,9 @@ pub use error::{CudaError, Result as CudaResult};
 #[cfg(feature = "cuda")]
 pub use atg_gpu::GpuAtgInt8Engine;
 pub use atg_gpu::{
-    AtgGemmCert, AtgGemmMode, AtgInt8BenchRow, build_deterministic_gemm_inputs,
-    format_atg_int8_csv, write_atg_int8_csv,
+    ATG_DP4A_MAX_SLICES, ATG_TILED_MIN_DIM, AtgGemmCert, AtgGemmMode, AtgInt8BenchRow,
+    build_deterministic_gemm_inputs, format_atg_int8_csv, resolve_atg_gemm_mode,
+    write_atg_int8_csv,
 };
 #[cfg(feature = "cuda")]
 pub use context::CudaRuntime;

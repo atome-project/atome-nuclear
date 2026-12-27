@@ -9,7 +9,7 @@ Sole filesystem, HDF5, JSON, and cryptographic integrity boundary for **[`atome-
 - **One-way dependency boundary:** no physics, mesh, neutronics, depletion, or thermal-hydraulics crate may depend on `atome-io`; only top-level drivers (`atome-sdk`, `atome-cli`) call it.
 - **Sole C FFI boundary:** `src/hdf5.rs` wraps `c/hdf5_shim.c` (`libhdf5`) behind a single-owner `!Send`/`!Sync` RAII handle (`Hdf5File`) serialized by a global mutex (`HDF5_LOCK`).
 - **Fail-closed security & integrity checks:**
-  - `manifest.json` reads are hard-capped at `MAX_MANIFEST_BYTES` (`64 KiB`); `CoreMap` JSON reads at `MAX_CORE_MAP_BYTES` (`16 MiB`); scattering Legendre order at `MAX_LEGENDRE_ORDER` (`16`); HDF5 dataset allocations at `MAX_DATASET_ELEMS` (`512 MiB` for `f64`).
+  - `manifest.json` reads are hard-capped at `MAX_MANIFEST_BYTES` (`4 MiB`); `CoreMap` JSON reads at `MAX_CORE_MAP_BYTES` (`16 MiB`); scattering Legendre order at `MAX_LEGENDRE_ORDER` (`16`); HDF5 dataset allocations at `MAX_DATASET_ELEMS` (`512 MiB` for `f64`).
   - `NuclearDataBundle` loading streams SHA-256 over the open file descriptor, opens `bundle.h5` via `libhdf5`, and cross-checks `fstat` `(dev, ino, size)` across the OS descriptor and `libhdf5` `H5FD_SEC2` handle to prevent `TOCTOU` file swaps.
   - `c/hdf5_shim.c` validates exact HDF5 datatype class, byte width, integer sign, rank, dimensions, and element counts inside single-open `H5Dopen2` calls before copying into Rust buffers.
 
@@ -30,7 +30,7 @@ Sole filesystem, HDF5, JSON, and cryptographic integrity boundary for **[`atome-
 ## Examples
 
 ```rust
-assert_eq!(atome_io::MAX_MANIFEST_BYTES, 64 * 1024);
+assert_eq!(atome_io::MAX_MANIFEST_BYTES, 4 * 1024 * 1024);
 assert_eq!(atome_io::MAX_LEGENDRE_ORDER, 16);
 assert!(atome_io::parse_manifest_bytes(b"").is_err());
 

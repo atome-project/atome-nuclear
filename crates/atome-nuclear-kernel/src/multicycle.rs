@@ -43,7 +43,7 @@ pub const MAX_MASS_NUMBER: u16 = 300;
 
 // - functions section                                                                - //
 
-// === C55: Multi-Cycle Shuffle Map Validation ===
+// - c55 multi-cycle shuffle map validation                                           - //
 
 /// Logic predicate asserting `source_slots` has length `n_assemblies`, every entry is either
 /// [`FRESH_FUEL_SLOT`] or `< n_assemblies`, and non-fresh entries are pairwise distinct (`C55`).
@@ -101,7 +101,7 @@ pub fn validate_shuffle_map(n_assemblies: usize, source_slots: &[u32]) -> bool {
     true
 }
 
-// === C56: Isotope Chain Mass Numbers & Nucleon Conservation ===
+// - c56 isotope chain mass numbers and nucleon conservation                          - //
 
 /// Logic predicate asserting `n_nuclides > 0`, `mass_numbers.len() == n_nuclides`, and every
 /// nucleon mass number lies in `[1, MAX_MASS_NUMBER]` (`C56`).

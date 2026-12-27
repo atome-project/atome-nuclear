@@ -233,7 +233,7 @@ fn build_2g_downscatter_core() -> (RzMesh, MacroXsField) {
     (mesh, xs)
 }
 
-// === Item 1: Thermal Upscatter ===
+// - item 1 thermal upscatter section                                                 - //
 
 #[test]
 fn stiff_thermal_upscatter_fvm_sp3_and_p1_wielandt_and_krylov_schur() {
@@ -408,7 +408,7 @@ fn downscatter_bit_identical_for_allow_upscatter_false_and_true() {
     assert!((r1.keff - r3.keff).abs() < 1.0e-12);
 }
 
-// === Item 2: Assembly Discontinuity Factors (ADF) ===
+// - item 2 assembly discontinuity factors section                                    - //
 
 #[test]
 fn adf_unity_matches_none_bit_exact_fvm_and_nem() {
@@ -816,7 +816,7 @@ fn adf_fail_closed_validation() {
     assert!(solve_two_node_sp3_current_with_adf(&n0, &n0, f64::NAN, 1.0).is_err());
 }
 
-// === Item 3: Critical Soluble Boron Search ===
+// - item 3 critical soluble boron search section                                     - //
 
 #[test]
 fn boron_analytical_2g_critical_ppm_exact_recovery() {

@@ -623,9 +623,12 @@ impl<'a> Moc2dSolver<'a> {
                 let scale = norm_new.abs().max(old.abs()).max(1.0e-15);
                 max_rel_f = max_rel_f.max(diff / scale);
             }
-            // Scale flux consistently with the normalized Picard fission source.
+            // Scale flux and angular boundary fluxes consistently with normalized source.
             for f in &mut flux {
                 *f *= inv_f;
+            }
+            for p in &mut ws.psi_cur {
+                *p *= inv_f;
             }
             let dk_rel = (keff_new - keff).abs() / keff_new.abs().max(1.0e-15);
             keff = keff_new;
@@ -888,13 +891,25 @@ impl<'a> Moc2dSolver<'a> {
                         let ray = &rays[r_idx];
                         let ov = &local_out[loc_r * 6..loc_r * 6 + 6];
                         let f_out = ray.fwd_next_ray * 2 + usize::from(ray.fwd_next_dir);
-                        psi_next[f_out] = ov[0];
-                        psi_next[p1_off + f_out] = ov[1];
-                        psi_next[p2_off + f_out] = ov[2];
+                        if ray.fwd_vacuum {
+                            psi_next[f_out] = 0.0;
+                            psi_next[p1_off + f_out] = 0.0;
+                            psi_next[p2_off + f_out] = 0.0;
+                        } else {
+                            psi_next[f_out] = ov[0];
+                            psi_next[p1_off + f_out] = ov[1];
+                            psi_next[p2_off + f_out] = ov[2];
+                        }
                         let b_out = ray.bwd_next_ray * 2 + usize::from(ray.bwd_next_dir);
-                        psi_next[b_out] = ov[3];
-                        psi_next[p1_off + b_out] = ov[4];
-                        psi_next[p2_off + b_out] = ov[5];
+                        if ray.bwd_vacuum {
+                            psi_next[b_out] = 0.0;
+                            psi_next[p1_off + b_out] = 0.0;
+                            psi_next[p2_off + b_out] = 0.0;
+                        } else {
+                            psi_next[b_out] = ov[3];
+                            psi_next[p1_off + b_out] = ov[4];
+                            psi_next[p2_off + b_out] = ov[5];
+                        }
                     }
                 }
             } else {
@@ -916,13 +931,25 @@ impl<'a> Moc2dSolver<'a> {
                         flux_out,
                     );
                     let f_out = ray.fwd_next_ray * 2 + usize::from(ray.fwd_next_dir);
-                    psi_next[f_out] = ov[0];
-                    psi_next[p1_off + f_out] = ov[1];
-                    psi_next[p2_off + f_out] = ov[2];
+                    if ray.fwd_vacuum {
+                        psi_next[f_out] = 0.0;
+                        psi_next[p1_off + f_out] = 0.0;
+                        psi_next[p2_off + f_out] = 0.0;
+                    } else {
+                        psi_next[f_out] = ov[0];
+                        psi_next[p1_off + f_out] = ov[1];
+                        psi_next[p2_off + f_out] = ov[2];
+                    }
                     let b_out = ray.bwd_next_ray * 2 + usize::from(ray.bwd_next_dir);
-                    psi_next[b_out] = ov[3];
-                    psi_next[p1_off + b_out] = ov[4];
-                    psi_next[p2_off + b_out] = ov[5];
+                    if ray.bwd_vacuum {
+                        psi_next[b_out] = 0.0;
+                        psi_next[p1_off + b_out] = 0.0;
+                        psi_next[p2_off + b_out] = 0.0;
+                    } else {
+                        psi_next[b_out] = ov[3];
+                        psi_next[p1_off + b_out] = ov[4];
+                        psi_next[p2_off + b_out] = ov[5];
+                    }
                 }
             }
         } else {
@@ -945,6 +972,52 @@ impl<'a> Moc2dSolver<'a> {
         for fsr in 0..n_fsr {
             flux_out[fsr] = q_bar[fsr] + flux_out[fsr] * inv_sig_t_vol[fsr];
         }
+    }
+
+    /// Computes 4-side assembly discontinuity factor estimates `[west, east, south, north]`
+    /// per energy group from the outermost pin-cell ring fluxes divided by the slice-mean
+    /// scalar flux.
+    #[must_use]
+    pub fn compute_surface_adfs(&self, flux: &[f64], n_groups: usize) -> Vec<[f64; 4]> {
+        let nx = self.trace.nx;
+        let ny = self.trace.ny;
+        let mut avg = vec![0.0_f64; n_groups];
+        let mut vol_tot = 0.0_f64;
+        let mut side_sum = vec![[0.0_f64; 4]; n_groups];
+        let mut side_vol = [0.0_f64; 4];
+        for (fsr, reg) in self.trace.regions.iter().enumerate() {
+            let v = reg.geom_volume;
+            vol_tot += v;
+            for g in 0..n_groups {
+                avg[g] += flux[fsr * n_groups + g] * v;
+            }
+            if let Some(pid) = reg.pin_id {
+                let ix = pid % nx;
+                let iy = pid / nx;
+                let on_side = [ix == 0, ix + 1 == nx, iy == 0, iy + 1 == ny];
+                for s in 0..4 {
+                    if on_side[s] {
+                        side_vol[s] += v;
+                        for g in 0..n_groups {
+                            side_sum[g][s] += flux[fsr * n_groups + g] * v;
+                        }
+                    }
+                }
+            }
+        }
+        let mut adfs = vec![[1.0_f64; 4]; n_groups];
+        for g in 0..n_groups {
+            let mean_g = if vol_tot > 0.0 { avg[g] / vol_tot } else { 0.0 };
+            if mean_g > 1.0e-30 {
+                for s in 0..4 {
+                    if side_vol[s] > 0.0 {
+                        adfs[g][s] =
+                            ((side_sum[g][s] / side_vol[s]) / mean_g).max(1.0e-6);
+                    }
+                }
+            }
+        }
+        adfs
     }
 
     /// Computes normalized pin powers (`mean == 1.0` across fissile pins).
@@ -1190,7 +1263,7 @@ fn sweep_generic_polar(
                 flux_out[fsr] += delta_psi * w_seg;
             }
             psi_next[p_off + ray.fwd_next_ray * 2 + usize::from(ray.fwd_next_dir)] =
-                psi_f;
+                if ray.fwd_vacuum { 0.0 } else { psi_f };
 
             let mut psi_b = psi_cur[p_off + r_idx * 2 + 1];
             for (&fsr_u32, &seg_len) in fsrs.iter().rev().zip(lens.iter().rev()) {
@@ -1201,7 +1274,7 @@ fn sweep_generic_polar(
                 flux_out[fsr] += delta_psi * w_seg;
             }
             psi_next[p_off + ray.bwd_next_ray * 2 + usize::from(ray.bwd_next_dir)] =
-                psi_b;
+                if ray.bwd_vacuum { 0.0 } else { psi_b };
         }
     }
 }

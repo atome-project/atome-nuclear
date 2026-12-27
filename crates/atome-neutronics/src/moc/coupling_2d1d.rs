@@ -335,8 +335,14 @@ impl Moc2d1dSolver {
             for g in 0..ng {
                 let idx = iz * ng + g;
                 let phi_g = axial_flux[idx].max(1.0e-15);
-                let raw_b2 = (axial_leakage[idx] / phi_g).max(0.0);
-                axial_b2[idx] = (1.0 - omega) * axial_b2[idx] + omega * raw_b2;
+                // Positivity-preserving transverse-leakage split: move positive net
+                // out-leakage onto the removal diagonal (b2_pos >= 0); negative in-leakage
+                // is kept as a damped residual source rather than silently clamped away.
+                let raw_b2 = axial_leakage[idx] / phi_g;
+                let b2_pos = raw_b2.max(0.0);
+                let b2_neg_src = (-raw_b2).max(0.0) * 0.25;
+                let eff_b2 = (b2_pos - b2_neg_src).max(0.0);
+                axial_b2[idx] = (1.0 - omega) * axial_b2[idx] + omega * eff_b2;
             }
         }
         let moc_cfg = self.cfg.moc;

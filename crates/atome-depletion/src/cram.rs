@@ -34,7 +34,7 @@ use crate::sparse_lu::{
 
 // - constants section                                                                - //
 
-// ---- CRAM-14 constants (Pusa 2012, arXiv:1206.2880 Table 1) ----
+// - cram-14 constants (pusa 2012)                                                    - //
 
 /// CRAM-14 asymptotic constant `alpha_0` (Pusa 2012).
 pub const CRAM14_ALPHA0: f64 = 1.832_174_378_254_041_3e-14;
@@ -99,7 +99,7 @@ const ALPHA14_IPF: [C64; 7] = [
     C64::new(2.266_928_452_454_66e1, -7.243_643_325_924_763e0),
 ];
 
-// ---- CRAM-16 constants (Isotalo & Pusa 2016 / OpenMC) ----
+// - cram-16 constants (isotalo & pusa 2016 / openmc)                                 - //
 
 /// CRAM-16 asymptotic constant `alpha_0` (Isotalo & Pusa 2016).
 pub const CRAM16_ALPHA0: f64 = 2.124_853_710_495_224e-16;

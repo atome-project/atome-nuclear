@@ -93,6 +93,13 @@ FNR == 1 {
         next
     }
 
+    # Reject legacy non-canonical divider banners
+    if (line ~ /^\/\/ ===/ || line ~ /^\/\/ ----/) {
+        printf "%s:%d: legacy non-canonical banner (use 90-col // - <title> - //)\n", FILENAME, FNR
+        issues++
+        next
+    }
+
     if (expect_safety) {
         if (line ~ /^[[:space:]]*\/\/ SAFETY:/) {
             unsafe_has_safety = 1

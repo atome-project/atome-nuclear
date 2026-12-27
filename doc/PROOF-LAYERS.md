@@ -1,6 +1,6 @@
 # Formal Proof Layers — `atome-nuclear`
 
-This document states the exact mathematical obligations, proof techniques, formal hypotheses, and verification commands implemented inside **`atome-nuclear`**. For problem statements, see [`PROBLEM.md`](PROBLEM.md); for the `63/63` theorem-to-artifact bijection, see [`BRIDGE-MAP.md`](BRIDGE-MAP.md).
+This document states the exact mathematical obligations, proof techniques, formal hypotheses, and verification commands implemented inside **`atome-nuclear`**. For problem statements, see [`PROBLEM.md`](PROBLEM.md); for the `73/73` theorem-to-artifact bijection, see [`BRIDGE-MAP.md`](BRIDGE-MAP.md).
 
 Physics-agnostic numerical proofs (`Ozaki`, `TT-SVD`, `PAV`, `Wilks`, `binary32` Jacobi, reductions, prefix/perm, and `L1_7_GpuReductions.v`) and the opaque-FP `simd_lane/` workspace live in sibling `atome-core`.
 
@@ -10,13 +10,13 @@ Physics-agnostic numerical proofs (`Ozaki`, `TT-SVD`, `PAV`, `Wilks`, `binary32`
 
 | Component | Verified Count | Command |
 | :--- | :--- | :--- |
-| Layer 1 `Rocq` modules (`rocq/theories/`, `AtomeNuclear`) | `12` files, **`95 Qed.`** total (`63/63` audited headline theorems, `32` internal helper lemmas, `0 Admitted`) | `make rocq && make check-axioms-strict && make check-assumptions` |
+| Layer 1 `Rocq` modules (`rocq/theories/`, `AtomeNuclear`) | `14` files, **`106 Qed.`** total (`73/73` audited headline theorems, `33` internal helper lemmas, `0 Admitted`) | `make rocq && make check-axioms-strict && make check-assumptions` |
 | Coefficient certificate generator (`scripts/export_mox_k/`) | `64 × 10 = 640` IEEE-754 dyadic pairs (SHA-256 drift guard) | `make export-mox-k-check` |
-| Layer 2 in-kernel contracts (`crates/atome-nuclear-kernel/`, `crates/atome-data/`) | **`137`** Creusot proof files, **`34 + 2 = 36`** Kani harnesses | `make creusot && make kani` |
+| Layer 2 in-kernel contracts (`crates/atome-nuclear-kernel/`, `crates/atome-data/`) | **`140`** Creusot proof files, **`37 + 2 = 39`** Kani harnesses (+ `11` in `atome-continuous-mc`) | `make creusot && make kani` |
 | Layer 2 host controller (`layer2_rust/host_audit/`) | **`24`** Creusot proof files (`verif/` + `why3find.proofs/`), **`3`** Kani harnesses, **`5/5`** tests | `make layer2` |
 | Layer 3 live CUDA `ExprDag` (`opgraph/`) | **`4`** unit + **`16`** integration + **`3`** doc tests on **all `6/6` live** `crates/atome-cuda/kernels/*.cu` files, `16 B` packed `Node`/`Key` arena, `40 + 24` CTA perms, **`14/14`** negative checks (`3/3` toy + `10/10` live `.cu` + branch-trace) | `make opgraph` |
 | Static CUDA DRF & launch safety (`atome-cuda`, `scripts/check_faial_drf.sh`) | **`112/112`** `CheckedLaunch` sites, **`80`** `KernelSig` descriptors, **`80`** balanced `/*@ ... @*/` Faial blocks across **`6/6`** `.cu` files | `make faial-drf && make cuda-check` |
-| Theorem-to-code bridge map (`doc/BRIDGE-MAP.md`) | **`63/63`** exact bijection + `23` local files + `12` harnesses | `make check-bridge-map` |
+| Theorem-to-code bridge map (`doc/BRIDGE-MAP.md`) | **`73/73`** exact bijection + `24` local files + `12` harnesses | `make check-bridge-map` |
 | `opam` switch lock (`rocq/atome-rocq.opam.switch`) | **`10/10`** pinned packages verified | `make check-rocq-switch` |
 
 ---
@@ -25,10 +25,10 @@ Physics-agnostic numerical proofs (`Ozaki`, `TT-SVD`, `PAV`, `Wilks`, `binary32`
 
 Verified with **The Rocq Prover 9.3.1**, **rocq-stdlib 9.2.0**, **coq-flocq 4.2.2**, and **coq-interval 4.11.5** inside the shared `atome-rocq` `opam` switch (`rocq/atome-rocq.opam.switch`; override via `ROCQ_SWITCH=<name>`).
 
-`make check-assumptions` runs `Print Assumptions` (with a portable `300 s` timeout, overridable via `ROCQ_ASSUMPTIONS_TIMEOUT`) on all **`63`** headline theorems and fails closed on any custom or unapproved axiom:
+`make check-assumptions` runs `Print Assumptions` (with a portable `300 s` timeout, overridable via `ROCQ_ASSUMPTIONS_TIMEOUT`) on all **`73`** headline theorems and fails closed on any custom or unapproved axiom:
 
-- **`19`** theorems closed under the global context (zero axioms — `MoxKCoeffs`, `L1_2_ZaiCodec`, `L1_4` pole/solve specs, `L1_5` ladder specs, `L1_6` cycle/latency specs, `L1_8_Axial`, and `shuffle_map_bijection_count_eq` in `L1_10_MocBurnup`)
-- **`38`** theorems using only approved stdlib classical-reals axioms (`L1_3_Bateman`, real/Flocq parts of `L1_1`, `L1_4`–`L1_7`, `L1_9_WaterSaltEos`, and real-valued parts of `L1_10_MocBurnup`)
+- **`20`** theorems closed under the global context (zero axioms — `MoxKCoeffs`, `L1_2_ZaiCodec`, `L1_4` pole/solve specs, `L1_5` ladder specs, `L1_6` cycle/latency specs, `L1_8_Axial`, and `shuffle_map_bijection_count_eq` in `L1_10_MocBurnup`)
+- **`47`** theorems using only approved stdlib classical-reals axioms (`L1_3_Bateman`, real/Flocq parts of `L1_1`, `L1_4`–`L1_7`, `L1_9_WaterSaltEos`, `L1_10_MocBurnup`, `L1_12_SelfShielding`, and `OpgraphFlocqAst`)
 - **`6`** theorems in `L1_1b_ChebyshevBounds.v` using stdlib classical-reals axioms plus `coq-interval` kernel primitives
 
 | Module | Headline Theorems | Total `Qed.` | Proof Technique, Obligations & Key Hypotheses |
@@ -46,14 +46,14 @@ Verified with **The Rocq Prover 9.3.1**, **rocq-stdlib 9.2.0**, **coq-flocq 4.2.
 | [`rocq/theories/L1_9_WaterSaltEos.v`](../rocq/theories/L1_9_WaterSaltEos.v) | `10` | `11` | Real analysis proofs (`263` LOC) for multi-reactor coolant EOS, `ADF`, and boron search (`coolant_eos.rs`, `m20_contracts.rs`, `C50`–`C52`): subcooled `IAPWS-IF97` water density positivity & monotone enthalpy, ideal-gas helium density positivity, `FLiBe`/`NaF-ZrF4` & liquid-lead positive decreasing density, Arrhenius salt viscosity positivity, `ADF` ratio bounds & unit identity, and boron bracket midpoint preservation & Archimedean termination (`1` helper lemma). |
 | [`rocq/theories/L1_10_MocBurnup.v`](../rocq/theories/L1_10_MocBurnup.v) | `5` | `12` | Real + constructive `nat` proofs (`278` LOC) for 2D MOC ray tracking and multi-cycle burnup (`moc_rays.rs`, `multicycle.rs`, `C53`–`C56`): adjusted cyclic spacing `0 < d_eff <= d_req`, attenuation factor `1 - exp(-tau) in [0, 1)`, non-negative track angular-flux updates, assembly shuffle bijection slot-count conservation (closed over `nat`), and pure-decay nucleon number conservation (`7` helper lemmas). |
 
-> **Why `63` vs. `95 Qed.`?** `check_rocq_assumptions.sh` and `BRIDGE-MAP.md` track the **`63` headline theorems** exposed as contracts. The remaining **`32 Qed.`** are internal helper lemmas proved inside the same files (zero `Admitted`).
+> **Why `73` vs. `106 Qed.`?** `check_rocq_assumptions.sh` and `BRIDGE-MAP.md` track the **`73` headline theorems** exposed as contracts. The remaining **`33 Qed.`** are internal helper lemmas proved inside the same files (zero `Admitted`).
 
 ---
 
 ## Layer 2 — Deductive Rust Verification & Bounded Checking
 
 1. **In-kernel contracts (`crates/atome-nuclear-kernel/`, `crates/atome-data/`):**
-   - **`137`** Creusot `0.16` proof files (`verif/` + `why3find.proofs/`, `0` `#[trusted]`), **`34 + 2 = 36`** Kani `0.68.0` harnesses, `#![forbid(unsafe_code)]` on `atome-nuclear-kernel`.
+   - **`140`** Creusot `0.16` proof files (`verif/` + `why3find.proofs/`, `0` `#[trusted]`), **`37 + 2 = 39`** Kani `0.68.0` harnesses (+ `11` in `atome-continuous-mc`), `#![forbid(unsafe_code)]` on `atome-nuclear-kernel`.
    - Covers transport/nodal/Marshak/Wielandt/kinetics/damping/stall/axial/Bateman/CRAM/PCQM/coupling/TH closures, multi-coolant `CoolantEos` (`C50`), `ADF` & boron contracts (`C51`–`C52`), 2D MOC ray spacing/attenuation/CSR segment-table validation (`C53`–`C54`), and multi-cycle shuffle/decay conservation (`C55`–`C56`).
 2. **Isolated host controller (`layer2_rust/host_audit/`):**
    - **`24`** Creusot proof files (`verif/` + `why3find.proofs/`), **`3`** Kani harnesses (`check_cmfd_cycle_terminates`, `check_batched_lane_offset_bounds`, `check_within_group_storage_no_panic`), **`5/5`** tests, `unsafe_code = "forbid"`, and `#![deny(clippy::indexing_slicing)]`.

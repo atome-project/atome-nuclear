@@ -104,6 +104,7 @@ pub mod moc_rays;
 pub mod multicycle;
 pub mod nodal;
 pub mod pcqm_ctrl;
+pub mod self_shielding;
 pub mod stall;
 pub mod subchannel;
 pub mod transport;

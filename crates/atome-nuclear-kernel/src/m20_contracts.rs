@@ -39,7 +39,7 @@ use atome_kernel::units::SolverErr;
 
 // - functions section                                                                - //
 
-// === C51: ADF Table Dimensions & Surface Ratio Bounds ===
+// - c51 adf table dimensions and surface ratio bounds                                - //
 
 /// Logic predicate asserting `n_faces > 0`, `n_groups > 0`, and `data_len == n_faces * n_groups`.
 #[logic(open)]
@@ -122,7 +122,7 @@ pub fn adf_surface_ratio_f64(
     Ok(ratio)
 }
 
-// === C52: Critical Boron Bisection Termination & Bracket Validation ===
+// - c52 critical boron bisection termination and bracket validation                  - //
 
 /// Exact integer power of two `2^n` for `n >= 0` in ghost `Int` arithmetic.
 #[logic(open)]

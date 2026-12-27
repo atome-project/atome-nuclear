@@ -12,7 +12,7 @@
 
 ---
 
-## 2. Layer 1 Nuclear Algorithms (`rocq/theories/`, `AtomeNuclear`, `12` Modules / `63` Headline / `95 Qed.`)
+## 2. Layer 1 Nuclear Algorithms (`rocq/theories/`, `AtomeNuclear`, `14` Modules / `73` Headline / `106 Qed.`)
 
 | Algorithm | Problem Statement | Core Property Proved | Module |
 | :--- | :--- | :--- | :--- |
@@ -34,7 +34,7 @@
 
 | Component | Problem Statement | Core Property Proved | Location |
 | :--- | :--- | :--- | :--- |
-| **Nuclear kernel & data contracts** | Transport, nodal, Marshak, Wielandt, kinetics, damping, axial, Bateman, CRAM-16, PCQM, coupling, stall, TH closures/channels/subchannels, multi-coolant EOS (`C50`), `ADF`/boron (`C51`–`C52`), MOC rays (`C53`–`C54`), multi-cycle burnup (`C55`–`C56`), and data bracket lookups. | `137` Creusot proof files (`verif/` + `why3find.proofs/`, `0` `#[trusted]`), `34 + 2 = 36` Kani harnesses, `#![forbid(unsafe_code)]` on `atome-nuclear-kernel`. | `crates/atome-nuclear-kernel/`, `crates/atome-data/` |
+| **Nuclear kernel & data contracts** | Transport, nodal, Marshak, Wielandt, kinetics, damping, axial, Bateman, CRAM-16, PCQM, coupling, stall, TH closures/channels/subchannels, multi-coolant EOS (`C50`), `ADF`/boron (`C51`–`C52`), MOC rays (`C53`–`C54`), multi-cycle burnup (`C55`–`C56`), self-shielding/SPH (`C59`–`C61`), and data bracket lookups. | `140` Creusot proof files (`verif/` + `why3find.proofs/`, `0` `#[trusted]`), `37 + 2 = 39` Kani harnesses (+ `11` in `atome-continuous-mc`), `#![forbid(unsafe_code)]` on `atome-nuclear-kernel`. | `crates/atome-nuclear-kernel/`, `crates/atome-data/`, `crates/atome-continuous-mc/` |
 | **Iterative host controller & storage typestates** | Manage a CMFD fixed-point loop switching between full and compact storage, enforcing step/renewal budgets, flat `(lane, group)` offsets, and shared XS buffer leases. | Mode-safe `WithinGroupStorage`, budget-preserving `CmfdController` with verified `drive_to_termination`, overflow-checked `BatchedLaneLayout`, lifetime-bound `SharedXsLease` (`24` Creusot proofs, `3` Kani harnesses, `5/5` tests). | `layer2_rust/host_audit/` |
 
 ---

@@ -348,7 +348,7 @@ pub enum SaltKind {
 
 // - functions section                                                                - //
 
-// === Creusot Logic Specifications & Formal Proofs ===
+// - creusot logic specifications and formal proofs                                   - //
 
 /// Clamps `x` into the closed interval `[lo, hi]` in exact `Real` arithmetic.
 #[logic(open)]
@@ -480,7 +480,7 @@ pub fn lead_k_strictly_positive(t1: Real, t2: Real) {}
 #[ensures(he_cp_real() > Real::zero())]
 pub fn helium_rho_and_cp_positive(t: Real, p: Real, z: Real) {}
 
-// === Executable f64 Helpers ===
+// - executable f64 helpers                                                           - //
 
 #[cfg(not(creusot))]
 #[inline]
@@ -557,7 +557,7 @@ fn validate_lead(t_k: f64) -> Result<(), SolverErr> {
     Ok(())
 }
 
-// === Light Water (IAPWS-IF97 Region 1 & Region 4) ===
+// - light water (iapws-if97 region 1 & region 4)                                     - //
 
 /// Evaluates `IAPWS-IF97` Region 4 saturation pressure `p_sat(T)` `[MPa]` for
 /// `t_k in [273.15, 647.096] K` (exact `n1..n10` quadratic equation).
@@ -739,7 +739,7 @@ pub fn water_k_f64(t_k: f64, p_pa: f64) -> Result<f64, SolverErr> {
     )
 }
 
-// === Helium (Petersen 1970 / VDI real gas) ===
+// - helium (petersen 1970 / vdi real gas)                                            - //
 
 /// Evaluates Petersen (1970) real-gas helium compressibility factor `Z(T, P)`.
 #[cfg(not(creusot))]
@@ -806,7 +806,7 @@ pub fn helium_k_f64(t_k: f64, p_pa: f64) -> Result<f64, SolverErr> {
     ensure_pos_finite(k, "helium thermal conductivity non-finite or <= 0")
 }
 
-// === Molten Salts (FLiBe & NaF-ZrF4) ===
+// - molten salts (flibe & naf-zrf4)                                                  - //
 
 /// Returns the atmospheric boiling temperature `[K]` for the selected molten salt.
 #[cfg(not(creusot))]
@@ -888,7 +888,7 @@ pub fn salt_k_f64(kind: SaltKind, t_k: f64) -> Result<f64, SolverErr> {
     ensure_pos_finite(k, "molten salt thermal conductivity non-finite or <= 0")
 }
 
-// === Liquid Lead (OECD/NEA Handbook 2015) ===
+// - liquid lead (oecd/nea handbook 2015)                                             - //
 
 /// Returns the atmospheric boiling temperature `[K]` of liquid lead.
 #[cfg(not(creusot))]

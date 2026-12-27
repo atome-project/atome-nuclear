@@ -1893,6 +1893,175 @@ fn u32_from_index(idx: usize) -> u32 {
     u32::try_from(idx).unwrap_or(0)
 }
 
+/// Thermal microscopic radiative capture cross sections `[barns]` for the explicit
+/// `Gd-154..Gd-160` burnable-poison capture chain (`2200 m/s` evaluated reference values).
+pub const GD_CAPTURE_SIGMA_B: [f64; 7] = [
+    85.0,      // Gd-154 (n,g) -> Gd-155
+    60_900.0,  // Gd-155 (n,g) -> Gd-156 (giant thermal resonance)
+    1.8,       // Gd-156 (n,g) -> Gd-157
+    254_000.0, // Gd-157 (n,g) -> Gd-158 (largest thermal capture XS of any stable isotope)
+    2.2,       // Gd-158 (n,g) -> Gd-159
+    0.0,       // Gd-159 (beta- decays quickly to Tb-159; capture negligible)
+    1.4,       // Gd-160 (n,g) -> Gd-161
+];
+
+/// Canonical `ZAI` identifiers for `Gd-154..Gd-160`.
+pub const GD_CHAIN_ZAIS: [u32; 7] = [
+    641_540, 641_550, 641_560, 641_570, 641_580, 641_590, 641_600,
+];
+
+/// Result of one depletion step across concentric `Gd2O3` onion rings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OnionRingStepResult {
+    /// Cumulative burnup `[s]` elapsed.
+    pub elapsed_s: f64,
+    /// Per-ring `Gd-154..Gd-160` number densities `[atom/(b*cm)]` (`len == n_rings`).
+    pub gd_densities: Vec<[f64; 7]>,
+    /// Per-ring macroscopic thermal absorption cross section `[cm^-1]`.
+    pub macro_abs_cm_inv: Vec<f64>,
+}
+
+/// Multi-ring radial burnable-poison depleter integrating the explicit `Gd-154..Gd-160`
+/// thermal capture chain with Tone/self-shielded radial flux suppression (producing
+/// physical outside-in `Gd-155`/`Gd-157` burnout).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OnionRingDepleter {
+    /// Number of equal-area concentric rings (`5..=10`).
+    pub n_rings: usize,
+    /// Fuel pellet outer radius `[cm]`.
+    pub r_pellet_cm: f64,
+    /// Per-ring `Gd-154..Gd-160` atom densities `[atom/(b*cm)]`.
+    pub gd_densities: Vec<[f64; 7]>,
+}
+
+impl OnionRingDepleter {
+    // constructors
+    /// Initializes a uniform `Gd2O3`-doped pellet across `n_rings` equal-area rings
+    /// using natural gadolinium isotopic abundances (`154: 2.18%`, `155: 14.80%`,
+    /// `156: 20.47%`, `157: 15.65%`, `158: 24.84%`, `160: 21.86%`).
+    ///
+    /// # Errors
+    /// Returns [`DepletionError::InvalidInput`] if ring count is outside `5..=10` or
+    /// density/radius is invalid.
+    pub fn new_natural_gd(
+        n_rings: usize,
+        r_pellet_cm: f64,
+        total_gd_atom_b_cm: f64,
+    ) -> Result<Self, DepletionError> {
+        if !(5..=10).contains(&n_rings) {
+            return Err(DepletionError::InvalidInput(format!(
+                "OnionRingDepleter n_rings must be in 5..=10 (got {n_rings})"
+            )));
+        }
+        if !r_pellet_cm.is_finite()
+            || r_pellet_cm <= 0.0
+            || !total_gd_atom_b_cm.is_finite()
+            || total_gd_atom_b_cm <= 0.0
+        {
+            return Err(DepletionError::InvalidInput(
+                "OnionRingDepleter radius and Gd density must be positive".to_owned(),
+            ));
+        }
+        let abun = [0.0218_f64, 0.1480, 0.2047, 0.1565, 0.2484, 0.0, 0.2186];
+        let mut init_ring = [0.0_f64; 7];
+        for (dst, &a) in init_ring.iter_mut().zip(abun.iter()) {
+            *dst = total_gd_atom_b_cm * a;
+        }
+        Ok(Self {
+            n_rings,
+            r_pellet_cm,
+            gd_densities: vec![init_ring; n_rings],
+        })
+    }
+
+    // functions
+    /// Advances all concentric rings over `dt_s` seconds under surface thermal flux
+    /// `surface_flux_cm2_s` `[n/(cm^2*s)]` using optical-depth self-shielding from the
+    /// outer rim inward (outermost ring sees highest flux and burns out first).
+    ///
+    /// # Errors
+    /// Returns [`DepletionError::InvalidInput`] on non-positive `dt_s`, negative flux, or
+    /// `n_substeps == 0`.
+    pub fn step(
+        &mut self,
+        surface_flux_cm2_s: f64,
+        dt_s: f64,
+        n_substeps: usize,
+    ) -> Result<OnionRingStepResult, DepletionError> {
+        if !surface_flux_cm2_s.is_finite()
+            || surface_flux_cm2_s < 0.0
+            || !dt_s.is_finite()
+            || dt_s <= 0.0
+            || n_substeps == 0
+        {
+            return Err(DepletionError::InvalidInput(
+                "invalid OnionRingDepleter step parameters".to_owned(),
+            ));
+        }
+        let h = dt_s / usize_to_f64(n_substeps);
+        let nf = usize_to_f64(self.n_rings);
+        let radii: Vec<f64> = (0..self.n_rings)
+            .map(|k| self.r_pellet_cm * (usize_to_f64(k + 1) / nf).sqrt())
+            .collect();
+        let dr: Vec<f64> = (0..self.n_rings)
+            .map(|k| {
+                if k == 0 {
+                    radii[0]
+                } else {
+                    radii[k] - radii[k - 1]
+                }
+            })
+            .collect();
+        let mut macro_abs = vec![0.0_f64; self.n_rings];
+        for _sub in 0..n_substeps {
+            // Compute ring macroscopic thermal absorption cross sections [cm^-1].
+            for (r_idx, row) in self.gd_densities.iter().enumerate() {
+                let sig_a: f64 = row
+                    .iter()
+                    .zip(GD_CAPTURE_SIGMA_B.iter())
+                    .map(|(&n, &s)| n * s)
+                    .sum();
+                macro_abs[r_idx] = sig_a;
+            }
+            // Inward optical attenuation from pellet surface (ring n-1) to center (ring 0).
+            let mut tau_from_surf = 0.0_f64;
+            for r_idx in (0..self.n_rings).rev() {
+                let tau_half = 0.5 * macro_abs[r_idx] * dr[r_idx];
+                let phi_r = surface_flux_cm2_s * (-(tau_from_surf + tau_half)).exp();
+                tau_from_surf += macro_abs[r_idx] * dr[r_idx];
+
+                let mut cur = self.gd_densities[r_idx];
+                // Analytical exponential Euler update for the strictly lower-triangular
+                // Gd-154 -> ... -> Gd-160 capture chain preserving non-negativity & atoms.
+                for iso in 0..6 {
+                    let rate = phi_r * GD_CAPTURE_SIGMA_B[iso] * BARN_TO_CM2;
+                    let loss_frac = if rate * h > 50.0 {
+                        1.0
+                    } else {
+                        -((-rate * h).exp_m1())
+                    };
+                    let burned = cur[iso] * loss_frac;
+                    cur[iso] = (cur[iso] - burned).max(0.0);
+                    cur[iso + 1] += burned;
+                }
+                self.gd_densities[r_idx] = cur;
+            }
+        }
+        for (r_idx, row) in self.gd_densities.iter().enumerate() {
+            macro_abs[r_idx] = row
+                .iter()
+                .zip(GD_CAPTURE_SIGMA_B.iter())
+                .map(|(&n, &s)| n * s)
+                .sum();
+        }
+        Ok(OnionRingStepResult {
+            elapsed_s: dt_s,
+            gd_densities: self.gd_densities.clone(),
+            macro_abs_cm_inv: macro_abs,
+        })
+    }
+}
+
 // - tests section                                                                    - //
 
 #[cfg(test)]

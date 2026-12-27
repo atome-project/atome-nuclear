@@ -230,6 +230,73 @@ pub struct MocRaySegment {
     pub length: f64,
 }
 
+/// Boundary condition applied to one outer edge of a 2D MOC rectangular lattice.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MocSideBc {
+    /// Mirror reflection (zero net current).
+    Reflective,
+    /// Zero incoming angular flux (free/vacuum boundary).
+    Vacuum,
+    /// Periodic wrap-around to the opposite edge.
+    Periodic,
+}
+
+/// Specification of a regular hexagonal fuel assembly lattice (e.g. 31, 91, or 271 pins).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MocHexLatticeSpec {
+    /// Number of hexagonal pin rings around the central pin (`5 -> 91`, `9 -> 271`).
+    pub n_rings: usize,
+    /// Pin-to-pin center pitch `[cm]`.
+    pub pin_pitch_cm: f64,
+    /// Assembly duct inner flat-to-flat distance `[cm]`.
+    pub duct_flat_to_flat_cm: f64,
+    /// Concentric pin outer radius `[cm]`.
+    pub fuel_radius_cm: f64,
+}
+
+impl MocHexLatticeSpec {
+    // functions
+    /// Exact pin count `1 + 3 * n_rings * (n_rings + 1)`.
+    #[must_use]
+    pub const fn pin_count(&self) -> usize {
+        1 + 3 * self.n_rings * (self.n_rings + 1)
+    }
+
+    /// Returns `(x, y)` coordinates `[cm]` of every hexagonal pin center around `(0, 0)`.
+    ///
+    /// # Errors
+    /// Returns [`NeutronicsError::InvalidInput`] if pitch or duct dimensions are invalid.
+    pub fn pin_centers_cm(&self) -> Result<Vec<(f64, f64)>, NeutronicsError> {
+        if !self.pin_pitch_cm.is_finite()
+            || self.pin_pitch_cm <= 0.0
+            || !self.duct_flat_to_flat_cm.is_finite()
+            || self.duct_flat_to_flat_cm <= 0.0
+        {
+            return Err(NeutronicsError::InvalidInput(
+                "MocHexLatticeSpec dimensions must be finite and > 0".to_owned(),
+            ));
+        }
+        let s3 = 3.0_f64.sqrt();
+        let p = self.pin_pitch_cm;
+        let nr = i32::try_from(self.n_rings).map_err(|_| {
+            NeutronicsError::InvalidInput(
+                "MocHexLatticeSpec n_rings overflows i32".to_owned(),
+            )
+        })?;
+        let mut pts = Vec::with_capacity(self.pin_count());
+        for q in -nr..=nr {
+            let r_lo = (-nr).max(-q - nr);
+            let r_hi = nr.min(-q + nr);
+            for r in r_lo..=r_hi {
+                let x = p * (f64::from(q) + 0.5 * f64::from(r));
+                let y = p * (0.5 * s3 * f64::from(r));
+                pts.push((x, y));
+            }
+        }
+        Ok(pts)
+    }
+}
+
 /// One cyclic modular ray with forward and backward boundary continuation links.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MocRay {
@@ -245,10 +312,14 @@ pub struct MocRay {
     pub fwd_next_ray: usize,
     /// Continuation direction (`0` = forward, `1` = backward) for forward exit.
     pub fwd_next_dir: u8,
+    /// `true` if the forward continuation enters across a vacuum boundary (`psi_in = 0`).
+    pub fwd_vacuum: bool,
     /// Continuation ray index when exiting in the backward (`-Omega`) direction.
     pub bwd_next_ray: usize,
     /// Continuation direction (`0` = forward, `1` = backward) for backward exit.
     pub bwd_next_dir: u8,
+    /// `true` if the backward continuation enters across a vacuum boundary (`psi_in = 0`).
+    pub bwd_vacuum: bool,
     /// Ordered chord segments from ray entry to ray exit.
     pub segments: Vec<MocRaySegment>,
 }
@@ -317,7 +388,16 @@ fn usize_to_u32_checked(n: usize, label: &str) -> Result<u32, NeutronicsError> {
 }
 
 /// Builds the FSR layout table for `spec`, returning `(regions, cell_fsr_offsets)`.
-fn build_fsr_regions(spec: &MocLatticeSpec) -> (Vec<MocFsrRegion>, Vec<usize>) {
+///
+/// When `quadrant_split` is `true`, each concentric ring and outer cell region is split
+/// into four azimuthal quadrants (`(dx >= 0) + 2 * (dy >= 0)`) for high-accuracy C5G7 /
+/// PWR lattice flux gradients.
+fn build_fsr_regions(
+    spec: &MocLatticeSpec,
+    quadrant_split: bool,
+) -> (Vec<MocFsrRegion>, Vec<usize>) {
+    let q_count = if quadrant_split { 4_usize } else { 1_usize };
+    let q_scale = if quadrant_split { 0.25_f64 } else { 1.0_f64 };
     let mut regions = Vec::new();
     let mut cell_offsets = Vec::with_capacity(spec.pins.len());
     for (pin_idx, pin) in spec.pins.iter().enumerate() {
@@ -326,14 +406,17 @@ fn build_fsr_regions(spec: &MocLatticeSpec) -> (Vec<MocFsrRegion>, Vec<usize>) {
         let mut prev_area = 0.0_f64;
         for (ring_idx, &r) in pin.radii.iter().enumerate() {
             let area = PI * r * r;
-            regions.push(MocFsrRegion {
-                fsr_id: regions.len(),
-                material_id: pin.material_ids[ring_idx],
-                pin_id: Some(pin_idx),
-                geom_volume: area - prev_area,
-                track_volume: 0.0,
-                volume_scale: 1.0,
-            });
+            let ring_vol = (area - prev_area) * q_scale;
+            for _q in 0..q_count {
+                regions.push(MocFsrRegion {
+                    fsr_id: regions.len(),
+                    material_id: pin.material_ids[ring_idx],
+                    pin_id: Some(pin_idx),
+                    geom_volume: ring_vol,
+                    track_volume: 0.0,
+                    volume_scale: 1.0,
+                });
+            }
             prev_area = area;
         }
         let mod_mat = pin.material_ids[pin.radii.len()];
@@ -342,20 +425,29 @@ fn build_fsr_regions(spec: &MocLatticeSpec) -> (Vec<MocFsrRegion>, Vec<usize>) {
         } else {
             None
         };
-        regions.push(MocFsrRegion {
-            fsr_id: regions.len(),
-            material_id: mod_mat,
-            pin_id,
-            geom_volume: cell_area - prev_area,
-            track_volume: 0.0,
-            volume_scale: 1.0,
-        });
+        let outer_vol = (cell_area - prev_area) * q_scale;
+        for _q in 0..q_count {
+            regions.push(MocFsrRegion {
+                fsr_id: regions.len(),
+                material_id: mod_mat,
+                pin_id,
+                geom_volume: outer_vol,
+                track_volume: 0.0,
+                volume_scale: 1.0,
+            });
+        }
     }
     (regions, cell_offsets)
 }
 
 /// Classifies point `(x, y)` inside `spec` to its global FSR index.
-fn locate_fsr(spec: &MocLatticeSpec, cell_offsets: &[usize], x: f64, y: f64) -> usize {
+fn locate_fsr(
+    spec: &MocLatticeSpec,
+    cell_offsets: &[usize],
+    quadrant_split: bool,
+    x: f64,
+    y: f64,
+) -> usize {
     let pitch = spec.pitch;
     let ix_f = (x / pitch).floor().max(0.0);
     let iy_f = (y / pitch).floor().max(0.0);
@@ -369,12 +461,18 @@ fn locate_fsr(spec: &MocLatticeSpec, cell_offsets: &[usize], x: f64, y: f64) -> 
     let r2 = dx * dx + dy * dy;
     let pin = &spec.pins[cell_idx];
     let base = cell_offsets[cell_idx];
+    let q_count = if quadrant_split { 4_usize } else { 1_usize };
+    let quad = if quadrant_split {
+        usize::from(dx >= 0.0) + 2 * usize::from(dy >= 0.0)
+    } else {
+        0
+    };
     for (ring_idx, &rad) in pin.radii.iter().enumerate() {
         if r2 < rad * rad {
-            return base + ring_idx;
+            return base + ring_idx * q_count + quad;
         }
     }
-    base + pin.radii.len()
+    base + pin.radii.len() * q_count + quad
 }
 
 /// Clamps a floored floating-point grid coordinate into `0..n`.
@@ -395,9 +493,14 @@ fn clamp_coord_index(val: f64, n: usize) -> usize {
 }
 
 /// Collects and sorts all ray-segment breakpoints against grid lines and pin circles.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "ray-tracing inner helper passes geometry options without per-ray allocation"
+)]
 fn trace_ray_segments(
     spec: &MocLatticeSpec,
     cell_offsets: &[usize],
+    quadrant_split: bool,
     x0: f64,
     y0: f64,
     ux: f64,
@@ -409,34 +512,42 @@ fn trace_ray_segments(
     ts.push(0.0);
     ts.push(total_len);
 
+    let step = if quadrant_split { 0.5 * pitch } else { pitch };
+    let nx_lines = if quadrant_split { 2 * spec.nx } else { spec.nx };
+    let ny_lines = if quadrant_split { 2 * spec.ny } else { spec.ny };
     if ux.abs() > 1.0e-14 {
-        for ix in 1..spec.nx {
-            let t = (usize_to_f64(ix) * pitch - x0) / ux;
+        for ix in 1..nx_lines {
+            let t = (usize_to_f64(ix) * step - x0) / ux;
             if t > 0.0 && t < total_len {
                 ts.push(t);
             }
         }
     }
     if uy.abs() > 1.0e-14 {
-        for iy in 1..spec.ny {
-            let t = (usize_to_f64(iy) * pitch - y0) / uy;
+        for iy in 1..ny_lines {
+            let t = (usize_to_f64(iy) * step - y0) / uy;
             if t > 0.0 && t < total_len {
                 ts.push(t);
             }
         }
     }
 
-    // Ray-circle intersections for concentric pin rings across visited cells.
+    // Ray-circle intersections for concentric pin rings across visited cells,
+    // culling cells whose perpendicular distance to the ray exceeds `r_max`.
     for (cell_idx, pin) in spec.pins.iter().enumerate() {
-        if pin.radii.is_empty() {
+        let Some(&r_max) = pin.radii.last() else {
             continue;
-        }
+        };
         let ix = cell_idx % spec.nx;
         let iy = cell_idx / spec.nx;
         let cx = (usize_to_f64(ix) + 0.5) * pitch;
         let cy = (usize_to_f64(iy) + 0.5) * pitch;
         let ocx = x0 - cx;
         let ocy = y0 - cy;
+        let perp = (ocx * (-uy) + ocy * ux).abs();
+        if perp >= r_max {
+            continue;
+        }
         let b = ocx * ux + ocy * uy;
         let c_base = ocx * ocx + ocy * ocy;
         for &r in &pin.radii {
@@ -467,7 +578,13 @@ fn trace_ray_segments(
             continue;
         }
         let tm = f64::midpoint(t0, t1);
-        let fsr_id = locate_fsr(spec, cell_offsets, x0 + tm * ux, y0 + tm * uy);
+        let fsr_id = locate_fsr(
+            spec,
+            cell_offsets,
+            quadrant_split,
+            x0 + tm * ux,
+            y0 + tm * uy,
+        );
         if let Some(last) = segs.last_mut()
             && last.fsr_id == fsr_id
         {
@@ -483,12 +600,27 @@ fn trace_ray_segments(
 struct QuadrantPairCtx<'a> {
     spec: &'a MocLatticeSpec,
     cell_offsets: &'a [usize],
+    bc_sides: [MocSideBc; 4],
+    quadrant_split: bool,
     q_idx: usize,
     nx_t: usize,
     ny_t: usize,
     theta_eff: f64,
     delta_eff: f64,
     w_azim: f64,
+}
+
+/// Returns `true` if the given wall carries a vacuum boundary condition under `bc_sides`
+/// (`[left, right, bottom, top]`).
+#[inline]
+const fn wall_is_vacuum(bc_sides: [MocSideBc; 4], w: Wall) -> bool {
+    let bc = match w {
+        Wall::Left(_) => bc_sides[0],
+        Wall::Right(_) => bc_sides[1],
+        Wall::Bottom(_) => bc_sides[2],
+        Wall::Top(_) => bc_sides[3],
+    };
+    matches!(bc, MocSideBc::Vacuum)
 }
 
 /// Builds cyclic rays and exact port-to-port continuations for one quadrant-angle pair.
@@ -500,6 +632,8 @@ fn build_quadrant_pair(ctx: &QuadrantPairCtx<'_>, rays: &mut Vec<MocRay>) {
     let QuadrantPairCtx {
         spec,
         cell_offsets,
+        bc_sides,
+        quadrant_split,
         q_idx,
         nx_t,
         ny_t,
@@ -540,8 +674,16 @@ fn build_quadrant_pair(ctx: &QuadrantPairCtx<'_>, rays: &mut Vec<MocRay>) {
             q1_exit_top[ke] = rays.len();
             (Wall::Top(ke), ly / sin_t)
         };
-        let segments =
-            trace_ray_segments(spec, cell_offsets, x0, y0, cos_t, sin_t, total_len);
+        let segments = trace_ray_segments(
+            spec,
+            cell_offsets,
+            quadrant_split,
+            x0,
+            y0,
+            cos_t,
+            sin_t,
+            total_len,
+        );
         q1_exits.push((Wall::Bottom(k), exit_wall));
         rays.push(MocRay {
             azim_idx: q_idx,
@@ -550,8 +692,10 @@ fn build_quadrant_pair(ctx: &QuadrantPairCtx<'_>, rays: &mut Vec<MocRay>) {
             delta_eff,
             fwd_next_ray: 0,
             fwd_next_dir: 0,
+            fwd_vacuum: false,
             bwd_next_ray: 0,
             bwd_next_dir: 0,
+            bwd_vacuum: false,
             segments,
         });
     }
@@ -567,8 +711,16 @@ fn build_quadrant_pair(ctx: &QuadrantPairCtx<'_>, rays: &mut Vec<MocRay>) {
             q1_exit_right[me] = rays.len();
             (Wall::Right(me), lx / cos_t)
         };
-        let segments =
-            trace_ray_segments(spec, cell_offsets, x0, y0, cos_t, sin_t, total_len);
+        let segments = trace_ray_segments(
+            spec,
+            cell_offsets,
+            quadrant_split,
+            x0,
+            y0,
+            cos_t,
+            sin_t,
+            total_len,
+        );
         q1_exits.push((Wall::Left(m), exit_wall));
         rays.push(MocRay {
             azim_idx: q_idx,
@@ -577,8 +729,10 @@ fn build_quadrant_pair(ctx: &QuadrantPairCtx<'_>, rays: &mut Vec<MocRay>) {
             delta_eff,
             fwd_next_ray: 0,
             fwd_next_dir: 0,
+            fwd_vacuum: false,
             bwd_next_ray: 0,
             bwd_next_dir: 0,
+            bwd_vacuum: false,
             segments,
         });
     }
@@ -597,8 +751,16 @@ fn build_quadrant_pair(ctx: &QuadrantPairCtx<'_>, rays: &mut Vec<MocRay>) {
             q2_exit_top[ke] = rays.len();
             (Wall::Top(ke), ly / sin_t)
         };
-        let segments =
-            trace_ray_segments(spec, cell_offsets, x0, y0, -cos_t, sin_t, total_len);
+        let segments = trace_ray_segments(
+            spec,
+            cell_offsets,
+            quadrant_split,
+            x0,
+            y0,
+            -cos_t,
+            sin_t,
+            total_len,
+        );
         q2_exits.push((Wall::Bottom(k), exit_wall));
         rays.push(MocRay {
             azim_idx: q2_azim,
@@ -607,8 +769,10 @@ fn build_quadrant_pair(ctx: &QuadrantPairCtx<'_>, rays: &mut Vec<MocRay>) {
             delta_eff,
             fwd_next_ray: 0,
             fwd_next_dir: 0,
+            fwd_vacuum: false,
             bwd_next_ray: 0,
             bwd_next_dir: 0,
+            bwd_vacuum: false,
             segments,
         });
     }
@@ -624,8 +788,16 @@ fn build_quadrant_pair(ctx: &QuadrantPairCtx<'_>, rays: &mut Vec<MocRay>) {
             q2_exit_left[me] = rays.len();
             (Wall::Left(me), lx / cos_t)
         };
-        let segments =
-            trace_ray_segments(spec, cell_offsets, x0, y0, -cos_t, sin_t, total_len);
+        let segments = trace_ray_segments(
+            spec,
+            cell_offsets,
+            quadrant_split,
+            x0,
+            y0,
+            -cos_t,
+            sin_t,
+            total_len,
+        );
         q2_exits.push((Wall::Right(m), exit_wall));
         rays.push(MocRay {
             azim_idx: q2_azim,
@@ -634,8 +806,10 @@ fn build_quadrant_pair(ctx: &QuadrantPairCtx<'_>, rays: &mut Vec<MocRay>) {
             delta_eff,
             fwd_next_ray: 0,
             fwd_next_dir: 0,
+            fwd_vacuum: false,
             bwd_next_ray: 0,
             bwd_next_dir: 0,
+            bwd_vacuum: false,
             segments,
         });
     }
@@ -659,8 +833,10 @@ fn build_quadrant_pair(ctx: &QuadrantPairCtx<'_>, rays: &mut Vec<MocRay>) {
         };
         rays[r].fwd_next_ray = fn_r;
         rays[r].fwd_next_dir = fn_d;
+        rays[r].fwd_vacuum = wall_is_vacuum(bc_sides, exit_w);
         rays[r].bwd_next_ray = bn_r;
         rays[r].bwd_next_dir = bn_d;
+        rays[r].bwd_vacuum = wall_is_vacuum(bc_sides, start_w);
     }
 
     for (local, &(start_w, exit_w)) in q2_exits.iter().enumerate() {
@@ -681,8 +857,10 @@ fn build_quadrant_pair(ctx: &QuadrantPairCtx<'_>, rays: &mut Vec<MocRay>) {
         };
         rays[r].fwd_next_ray = fn_r;
         rays[r].fwd_next_dir = fn_d;
+        rays[r].fwd_vacuum = wall_is_vacuum(bc_sides, exit_w);
         rays[r].bwd_next_ray = bn_r;
         rays[r].bwd_next_dir = bn_d;
+        rays[r].bwd_vacuum = wall_is_vacuum(bc_sides, start_w);
     }
 }
 
@@ -696,6 +874,40 @@ fn build_quadrant_pair(ctx: &QuadrantPairCtx<'_>, rays: &mut Vec<MocRay>) {
 pub fn build_cyclic_ray_trace(
     spec: &MocLatticeSpec,
 ) -> Result<MocRayTrace, NeutronicsError> {
+    let bc = if spec.reflective {
+        MocSideBc::Reflective
+    } else {
+        MocSideBc::Periodic
+    };
+    build_cyclic_ray_trace_with_bc(spec, [bc; 4])
+}
+
+/// Generates a cyclic modular 2D MOC ray trace for `spec` with explicit per-side boundary
+/// conditions `bc_sides = [left, right, bottom, top]` (e.g.
+/// `[Reflective, Vacuum, Vacuum, Reflective]` for quarter-core C5G7 2D).
+///
+/// # Errors
+/// Returns [`NeutronicsError`] if `spec` is invalid, any FSR receives zero ray hits, or
+/// ray-spacing / segment-table invariants fail.
+pub fn build_cyclic_ray_trace_with_bc(
+    spec: &MocLatticeSpec,
+    bc_sides: [MocSideBc; 4],
+) -> Result<MocRayTrace, NeutronicsError> {
+    build_cyclic_ray_trace_with_options(spec, bc_sides, false)
+}
+
+/// Generates a cyclic modular 2D MOC ray trace with explicit per-side boundary conditions
+/// `bc_sides = [left, right, bottom, top]` and optional 4-quadrant azimuthal FSR splitting
+/// (`quadrant_split = true` splits every ring and moderator region into 4 quadrants).
+///
+/// # Errors
+/// Returns [`NeutronicsError`] if `spec` is invalid, any FSR receives zero ray hits, or
+/// ray-spacing / segment-table invariants fail.
+pub fn build_cyclic_ray_trace_with_options(
+    spec: &MocLatticeSpec,
+    bc_sides: [MocSideBc; 4],
+    quadrant_split: bool,
+) -> Result<MocRayTrace, NeutronicsError> {
     spec.validate()?;
     let n_azim = moc_azimuthal_count(spec.n_azim_half).ok_or_else(|| {
         NeutronicsError::InvalidInput("MOC azimuthal count out of range".to_owned())
@@ -703,7 +915,7 @@ pub fn build_cyclic_ray_trace(
     let n_quad = spec.n_azim_half / 2;
     let lx = spec.lx();
     let ly = spec.ly();
-    let (mut regions, cell_offsets) = build_fsr_regions(spec);
+    let (mut regions, cell_offsets) = build_fsr_regions(spec, quadrant_split);
     let n_fsr = regions.len();
 
     // Pre-pass spacing adjustment so `rays` is sized once without reallocations.
@@ -723,6 +935,8 @@ pub fn build_cyclic_ray_trace(
         let ctx = QuadrantPairCtx {
             spec,
             cell_offsets: &cell_offsets,
+            bc_sides,
+            quadrant_split,
             q_idx,
             nx_t,
             ny_t,

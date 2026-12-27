@@ -8,7 +8,7 @@ For the actionable step-by-step checklist, see [`TODO.md`](TODO.md). For live ve
 
 ## 1. `0.2.0` Proof & Release Closure (`N-0.2a`)
 
-`atome-nuclear` ships `13` crates, `12` Rocq modules (`63/63` audited headline theorems, `95 Qed.`, `0 Admitted`), `137 + 24` Creusot proofs, `34 + 2 + 3 = 39` Kani harnesses, `112/112` `CheckedLaunch` (`80` `KernelSig`), `85/85` `feature-powerset`, and live `opgraph/` on `6/6` `.cu` kernels (`4` unit + `16` integration + `3` doc tests, `14/14` negative checks: `3/3` toy + `10/10` live `.cu` mutations + branch-trace divergence). Tracks 1–3 (`N-M20a/b/c`) are complete; the remaining `0.2.0` closure items are:
+`atome-nuclear` ships `14` crates, `14` Rocq modules (`73/73` audited headline theorems, `106 Qed.`, `0 Admitted`), `140 + 24` Creusot proofs, `37 + 2 + 11 + 3 = 53` Kani harnesses, `112/112` `CheckedLaunch` (`80` `KernelSig`), `85/85` `feature-powerset`, and live `opgraph/` on `6/6` `.cu` kernels (`4` unit + `16` integration + `3` doc tests, `14/14` negative checks: `3/3` toy + `10/10` live `.cu` mutations + branch-trace divergence). Tracks 1–3 (`N-M20a/b/c`) are complete; the remaining `0.2.0` closure items are:
 
 1. **Live-GPU Gate 3 Sign-Off (Sunday campaign):**
    - Execute `make cuda-sanitize` (`memcheck`, `racecheck`, `initcheck`) on `G4`/`A100`/`L4` under [`../opgraph/NVRTC_FLAGS.md`](../opgraph/NVRTC_FLAGS.md) (`--fmad=false --ftz=false --prec-div=true --prec-sqrt=true`).

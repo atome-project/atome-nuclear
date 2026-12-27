@@ -1,0 +1,8 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_sph_clamp_bounded_real": { "prover": "alt-ergo", "time": 0.011 }
+    }
+  }
+}

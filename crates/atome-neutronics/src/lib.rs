@@ -149,6 +149,7 @@ mod envelope;
 pub mod error;
 pub mod gpt;
 pub mod krylov;
+pub mod lattice;
 pub mod moc;
 mod ndchol;
 pub mod nem;

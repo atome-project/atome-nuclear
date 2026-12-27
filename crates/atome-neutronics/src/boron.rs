@@ -226,6 +226,10 @@ fn perturb_boron_entry(
 /// Returns [`NeutronicsError::InvalidInput`] if `base_xs` shapes fail validation, slice lengths
 /// mismatch `n_cells`/`n_groups`, `ppm` or `sig_a_per_ppm` is negative or non-finite, or any
 /// resulting cross section or diffusion coefficient is non-finite or non-positive.
+#[allow(
+    clippy::too_many_lines,
+    reason = "preserves state-indexed MacroXsField compression while applying per-group boron delta"
+)]
 pub fn apply_soluble_boron_macro_xs(
     base_xs: &MacroXsField,
     boron_cells: &[bool],
@@ -236,21 +240,47 @@ pub fn apply_soluble_boron_macro_xs(
     let nc = base_xs.n_cells;
     let ng = base_xs.n_groups;
     let del = base_xs.delayed_groups;
-    let mut sig_t = Vec::with_capacity(n_cg);
-    let mut sig_tr = Vec::with_capacity(n_cg);
-    let mut sig_t2 = Vec::with_capacity(n_cg);
-    let mut d0 = Vec::with_capacity(n_cg);
-    let mut d2 = Vec::with_capacity(n_cg);
-    let mut sig_a = Vec::with_capacity(n_cg);
-    let mut nu_sig_f = Vec::with_capacity(n_cg);
-    let mut kappa_prompt_sig_f = Vec::with_capacity(n_cg);
-    let mut kappa_decay_sig_f = Vec::with_capacity(n_cg);
-    let mut chi = Vec::with_capacity(n_cg);
-    let mut chi_p = Vec::with_capacity(n_cg);
-    let mut inv_vel = Vec::with_capacity(n_cg);
-    let mut chi_d = Vec::with_capacity(nc * del * ng);
-    let mut beta_i = Vec::with_capacity(nc * del);
-    let mut sig_s0 = Vec::with_capacity(nc);
+    // Preserve state-indexed compression: perturb only unique (base_state, is_boron) pairs
+    // (at most 2 * n_states states) instead of expanding n_cells copies per Brent evaluation.
+    let n_base_states = base_xs.n_states();
+    let mut state_pair_to_new: Vec<u32> = vec![u32::MAX; n_base_states * 2];
+    let mut unique_pairs: Vec<(usize, bool, usize)> = Vec::new();
+    let mut cell_to_state: Vec<u32> = Vec::with_capacity(nc);
+    for (cell, &is_boron) in boron_cells.iter().enumerate() {
+        let s = base_xs.state_of_cell(cell);
+        let key = s * 2 + usize::from(is_boron);
+        let mapped = state_pair_to_new[key];
+        if mapped == u32::MAX {
+            let new_idx = unique_pairs.len();
+            let new_u32 = u32::try_from(new_idx).map_err(|_| {
+                NeutronicsError::InvalidInput(
+                    "boron state index overflows u32".to_owned(),
+                )
+            })?;
+            state_pair_to_new[key] = new_u32;
+            unique_pairs.push((s, is_boron, cell));
+            cell_to_state.push(new_u32);
+        } else {
+            cell_to_state.push(mapped);
+        }
+    }
+
+    let n_new = unique_pairs.len();
+    let mut sig_t = Vec::with_capacity(n_new * ng);
+    let mut sig_tr = Vec::with_capacity(n_new * ng);
+    let mut sig_t2 = Vec::with_capacity(n_new * ng);
+    let mut d0 = Vec::with_capacity(n_new * ng);
+    let mut d2 = Vec::with_capacity(n_new * ng);
+    let mut sig_a = Vec::with_capacity(n_new * ng);
+    let mut nu_sig_f = Vec::with_capacity(n_new * ng);
+    let mut kappa_prompt_sig_f = Vec::with_capacity(n_new * ng);
+    let mut kappa_decay_sig_f = Vec::with_capacity(n_new * ng);
+    let mut chi = Vec::with_capacity(n_new * ng);
+    let mut chi_p = Vec::with_capacity(n_new * ng);
+    let mut inv_vel = Vec::with_capacity(n_new * ng);
+    let mut chi_d = Vec::with_capacity(n_new * del * ng);
+    let mut beta_i = Vec::with_capacity(n_new * del);
+    let mut sig_s0 = Vec::with_capacity(n_new);
 
     let (st_arr, str_arr, st2_arr) = (
         base_xs.state_sig_t(),
@@ -278,14 +308,14 @@ pub fn apply_soluble_boron_macro_xs(
         base_xs.state_sig_s0(),
     );
 
-    for (cell, &is_boron) in boron_cells.iter().enumerate() {
-        let s = base_xs.state_of_cell(cell);
+    let _ = n_cg;
+    for &(s, is_boron, rep_cell) in &unique_pairs {
         let g_base = s * ng;
         for (g, &sa_ppm) in sig_a_per_ppm.iter().enumerate() {
             let idx = g_base + g;
             let [st_v, str_v, st2_v, d0_v, d2_v, sa_v] = if is_boron {
                 perturb_boron_entry(
-                    (cell, g),
+                    (rep_cell, g),
                     (st_arr[idx], str_arr[idx], st2_arr[idx], sa_arr[idx]),
                     ppm,
                     sa_ppm,
@@ -320,8 +350,8 @@ pub fn apply_soluble_boron_macro_xs(
         sig_s0.push(Arc::clone(&s0_arr[s]));
     }
 
-    MacroXsField::from_cell_arrays(
-        nc,
+    MacroXsField::from_state_arrays(
+        cell_to_state,
         ng,
         del,
         MacroXsArrays {

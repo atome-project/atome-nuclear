@@ -30,8 +30,8 @@ bridge_rows = row_re.findall(bridge)
 bridge_thms = [t for t, _ in bridge_rows]
 
 errors = []
-if len(assump_thms) != 69:
-    errors.append(f"check_rocq_assumptions.sh has {len(assump_thms)} theorems (expected 69)")
+if len(assump_thms) != 73:
+    errors.append(f"check_rocq_assumptions.sh has {len(assump_thms)} theorems (expected 73)")
 if set(bridge_thms) != set(assump_thms):
     missing = sorted(set(assump_thms) - set(bridge_thms))
     extra = sorted(set(bridge_thms) - set(assump_thms))
@@ -110,7 +110,7 @@ if errors:
 
 print(
     f"PASS: BRIDGE-MAP.md verified "
-    f"({len(bridge_thms)}/69 Rocq theorems, {len(local_paths)} local files, "
+    f"({len(bridge_thms)}/{len(assump_thms)} Rocq theorems, {len(local_paths)} local files, "
     f"{len(local_checks)} local harnesses)"
 )
 PY

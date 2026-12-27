@@ -104,6 +104,7 @@ pub mod core_map;
 pub mod core_regions;
 pub mod error;
 pub mod macro_xs;
+pub mod thermal;
 pub use atome_mesh::{
     VtkGeometryData, canonical_sector120_coord, hex_ring_of, in_sector120_fundamental,
 };
@@ -118,6 +119,9 @@ pub use core_regions::{
 };
 pub use error::{DataError, Result as DataResult};
 pub use macro_xs::{MacroXsArrays, MacroXsField, MacroXsState};
+pub use thermal::{
+    BranchInterpMode, BranchPoint, BranchState, BranchTable, ThermalScatteringTable,
+};
 
 use atome_kernel::bsr::{find_bsr_entry, validate_bsr_symmetric_with_diag};
 use atome_kernel::cast::{u32_to_usize, usize_to_u32};
@@ -1484,6 +1488,8 @@ struct BundleStaticData {
     pin_recon_factors: Vec<f64>,
     /// Schema `2.0.0`/`2.1.0`/`3.0.0` multigroup covariances (empty for `1.0.0` / `1.5.0`).
     covariances: Vec<NuclideCovariance>,
+    /// Schema `3.0.0` bound thermal scattering tables (`/thermal_scattering/{name}/`).
+    thermal_scattering: Vec<ThermalScatteringTable>,
     /// Sorted `(zai, index)` lookup table built once when `manifest.nuclide_zais` is not
     /// already strictly ascending, keeping `nuclide_by_zai` strictly `O(log N)`.
     zai_sorted_index: Option<Vec<(u32, usize)>>,
@@ -1602,6 +1608,7 @@ impl NuclearDataBundle {
                 pin_recon_offsets,
                 pin_recon_factors,
                 covariances: Vec::new(),
+                thermal_scattering: Vec::new(),
                 zai_sorted_index,
             }),
             nuclides,
@@ -1640,6 +1647,29 @@ impl NuclearDataBundle {
         covariances.shrink_to_fit();
         Arc::make_mut(&mut self.shared).covariances = covariances;
         Ok(self)
+    }
+
+    /// Attaches validated Schema `3.0.0` bound thermal scattering tables to this bundle.
+    ///
+    /// # Errors
+    /// Returns [`DataError::InvalidBundle`] if any table fails validation against `num_groups`.
+    pub fn with_thermal_scattering(
+        mut self,
+        mut tables: Vec<ThermalScatteringTable>,
+    ) -> Result<Self, DataError> {
+        let g = self.shared.manifest.num_groups;
+        for t in &tables {
+            t.validate(g)?;
+        }
+        tables.shrink_to_fit();
+        Arc::make_mut(&mut self.shared).thermal_scattering = tables;
+        Ok(self)
+    }
+
+    /// Returns the Schema `3.0.0` bound thermal scattering tables attached to this bundle.
+    #[must_use]
+    pub fn thermal_scattering(&self) -> &[ThermalScatteringTable] {
+        &self.shared.thermal_scattering
     }
 
     /// The schema `2.0.0`/`2.1.0`/`3.0.0` multigroup covariances (empty without them).

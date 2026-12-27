@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT
+
+
+# - package section                                                                    - #
+
+[package]
+name = "atome-continuous-mc"
+description = "Continuous-energy nuclear and fusion Monte Carlo solver built on the physics-agnostic atome-mc substrate"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[[bin]]
+name = "atome-continuous-mc"
+path = "src/main.rs"
+doc = false
+
+
+# - features section                                                                   - #
+
+[features]
+default = []
+cuda = ["atome-mc-cuda/cuda"]
+
+
+# - dependencies section                                                               - #
+
+[dependencies]
+atome-mc-kernel = { version = "0.1.0", path = "../../../atome-mc/crates/atome-mc-kernel" }
+atome-mc-adapter = { version = "0.2.0", path = "../../../atome-mc/crates/atome-mc-adapter" }
+atome-mc-cuda = { version = "0.2.0", path = "../../../atome-mc/crates/atome-mc-cuda" }
+hdf5-metno = "0.15"
+sha2 = "0.10"
+thiserror.workspace = true
+
+
+# - lints section                                                                      - #
+
+[lints]
+workspace = true
