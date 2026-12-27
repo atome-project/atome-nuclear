@@ -200,6 +200,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "atome-reactor-rt"
+version = "0.2.0"
+dependencies = [
+ "atome-mc-cuda",
+ "atome-mc-kernel",
+ "sha2",
+]
+
+[[package]]
 name = "atome-sdk"
 version = "0.2.0"
 dependencies = [

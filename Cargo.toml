@@ -20,6 +20,7 @@ members = [
   "crates/atome-sdk",
   "crates/atome-cli",
   "crates/atome-continuous-mc",
+  "crates/atome-reactor-rt",
 ]
 exclude = [
   "crates/atome-continuous-mc/opgraph",
