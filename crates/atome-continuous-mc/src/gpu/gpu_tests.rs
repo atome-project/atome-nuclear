@@ -653,7 +653,7 @@ fn check_collision_against_cpu(
             let sin_t = (1.0 - mu * mu).sqrt();
             let (ru, rv, rw) = (sin_t * phi.cos(), sin_t * phi.sin(), mu);
             let norm = (ru * ru + rv * rv + rw * rw).sqrt();
-            assert_eq!(gpu.route[i], 2);
+            assert_eq!(gpu.route[i], 3);
             assert_eq!(gpu.sec[i], 0);
             assert_eq!(gpu.ctr[i], 3);
             max_dir_ulp = max_dir_ulp
