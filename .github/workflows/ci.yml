@@ -101,6 +101,10 @@ jobs:
           repository: atome-project/atome-core
           ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - name: Patch sibling atome-core crates for pre-publish CI
         run: |
           mkdir -p .cargo
@@ -238,6 +242,10 @@ jobs:
           repository: atome-project/atome-core
           ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
       - uses: dtolnay/rust-toolchain@nightly
         with:

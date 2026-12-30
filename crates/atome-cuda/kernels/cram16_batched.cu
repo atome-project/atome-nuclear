@@ -89,6 +89,18 @@ __constant__ atome::f64 k_alpha_ipf_im[k_poles] = {
 
 // - device helpers section                                                - //
 
+// IEEE-754 finiteness test (header-free and compatible with Faial Clang;
+// delegates to opgraph::isfinite under host ExprDag tracing).
+[[nodiscard]] __device__ __forceinline__ bool
+cram16_isfinite(const atome::f64 x)
+{
+#ifdef __CUDACC__
+    return (x - x) == 0.0;
+#else
+    return isfinite(x);
+#endif
+}
+
 // Overflow-safe Smith's complex division (ar + i ai) / (dr + i di).
 // Returns false on zero or non-finite denominator.
 [[nodiscard]] __device__ __forceinline__ bool
@@ -101,13 +113,14 @@ dev_cdiv_smith(const atome::f64 ar,
 {
     const atome::f64 adr = fabs(dr);
     const atome::f64 adi = fabs(di);
-    if (!isfinite(dr) || !isfinite(di) || (adr == 0.0 && adi == 0.0)) {
+    if (!cram16_isfinite(dr) || !cram16_isfinite(di)
+        || (adr == 0.0 && adi == 0.0)) {
         return false;
     }
     if (adr >= adi) {
         const atome::f64 ratio = di / dr;
         const atome::f64 denom = dr + di * ratio;
-        if (!isfinite(denom) || denom == 0.0) {
+        if (!cram16_isfinite(denom) || denom == 0.0) {
             return false;
         }
         qr = (ar + ai * ratio) / denom;
@@ -115,13 +128,13 @@ dev_cdiv_smith(const atome::f64 ar,
     } else {
         const atome::f64 ratio = dr / di;
         const atome::f64 denom = di + dr * ratio;
-        if (!isfinite(denom) || denom == 0.0) {
+        if (!cram16_isfinite(denom) || denom == 0.0) {
             return false;
         }
         qr = (ar * ratio + ai) / denom;
         qi = (ai * ratio - ar) / denom;
     }
-    return isfinite(qr) && isfinite(qi);
+    return cram16_isfinite(qr) && cram16_isfinite(qi);
 }
 
 // Header-free IEEE-754 quiet NaN compatible with NVRTC and C++20 emulation.
@@ -284,7 +297,8 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
                 const atome::int64_t kk = w_idx(k, k);
                 const atome::f64     dr = work_re[kk];
                 const atome::f64     di = work_im[kk];
-                if (!isfinite(dr) || !isfinite(di)
+                if (!atome::cram16::cram16_isfinite(dr)
+                    || !atome::cram16::cram16_isfinite(di)
                     || (dr == 0.0 && di == 0.0)) {
                     for (atome::int32_t idx = 0; idx < n_rows; ++idx) {
                         state[idx] = atome::cram16::dev_quiet_nan();

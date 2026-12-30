@@ -58,6 +58,29 @@ constexpr atome::f64 k_scalar_status_breakdown = -1.0;
 
 // - device helpers section                                                - //
 
+// IEEE-754 finiteness test (header-free and compatible with Faial Clang;
+// delegates to opgraph::isfinite under host ExprDag tracing).
+[[nodiscard]] __device__ __forceinline__ bool sp3_isfinite(const atome::f64 x)
+{
+#ifdef __CUDACC__
+    return (x - x) == 0.0;
+#else
+    return isfinite(x);
+#endif
+}
+
+// Cache-global load bypassing L1 on real CUDA compilers; plain dereference
+// under host/Faial static analysis.
+[[nodiscard]] __device__ __forceinline__ atome::f64
+sp3_ldcg(const atome::f64* ptr)
+{
+#if defined(__NVCC__) || defined(__CUDACC_RTC__)
+    return __ldcg(ptr);
+#else
+    return *ptr;
+#endif
+}
+
 // Final-warp deterministic binary-tree sum reduction (s = 16, 8, 4, 2, 1).
 [[nodiscard]] __device__ __forceinline__ atome::f64
 sp3_warp_reduce_sum(atome::f64 v)
@@ -277,7 +300,7 @@ sp3_extract_diag_inv_body(const atome::int32_t n_cells,
     }
     const atome::f64     det = b0 * b3 - b1 * b2;
     const atome::int64_t dst = i * 4;
-    if (!isfinite(det) || (det > -k_tiny_det && det < k_tiny_det)) {
+    if (!sp3_isfinite(det) || (det > -k_tiny_det && det < k_tiny_det)) {
         diag_inv[dst]     = static_cast<OutT>(1.0);
         diag_inv[dst + 1] = static_cast<OutT>(0.0);
         diag_inv[dst + 2] = static_cast<OutT>(0.0);
@@ -309,7 +332,7 @@ sp3_compact_extract_diag_inv_body(const atome::int32_t n_cells,
     const atome::f64     b2  = compact_vals[dst + 2];
     const atome::f64     b3  = compact_vals[dst + 3];
     const atome::f64     det = b0 * b3 - b1 * b2;
-    if (!isfinite(det) || (det > -k_tiny_det && det < k_tiny_det)) {
+    if (!sp3_isfinite(det) || (det > -k_tiny_det && det < k_tiny_det)) {
         diag_inv[dst]     = static_cast<OutT>(1.0);
         diag_inv[dst + 1] = static_cast<OutT>(0.0);
         diag_inv[dst + 2] = static_cast<OutT>(0.0);
@@ -526,7 +549,7 @@ __device__ __forceinline__ void sp3_pcg_init_scalars_tol_f64_body(
         scalars[k_scalar_alpha]        = 0.0;
         scalars[k_scalar_beta]         = 0.0;
         scalars[k_scalar_active_iters] = 0.0;
-        if (!isfinite(bb) || !isfinite(rr) || !isfinite(rz)) {
+        if (!sp3_isfinite(bb) || !sp3_isfinite(rr) || !sp3_isfinite(rz)) {
             scalars[k_scalar_done_flag] = k_scalar_status_breakdown;
         } else if (bb <= 0.0 || rr <= tsq) {
             scalars[k_scalar_done_flag] = k_scalar_status_converged;
@@ -588,12 +611,12 @@ pcg_spmv_dot_alpha_body(const atome::int32_t n_cells,
     const atome::int32_t n_blocks  = static_cast<atome::int32_t>(gridDim.x);
     atome::f64           local_sum = 0.0;
     for (atome::int32_t i = tid; i < n_blocks; i += k_block_size) {
-        local_sum += __ldcg(block_partials + i);
+        local_sum += sp3_ldcg(block_partials + i);
     }
     const atome::f64 pap = sp3_block_reduce_sum_256(local_sum, sdata);
     if (tid == 0) {
         scalars[k_scalar_pap] = pap;
-        if (isfinite(pap) && pap > 0.0) {
+        if (sp3_isfinite(pap) && pap > 0.0) {
             scalars[k_scalar_alpha] = scalars[k_scalar_rz_cur] / pap;
             scalars[k_scalar_active_iters] += 1.0;
         } else {
@@ -675,9 +698,9 @@ pcg_xr_precond_dots_beta_body(const atome::int32_t n_cells,
     atome::f64           sum_rr   = 0.0;
     atome::f64           sum_rz   = 0.0;
     for (atome::int32_t i = tid; i < n_blocks; i += k_block_size) {
-        sum_rr += __ldcg(block_partials_rr_rz + i);
-        sum_rz += __ldcg(block_partials_rr_rz
-                         + static_cast<atome::int64_t>(n_blocks) + i);
+        sum_rr += sp3_ldcg(block_partials_rr_rz + i);
+        sum_rz += sp3_ldcg(block_partials_rr_rz
+                           + static_cast<atome::int64_t>(n_blocks) + i);
     }
     atome::f64 rr     = 0.0;
     atome::f64 rz_new = 0.0;
@@ -687,7 +710,7 @@ pcg_xr_precond_dots_beta_body(const atome::int32_t n_cells,
         const atome::f64 tsq = (devtol != 0) ? scalars[k_scalar_rz_prev_tol]
                                              : thresh_sq;
         scalars[k_scalar_rr] = rr;
-        if (!isfinite(rr) || !isfinite(rz_new)) {
+        if (!sp3_isfinite(rr) || !sp3_isfinite(rz_new)) {
             scalars[k_scalar_beta]      = 0.0;
             scalars[k_scalar_done_flag] = k_scalar_status_breakdown;
         } else if (rr <= tsq) {
@@ -837,12 +860,12 @@ pcg_compact_spmv_dot_alpha_body(const atome::int32_t n_cells,
     const atome::int32_t n_blocks  = static_cast<atome::int32_t>(gridDim.x);
     atome::f64           local_sum = 0.0;
     for (atome::int32_t i = tid; i < n_blocks; i += k_block_size) {
-        local_sum += __ldcg(block_partials + i);
+        local_sum += sp3_ldcg(block_partials + i);
     }
     const atome::f64 pap = sp3_block_reduce_sum_256(local_sum, sdata);
     if (tid == 0) {
         scalars[k_scalar_pap] = pap;
-        if (isfinite(pap) && pap > 0.0) {
+        if (sp3_isfinite(pap) && pap > 0.0) {
             scalars[k_scalar_alpha] = scalars[k_scalar_rz_cur] / pap;
             scalars[k_scalar_active_iters] += 1.0;
         } else {
@@ -1100,7 +1123,7 @@ extern "C" __global__ __launch_bounds__(256) void sp3_pcg_init_scalars_f64(
         scalars[atome::sp3::k_scalar_alpha]        = 0.0;
         scalars[atome::sp3::k_scalar_beta]         = 0.0;
         scalars[atome::sp3::k_scalar_active_iters] = 0.0;
-        if (!isfinite(rr) || !isfinite(rz)) {
+        if (!atome::sp3::sp3_isfinite(rr) || !atome::sp3::sp3_isfinite(rz)) {
             scalars[atome::sp3::k_scalar_done_flag] =
                 atome::sp3::k_scalar_status_breakdown;
         } else if (rr <= thresh_sq) {
@@ -1192,7 +1215,7 @@ extern "C" __global__ __launch_bounds__(256) void sp3_pcg_finalize_alpha_f64(
                                                                 sdata);
     if (tid == 0) {
         scalars[atome::sp3::k_scalar_pap] = pap;
-        if (isfinite(pap) && pap > 0.0) {
+        if (atome::sp3::sp3_isfinite(pap) && pap > 0.0) {
             scalars[atome::sp3::k_scalar_alpha] =
                 scalars[atome::sp3::k_scalar_rz_cur] / pap;
             scalars[atome::sp3::k_scalar_active_iters] += 1.0;
@@ -1307,7 +1330,8 @@ extern "C" __global__ __launch_bounds__(256) void sp3_pcg_finalize_beta_f64(
     if (tid == 0) {
         const atome::f64 rz_prev = scalars[atome::sp3::k_scalar_rz_cur];
         scalars[atome::sp3::k_scalar_rr] = rr;
-        if (!isfinite(rr) || !isfinite(rz_new)) {
+        if (!atome::sp3::sp3_isfinite(rr)
+            || !atome::sp3::sp3_isfinite(rz_new)) {
             scalars[atome::sp3::k_scalar_beta] = 0.0;
             scalars[atome::sp3::k_scalar_done_flag] =
                 atome::sp3::k_scalar_status_breakdown;
@@ -1615,7 +1639,8 @@ extern "C" __global__
         const atome::f64 rz_prev = scalars[atome::sp3::k_scalar_rz_cur];
         const atome::f64 tsq     = scalars[atome::sp3::k_scalar_rz_prev_tol];
         scalars[atome::sp3::k_scalar_rr] = rr;
-        if (!isfinite(rr) || !isfinite(rz_new)) {
+        if (!atome::sp3::sp3_isfinite(rr)
+            || !atome::sp3::sp3_isfinite(rz_new)) {
             scalars[atome::sp3::k_scalar_beta] = 0.0;
             scalars[atome::sp3::k_scalar_done_flag] =
                 atome::sp3::k_scalar_status_breakdown;
@@ -2883,13 +2908,13 @@ extern "C" __global__
             atome::f64 local_sum = 0.0;
             for (atome::int32_t i = tid; i < n_blocks;
                  i += atome::sp3::k_block_size) {
-                local_sum += __ldcg(bp + i);
+                local_sum += atome::sp3::sp3_ldcg(bp + i);
             }
             const atome::f64 pap = atome::sp3::sp3_block_reduce_sum_256(
                 local_sum, sdata);
             if (tid == 0) {
                 sc[atome::sp3::k_scalar_pap] = pap;
-                if (isfinite(pap) && pap > 0.0) {
+                if (atome::sp3::sp3_isfinite(pap) && pap > 0.0) {
                     sc[atome::sp3::k_scalar_alpha] =
                         sc[atome::sp3::k_scalar_rz_cur] / pap;
                     sc[atome::sp3::k_scalar_active_iters] += 1.0;
@@ -3088,9 +3113,9 @@ extern "C" __global__
             atome::f64 sum_rz = 0.0;
             for (atome::int32_t i = tid; i < n_blocks;
                  i += atome::sp3::k_block_size) {
-                sum_rr += __ldcg(bp + i);
-                sum_rz += __ldcg(bp + static_cast<atome::int64_t>(n_blocks)
-                                 + i);
+                sum_rr += atome::sp3::sp3_ldcg(bp + i);
+                sum_rz += atome::sp3::sp3_ldcg(
+                    bp + static_cast<atome::int64_t>(n_blocks) + i);
             }
             atome::f64 rr     = 0.0;
             atome::f64 rz_new = 0.0;
@@ -3100,7 +3125,8 @@ extern "C" __global__
                 const atome::f64 rz_prev = sc[atome::sp3::k_scalar_rz_cur];
                 const atome::f64 tsq = sc[atome::sp3::k_scalar_rz_prev_tol];
                 sc[atome::sp3::k_scalar_rr] = rr;
-                if (!isfinite(rr) || !isfinite(rz_new)) {
+                if (!atome::sp3::sp3_isfinite(rr)
+                    || !atome::sp3::sp3_isfinite(rz_new)) {
                     sc[atome::sp3::k_scalar_beta] = 0.0;
                     sc[atome::sp3::k_scalar_done_flag] =
                         atome::sp3::k_scalar_status_breakdown;

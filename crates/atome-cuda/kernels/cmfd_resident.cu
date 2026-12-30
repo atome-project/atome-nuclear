@@ -60,6 +60,29 @@ constexpr atome::int32_t k_cs_beta      = 9;
 
 // - device helpers section                                                - //
 
+// IEEE-754 finiteness test (header-free and compatible with Faial Clang;
+// delegates to opgraph::isfinite under host ExprDag tracing).
+[[nodiscard]] __device__ __forceinline__ bool cmfd_isfinite(const atome::f64 x)
+{
+#ifdef __CUDACC__
+    return (x - x) == 0.0;
+#else
+    return isfinite(x);
+#endif
+}
+
+// Cache-global load bypassing L1 on real CUDA compilers; plain dereference
+// under host/Faial static analysis.
+[[nodiscard]] __device__ __forceinline__ atome::f64
+cmfd_ldcg(const atome::f64* ptr)
+{
+#if defined(__NVCC__) || defined(__CUDACC_RTC__)
+    return __ldcg(ptr);
+#else
+    return *ptr;
+#endif
+}
+
 // Final-warp deterministic binary-tree sum reduction (s = 16, 8, 4, 2, 1).
 [[nodiscard]] __device__ __forceinline__ atome::f64
 cmfd_warp_reduce_sum(atome::f64 v)
@@ -295,9 +318,9 @@ coarse_dot3_last_block(const atome::f64 local0,
                                          : k_block_size;
         if (blk < n_blocks) {
             const atome::int64_t o = 3 * static_cast<atome::int64_t>(blk);
-            s_a[tid]               = __ldcg(part + o);
-            s_b[tid]               = __ldcg(part + o + 1);
-            s_c[tid]               = __ldcg(part + o + 2);
+            s_a[tid]               = cmfd_ldcg(part + o);
+            s_b[tid]               = cmfd_ldcg(part + o + 1);
+            s_c[tid]               = cmfd_ldcg(part + o + 2);
         }
         __syncthreads();
         if (tid == 0) {
@@ -549,7 +572,7 @@ extern "C" __global__ __launch_bounds__(256) void cmfd_collapse_cells_1g_f64(
         pos                    = sum_p0;
         sig_r                  = (sum_st - sum_scat) / sum_p0;
         const atome::f64 d_val = sum_d0 / sum_p0;
-        if (d_val > 0.0 && isfinite(d_val)) {
+        if (d_val > 0.0 && atome::cmfd::cmfd_isfinite(d_val)) {
             d = d_val;
         } else {
             atome::f64 s = 0.0;
@@ -938,7 +961,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_jacobi_f64(
         return;
     }
     const atome::f64 dd = diag[i] - inv_ks * diag_f[i];
-    z[i]                = (dd != 0.0 && isfinite(dd)) ? r[i] / dd : r[i];
+    z[i] = (dd != 0.0 && atome::cmfd::cmfd_isfinite(dd)) ? r[i] / dd : r[i];
 }
 
 /*@
@@ -1109,7 +1132,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
     atome::cmfd::coarse_dot3_1block(
         n, n_vblocks, b_vec, b_vec, s_a, s_b, s_c, s_dot);
     const atome::f64 b_norm = sqrt(s_dot[0]);
-    if (!isfinite(b_norm)) {
+    if (!atome::cmfd::cmfd_isfinite(b_norm)) {
         if (tid == 0) {
             status_out[0] = 0;
             status_out[1] = 0;
@@ -1171,7 +1194,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
 
     for (atome::int32_t iter = 0; iter < max_iter; ++iter) {
         const atome::f64 rho = s_sc[3];
-        if (fabs(rho) <= breakdown || !isfinite(rho)) {
+        if (fabs(rho) <= breakdown || !atome::cmfd::cmfd_isfinite(rho)) {
             if (tid == 0) {
                 s_state[0] = 2;
                 s_state[1] = iter;
@@ -1181,7 +1204,8 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
         }
         for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
             const atome::f64 dd = diag[i] - inv_ks * diag_f[i];
-            y[i] = (dd != 0.0 && isfinite(dd)) ? p[i] / dd : p[i];
+            y[i] = (dd != 0.0 && atome::cmfd::cmfd_isfinite(dd)) ? p[i] / dd
+                                                                 : p[i];
         }
         __syncthreads();
         for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
@@ -1196,7 +1220,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
         atome::cmfd::coarse_dot3_1block(
             n, n_vblocks, v, r0, s_a, s_b, s_c, s_dot);
         const atome::f64 rv = s_dot[1];
-        if (fabs(rv) <= breakdown || !isfinite(rv)) {
+        if (fabs(rv) <= breakdown || !atome::cmfd::cmfd_isfinite(rv)) {
             if (tid == 0) {
                 s_state[0] = 2;
                 s_state[1] = iter;
@@ -1211,7 +1235,8 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
         __syncthreads();
         for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
             const atome::f64 dd = diag[i] - inv_ks * diag_f[i];
-            z[i] = (dd != 0.0 && isfinite(dd)) ? s[i] / dd : s[i];
+            z[i] = (dd != 0.0 && atome::cmfd::cmfd_isfinite(dd)) ? s[i] / dd
+                                                                 : s[i];
         }
         __syncthreads();
         for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
@@ -1240,7 +1265,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
             __syncthreads();
             break;
         }
-        if (tt <= breakdown || !isfinite(tt)) {
+        if (tt <= breakdown || !atome::cmfd::cmfd_isfinite(tt)) {
             if (tid == 0) {
                 s_state[0] = 2;
                 s_state[1] = iter + 1;
@@ -1259,7 +1284,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
         const atome::f64 rr_new  = s_dot[0];
         const atome::f64 rho_new = s_dot[1];
         const atome::f64 r_norm  = sqrt(rr_new);
-        if (!isfinite(r_norm)) {
+        if (!atome::cmfd::cmfd_isfinite(r_norm)) {
             if (tid == 0) {
                 s_state[0] = 2;
                 s_state[1] = iter + 1;
@@ -1374,7 +1399,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_init_r_f64(
         scalars[atome::cmfd::k_cs_beta]    = 0.0;
         scalars[atome::cmfd::k_cs_early_s] = 0.0;
         scalars[atome::cmfd::k_cs_iters]   = 0.0;
-        if (!isfinite(b_norm)) {
+        if (!atome::cmfd::cmfd_isfinite(b_norm)) {
             scalars[atome::cmfd::k_cs_state]     = 2.0;
             scalars[atome::cmfd::k_cs_rho]       = 0.0;
             scalars[atome::cmfd::k_cs_abs_tol]   = 0.0;
@@ -1398,7 +1423,8 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_init_r_f64(
             scalars[atome::cmfd::k_cs_rho]       = sum_rr;
             if (sqrt(sum_rr) <= abs_tol) {
                 scalars[atome::cmfd::k_cs_state] = 1.0;
-            } else if (fabs(sum_rr) <= breakdown || !isfinite(sum_rr)) {
+            } else if (fabs(sum_rr) <= breakdown
+                       || !atome::cmfd::cmfd_isfinite(sum_rr)) {
                 scalars[atome::cmfd::k_cs_state] = 2.0;
             } else {
                 scalars[atome::cmfd::k_cs_state] = 0.0;
@@ -1454,7 +1480,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_p_y_f64(
             p[i] = pi;
         }
         const atome::f64 dd = diag[i] - inv_ks * diag_f[i];
-        y[i]                = (dd != 0.0 && isfinite(dd)) ? pi / dd : pi;
+        y[i] = (dd != 0.0 && atome::cmfd::cmfd_isfinite(dd)) ? pi / dd : pi;
     }
 }
 
@@ -1530,7 +1556,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_spmv_rv_f64(
     }
     if (tid == 0) {
         const atome::f64 breakdown = scalars[atome::cmfd::k_cs_breakdown];
-        if (fabs(sum_vr) <= breakdown || !isfinite(sum_vr)) {
+        if (fabs(sum_vr) <= breakdown || !atome::cmfd::cmfd_isfinite(sum_vr)) {
             scalars[atome::cmfd::k_cs_state] = 2.0;
         } else {
             scalars[atome::cmfd::k_cs_alpha] = scalars[atome::cmfd::k_cs_rho]
@@ -1572,7 +1598,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_s_z_f64(
         const atome::f64 si = 1.0 * r[i] + (-alpha) * v[i];
         s[i]                = si;
         const atome::f64 dd = diag[i] - inv_ks * diag_f[i];
-        z[i]                = (dd != 0.0 && isfinite(dd)) ? si / dd : si;
+        z[i] = (dd != 0.0 && atome::cmfd::cmfd_isfinite(dd)) ? si / dd : si;
     }
 }
 
@@ -1652,7 +1678,8 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_spmv_ts_f64(
         const atome::f64 breakdown = scalars[atome::cmfd::k_cs_breakdown];
         if (sqrt(sum_ss) <= abs_tol) {
             scalars[atome::cmfd::k_cs_early_s] = 1.0;
-        } else if (sum_tt <= breakdown || !isfinite(sum_tt)) {
+        } else if (sum_tt <= breakdown
+                   || !atome::cmfd::cmfd_isfinite(sum_tt)) {
             scalars[atome::cmfd::k_cs_early_s] = 0.0;
             scalars[atome::cmfd::k_cs_state]   = 2.0;
             scalars[atome::cmfd::k_cs_iters] += 1.0;
@@ -1761,13 +1788,14 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_xr_rho_f64(
         const atome::f64 rho       = scalars[atome::cmfd::k_cs_rho];
         const atome::f64 r_norm    = sqrt(sum_rr);
         scalars[atome::cmfd::k_cs_iters] += 1.0;
-        if (!isfinite(r_norm)) {
+        if (!atome::cmfd::cmfd_isfinite(r_norm)) {
             scalars[atome::cmfd::k_cs_state] = 2.0;
         } else if (r_norm <= abs_tol) {
             scalars[atome::cmfd::k_cs_state] = 1.0;
         } else if (fabs(omega) <= atome::cmfd::k_omega_eps) {
             scalars[atome::cmfd::k_cs_state] = 2.0;
-        } else if (fabs(sum_r_r0) <= breakdown || !isfinite(sum_r_r0)) {
+        } else if (fabs(sum_r_r0) <= breakdown
+                   || !atome::cmfd::cmfd_isfinite(sum_r_r0)) {
             scalars[atome::cmfd::k_cs_state] = 2.0;
         } else {
             scalars[atome::cmfd::k_cs_beta] = (sum_r_r0 / rho)

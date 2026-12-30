@@ -78,11 +78,7 @@ template <class T>
 
 [[nodiscard]] __device__ __forceinline__ bool mc_isfinite(const f64 x)
 {
-#ifdef __CUDACC__
-    return isfinite(x);
-#else
-    return __builtin_isfinite(x);
-#endif
+    return (x - x) == 0.0;
 }
 
 [[nodiscard]] __device__ __forceinline__ f64 mc_fabs(const f64 x)
