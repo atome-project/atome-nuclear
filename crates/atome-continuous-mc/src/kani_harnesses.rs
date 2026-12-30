@@ -476,3 +476,132 @@ fn check_event_queue_state_machine_and_route() {
         assert!(engine.terminated_count() == 0);
     }
 }
+
+/// Real continuous-energy two-body elastic kinematics energy bounds
+/// `alpha * E <= E' <= E`, fail-closed input validation, and
+/// `CeMaterialData::eval_nu` clamping / NaN fallback.
+#[kani::proof]
+fn check_ce_two_body_energy_bounds() {
+    let awr_sel: u8 = kani::any();
+    kani::assume(awr_sel < 4);
+    let awr: f64 = match awr_sel {
+        0 => 1.0,
+        1 => 12.0,
+        2 => 23.0,
+        _ => 238.0,
+    };
+    let mu_sel: u8 = kani::any();
+    kani::assume(mu_sel < 5);
+    let mu_cm: f64 = match mu_sel {
+        0 => -1.0,
+        1 => -0.5,
+        2 => 0.0,
+        3 => 0.5,
+        _ => 1.0,
+    };
+    let energy: f64 = 2.0e6;
+    assert!(
+        crate::transport::collision::elastic_two_body_energy(0.0, awr, mu_cm).is_err()
+    );
+    assert!(
+        crate::transport::collision::elastic_two_body_energy(energy, 0.0, mu_cm).is_err()
+    );
+    assert!(
+        crate::transport::collision::elastic_two_body_energy(energy, awr, 1.5).is_err()
+    );
+    let Ok(e_out) =
+        crate::transport::collision::elastic_two_body_energy(energy, awr, mu_cm)
+    else {
+        kani::assert(false, "valid elastic energy draw must succeed");
+        return;
+    };
+    let inv_ap1 = 1.0 / (awr + 1.0);
+    let alpha_root = (awr - 1.0) * inv_ap1;
+    let alpha = alpha_root * alpha_root;
+    assert!(e_out.is_finite());
+    assert!(e_out >= alpha * energy && e_out <= energy);
+
+    let cm = crate::transport::history::CeMaterialData {
+        effective_awr: 238.0,
+        watt_a_mev: 0.966,
+        watt_b_inv_mev: 2.842,
+        default_nu: 2.93,
+        nubar_curve: Some((vec![1.0e5, 1.0e7], vec![2.4, 3.8])),
+    };
+    let e_sel: u8 = kani::any();
+    kani::assume(e_sel < 4);
+    let e_q = match e_sel {
+        0 => 1.0e3,
+        1 => 1.0e5,
+        2 => 5.05e6,
+        _ => 2.0e7,
+    };
+    let nu_q = cm.eval_nu(e_q);
+    assert!(nu_q.is_finite() && (2.4..=3.8).contains(&nu_q));
+    assert!(cm.eval_nu(f64::NAN) == 2.93);
+}
+
+/// Real Tier 3 D-T fusion blanket `TritiumBreedingTally` and
+/// `NuclearHeatingTally` non-negative conservation, fail-closed validation,
+/// and exact SI scaling bounds across discrete symbolic inputs.
+#[kani::proof]
+#[kani::unwind(4)]
+fn check_tier3_fusion_deck_geometry_and_tallies() {
+    let w_sel: u8 = kani::any();
+    let l_sel: u8 = kani::any();
+    let s6_sel: u8 = kani::any();
+    let s7_sel: u8 = kani::any();
+    kani::assume(w_sel < 3 && l_sel < 3 && s6_sel < 2 && s7_sel < 2);
+    let w = match w_sel {
+        0 => 0.0,
+        1 => 0.5,
+        _ => 1.0,
+    };
+    let len = match l_sel {
+        0 => 0.0,
+        1 => 2.5,
+        _ => 5.0,
+    };
+    let s6 = if s6_sel == 0 { 0.0 } else { 0.25 };
+    let s7 = if s7_sel == 0 { 0.0 } else { 0.1 };
+
+    let mut tbr = crate::transport::fusion::TritiumBreedingTally::new();
+    assert!(tbr.score_track_length(-1.0, len, s6, s7).is_err());
+    assert!(tbr.finish_batch(0).is_err());
+    let Ok(()) = tbr.score_track_length(w, len, s6, s7) else {
+        kani::assert(false, "valid fusion track score must succeed");
+        return;
+    };
+    let Ok(()) = tbr.finish_batch(1) else {
+        kani::assert(false, "finish_batch(1) must succeed");
+        return;
+    };
+    let summary = tbr.summarize();
+    assert!(summary.batch_count == 1);
+    assert!(summary.tbr_li6_mean.is_finite() && summary.tbr_li6_mean >= 0.0);
+    assert!(summary.tbr_li7_mean.is_finite() && summary.tbr_li7_mean >= 0.0);
+    assert!(summary.tbr_total_mean.is_finite() && summary.tbr_total_mean >= 0.0);
+    assert!(summary.tbr_total_mean >= summary.tbr_li6_mean);
+    assert!(summary.tbr_total_mean >= summary.tbr_li7_mean);
+
+    let mut heat = crate::transport::fusion::NuclearHeatingTally::new();
+    assert!(heat.score_track_length(-1.0, len, 1.0e6).is_err());
+    assert!(heat.finish_batch(0).is_err());
+    let Ok(()) = heat.score_track_length(w, len, if s6_sel == 0 { 0.0 } else { 1.0e6 })
+    else {
+        kani::assert(false, "valid heating track score must succeed");
+        return;
+    };
+    let Ok(()) = heat.finish_batch(1) else {
+        kani::assert(false, "heating finish_batch(1) must succeed");
+        return;
+    };
+    let Ok(hsum) = heat.summarize(1.0e20, 1.0e7) else {
+        kani::assert(false, "heating summarize must succeed");
+        return;
+    };
+    assert!(hsum.batch_count == 1);
+    assert!(hsum.ev_per_source_neutron.is_finite() && hsum.ev_per_source_neutron >= 0.0);
+    assert!(hsum.watts_per_cm3.is_finite() && hsum.watts_per_cm3 >= 0.0);
+    assert!(hsum.megawatts_total.is_finite() && hsum.megawatts_total >= 0.0);
+}

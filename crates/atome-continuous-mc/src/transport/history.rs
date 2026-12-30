@@ -150,6 +150,76 @@ pub struct FixedSourceSummary {
     pub tallies: Vec<TallySummary>,
 }
 
+/// Collision/energy physics model shared between CPU and GPU transport engines.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PhysicsMode {
+    /// Infinite-mass isotropic elastic scatter and constant-`nu` fission
+    /// (preserves exact legacy MVP parity tests).
+    #[default]
+    IsoMvp,
+    /// Continuous-energy elastic two-body kinematics (`AWR`), inelastic
+    /// evaporation slowing down, `(n,2n)` multiplication, energy-dependent
+    /// `nu_bar(E)`, and Watt prompt fission spectra (`MF=4/5/6`).
+    ContinuousEnergy,
+}
+
+/// Optional continuous-energy material metadata used identically by CPU and
+/// GPU solvers when [`PhysicsMode::ContinuousEnergy`] is active.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CeMaterialData {
+    /// Effective atomic mass ratio `A` for two-body elastic slowing down.
+    pub effective_awr: f64,
+    /// Watt prompt fission spectrum parameter `a` (`MeV`).
+    pub watt_a_mev: f64,
+    /// Watt prompt fission spectrum parameter `b` (`1/MeV`).
+    pub watt_b_inv_mev: f64,
+    /// Optional constant `nu_bar` override when no tabulated curve is present.
+    pub default_nu: f64,
+    /// Optional tabulated `nu_bar(E)` pairs `(energy_ev, nu)` aligned ascending.
+    pub nubar_curve: Option<(Vec<f64>, Vec<f64>)>,
+}
+
+impl Default for CeMaterialData {
+    fn default() -> Self {
+        Self {
+            effective_awr: 238.0,
+            watt_a_mev: crate::transport::collision::WATT_U235_A_MEV,
+            watt_b_inv_mev: crate::transport::collision::WATT_U235_B_INV_MEV,
+            default_nu: 2.93,
+            nubar_curve: None,
+        }
+    }
+}
+
+impl CeMaterialData {
+    /// Evaluates `nu_bar(energy_ev)` via linear interpolation or falls back to
+    /// `self.default_nu`.
+    #[must_use]
+    pub fn eval_nu(&self, energy_ev: f64) -> f64 {
+        let Some((xs, ys)) = &self.nubar_curve else {
+            return self.default_nu;
+        };
+        if xs.is_empty() || xs.len() != ys.len() || !energy_ev.is_finite() {
+            return self.default_nu;
+        }
+        if xs.len() == 1 || energy_ev <= xs[0] {
+            return ys[0];
+        }
+        let last = xs.len() - 1;
+        if energy_ev >= xs[last] {
+            return ys[last];
+        }
+        let hi = xs.partition_point(|&e| e < energy_ev).min(last);
+        let lo = hi.saturating_sub(1);
+        let span = xs[hi] - xs[lo];
+        if span <= 0.0 || !span.is_finite() {
+            return ys[lo];
+        }
+        let t = ((energy_ev - xs[lo]) / span).clamp(0.0, 1.0);
+        ys[lo] + t * (ys[hi] - ys[lo])
+    }
+}
+
 /// Immutable run context shared by all histories.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TransportContext {

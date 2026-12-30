@@ -184,6 +184,43 @@ pub struct Tier2SpxSpec {
     pub toy_fission_nu: f64,
 }
 
+/// Typed specification for a Tier 3 `14.06 MeV` D-T fusion breeding blanket deck.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tier3FusionSpec {
+    /// Deck identifier matching [`Deck::id`].
+    pub id: &'static str,
+    /// Validation tier (`3` for D-T fusion blankets).
+    pub tier: u32,
+    /// Short human-readable blanket description.
+    pub description: &'static str,
+    /// Concentric spherical radii `[plasma_cavity, w_armor, blanket, shield]` (cm).
+    pub radii_cm: [f64; 4],
+    /// Source neutron energy (eV, nominal `14.06 MeV`).
+    pub source_energy_ev: f64,
+    /// Acceptance gate on total tritium breeding ratio (`|ΔTBR|`).
+    pub tbr_gate: f64,
+    /// Acceptance gate on nuclear heating relative difference (`%`).
+    pub heating_gate_pct: f64,
+    /// Required nuclides for a real `Schema 3.0.0-ce` `JEFF-4.0` / `JEFF-3.3` bundle.
+    pub required_nuclides: &'static [&'static str],
+}
+
+/// Runnable Tier 3 D-T fusion breeding blanket model (`fusion-dt-lipb`,
+/// `fusion-dt-ceramic`).
+#[derive(Debug, Clone)]
+pub struct Tier3FusionModel {
+    /// Source fusion blanket specification.
+    pub spec: &'static Tier3FusionSpec,
+    /// Transport context (`[void_cavity, w_armor, blanket, eurofer_shield]`).
+    pub transport: TransportContext,
+    /// Four-region concentric spherical partition.
+    pub regions: RegionMap,
+    /// Blanket zone index (`2`) scored for `TBR` and `KERMA` heating.
+    pub blanket_cell: u32,
+    /// `true` when constructed with synthetic offline cross sections.
+    pub is_toy_xs: bool,
+}
+
 /// Heterogeneous hexagonal fuel-pin lattice tracked by Woodcock delta-tracking
 /// inside the macro-surface core envelope (`spx-cmp-het`, `spx-cmp-het-ari`).
 #[derive(Debug, Clone)]
@@ -551,6 +588,30 @@ pub const TIER2_SPX_SPECS: &[Tier2SpxSpec] = &[
     },
 ];
 
+/// Typed specifications for both Tier 3 `14.06 MeV` D-T fusion blankets.
+pub const TIER3_FUSION_SPECS: &[Tier3FusionSpec] = &[
+    Tier3FusionSpec {
+        id: "fusion-dt-lipb",
+        tier: 3,
+        description: "D-T Pb-17Li breeding blanket (W armor + Eurofer-97 shield)",
+        radii_cm: [200.0, 202.0, 272.0, 302.0],
+        source_energy_ev: crate::transport::fusion::DT_FUSION_ENERGY_EV,
+        tbr_gate: 0.002,
+        heating_gate_pct: 0.5,
+        required_nuclides: &["W-184", "Pb-208", "Li-6", "Li-7", "Fe-56", "Cr-52"],
+    },
+    Tier3FusionSpec {
+        id: "fusion-dt-ceramic",
+        tier: 3,
+        description: "D-T Li4SiO4/Be ceramic breeding blanket (W armor + Eurofer-97)",
+        radii_cm: [200.0, 202.0, 262.0, 292.0],
+        source_energy_ev: crate::transport::fusion::DT_FUSION_ENERGY_EV,
+        tbr_gate: 0.002,
+        heating_gate_pct: 0.5,
+        required_nuclides: &["W-184", "Li-6", "Li-7", "Be-9", "O-16", "Fe-56", "Cr-52"],
+    },
+];
+
 // - lookup functions section                                                         - //
 
 /// Returns the deck with the given identifier, if registered.
@@ -601,6 +662,18 @@ pub fn tier2_spx_spec(id: &str) -> Option<&'static Tier2SpxSpec> {
 #[must_use = "the Tier 2 specifications are meant to be inspected"]
 pub fn tier2_spx_specs() -> &'static [Tier2SpxSpec] {
     TIER2_SPX_SPECS
+}
+
+/// Returns the typed Tier 3 [`Tier3FusionSpec`] for `id`, if any.
+#[must_use = "the Tier 3 fusion specification should be checked"]
+pub fn tier3_fusion_spec(id: &str) -> Option<&'static Tier3FusionSpec> {
+    TIER3_FUSION_SPECS.iter().find(|spec| spec.id == id)
+}
+
+/// Returns both typed Tier 3 D-T fusion blanket specifications.
+#[must_use = "the Tier 3 specifications are meant to be inspected"]
+pub fn tier3_fusion_specs() -> &'static [Tier3FusionSpec] {
+    TIER3_FUSION_SPECS
 }
 
 /// Number of registered decks.
@@ -1027,6 +1100,685 @@ pub fn build_tier2_spx_model(
     Ok(model)
 }
 
+/// Builds a runnable Tier 3 D-T fusion breeding blanket model using
+/// caller-supplied nuclear-data tables and 4 materials
+/// `[void_cavity, w_armor, blanket, eurofer_shield]`.
+///
+/// # Errors
+///
+/// Returns an error string when `deck_id` is unknown, `histories_per_batch == 0`,
+/// or the material count is not `4`.
+pub fn build_tier3_fusion_model_with_tables(
+    deck_id: &str,
+    tables: Vec<TemperatureTable>,
+    materials: Vec<Material>,
+    histories_per_batch: u64,
+    seed: u64,
+) -> Result<Tier3FusionModel, String> {
+    if histories_per_batch == 0 {
+        return Err("histories_per_batch must be positive".into());
+    }
+    let spec = tier3_fusion_spec(deck_id)
+        .ok_or_else(|| format!("unknown Tier 3 fusion deck: {deck_id}"))?;
+    if materials.len() != 4 {
+        return Err(format!(
+            "{deck_id} requires 4 material(s) [void, w, blanket, shield], got {}",
+            materials.len()
+        ));
+    }
+    let (geometry, regions) = RegionMap::concentric_spheres(&spec.radii_cm)
+        .map_err(|err| format!("fusion geometry: {err}"))?;
+    let transport = TransportContext {
+        geometry,
+        materials,
+        tables,
+        source: SourceDist::Point {
+            position: Point::new(0.0, 0.0, 0.0),
+            energy: spec.source_energy_ev,
+        },
+        config: RunConfig {
+            inactive_batches: 0,
+            active_batches: 0,
+            histories_per_batch,
+            seed,
+        },
+    };
+    Ok(Tier3FusionModel {
+        spec,
+        transport,
+        regions,
+        blanket_cell: 2,
+        is_toy_xs: false,
+    })
+}
+
+/// Builds an offline synthetic `[toy-xs offline baseline]` Tier 3 D-T fusion
+/// blanket model carrying `MT=105` (`Li-6(n,t)`), `MT=91` (`Li-7(n,n'alpha)t`),
+/// and `MT=301` (KERMA heating) channels.
+///
+/// # Errors
+///
+/// Returns an error string when `deck_id` is unknown or `histories_per_batch == 0`.
+#[allow(
+    clippy::too_many_lines,
+    reason = "declarative 4-region fusion cross-section table setup"
+)]
+pub fn build_tier3_fusion_model(
+    deck_id: &str,
+    histories_per_batch: u64,
+    seed: u64,
+) -> Result<Tier3FusionModel, String> {
+    let _spec = tier3_fusion_spec(deck_id)
+        .ok_or_else(|| format!("unknown Tier 3 fusion deck: {deck_id}"))?;
+    let e_grid = vec![1.0e-3, 1.0e5, 2.0e7];
+    let void_tbl = TemperatureTable::new(
+        DOPPLER_MIN_K,
+        e_grid.clone(),
+        vec![
+            ReactionChannel {
+                mt: 1,
+                values: vec![0.0; 3],
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: 2,
+                values: vec![0.0; 3],
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: 102,
+                values: vec![0.0; 3],
+                secondary: None,
+            },
+        ],
+        vec![],
+    )
+    .map_err(|e| format!("fusion void table: {e}"))?;
+    let w_tbl = TemperatureTable::new(
+        600.0,
+        e_grid.clone(),
+        vec![
+            ReactionChannel {
+                mt: 1,
+                values: vec![5.40; 3],
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: 2,
+                values: vec![4.80; 3],
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: 102,
+                values: vec![0.60; 3],
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: 301,
+                values: vec![0.05e6, 0.20e6, 1.20e6],
+                secondary: None,
+            },
+        ],
+        vec![],
+    )
+    .map_err(|e| format!("fusion W table: {e}"))?;
+    let (li6_t, li7_t, kerma) = if deck_id == "fusion-dt-lipb" {
+        ([1.80, 0.90, 0.45], [0.0, 0.05, 0.35], [0.2e6, 1.0e6, 4.5e6])
+    } else {
+        ([2.20, 1.15, 0.55], [0.0, 0.04, 0.28], [0.3e6, 1.3e6, 5.1e6])
+    };
+    let blk_tbl = TemperatureTable::new(
+        600.0,
+        e_grid.clone(),
+        vec![
+            ReactionChannel {
+                mt: 1,
+                values: vec![3.60, 2.85, 2.20],
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: 2,
+                values: vec![1.60, 1.75, 1.25],
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: crate::transport::fusion::MT_LI6_TRITIUM,
+                values: li6_t.to_vec(),
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: crate::transport::fusion::MT_LI7_TRITIUM,
+                values: li7_t.to_vec(),
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: 102,
+                values: vec![0.20, 0.15, 0.15],
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: crate::transport::fusion::MT_NUCLEAR_HEATING,
+                values: kerma.to_vec(),
+                secondary: None,
+            },
+        ],
+        vec![],
+    )
+    .map_err(|e| format!("fusion blanket table: {e}"))?;
+    let shield_tbl = TemperatureTable::new(
+        600.0,
+        e_grid,
+        vec![
+            ReactionChannel {
+                mt: 1,
+                values: vec![4.50; 3],
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: 2,
+                values: vec![3.90; 3],
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: 102,
+                values: vec![0.60; 3],
+                secondary: None,
+            },
+            ReactionChannel {
+                mt: 301,
+                values: vec![0.02e6, 0.10e6, 0.65e6],
+                secondary: None,
+            },
+        ],
+        vec![],
+    )
+    .map_err(|e| format!("fusion shield table: {e}"))?;
+    let materials = vec![
+        Material {
+            id: 0,
+            nuclides: vec![(0, 1.0)],
+        },
+        Material {
+            id: 1,
+            nuclides: vec![(1, 0.063)],
+        },
+        Material {
+            id: 2,
+            nuclides: vec![(2, 0.035)],
+        },
+        Material {
+            id: 3,
+            nuclides: vec![(3, 0.084)],
+        },
+    ];
+    let mut model = build_tier3_fusion_model_with_tables(
+        deck_id,
+        vec![void_tbl, w_tbl, blk_tbl, shield_tbl],
+        materials,
+        histories_per_batch,
+        seed,
+    )?;
+    model.is_toy_xs = true;
+    Ok(model)
+}
+
+/// Helper selecting the nearest Doppler temperature table for `target_k` from a
+/// verified `Schema 3.0.0-ce` bundle, failing closed if a required nuclide is
+/// missing.
+fn select_bundle_table(
+    bundle: &crate::data::bundle::Bundle,
+    name: &str,
+    target_k: f64,
+) -> Result<TemperatureTable, String> {
+    let nuc = bundle
+        .nuclides
+        .iter()
+        .find(|n| n.name == name)
+        .ok_or_else(|| format!("bundle missing required nuclide {name}"))?;
+    let table = nuc
+        .temperatures
+        .iter()
+        .min_by(|a, b| {
+            (a.kelvin - target_k)
+                .abs()
+                .total_cmp(&(b.kelvin - target_k).abs())
+        })
+        .ok_or_else(|| format!("nuclide {name} has no temperature tables"))?;
+    Ok(table.clone())
+}
+
+/// Builds a Tier 1 spherical benchmark (`icbep-jezebel`, `icbep-godiva`, or
+/// `icbep-flattop`) directly from a verified `Schema 3.0.0-ce` bundle using
+/// authentic ICSBEP atom densities (`atoms / (barn * cm)`).
+///
+/// # Errors
+///
+/// Returns an error string when required nuclides are absent or the deck is
+/// not a Tier 1 sphere model.
+pub fn build_tier1_from_bundle(
+    bundle: &crate::data::bundle::Bundle,
+    deck_id: &str,
+    histories_per_batch: u64,
+    seed: u64,
+) -> Result<Tier1SphereModel, String> {
+    let spec = tier1_spec(deck_id)
+        .ok_or_else(|| format!("unknown Tier 1 ICSBEP deck: {deck_id}"))?;
+    let mut tables = Vec::new();
+    let mut materials = Vec::new();
+    let mut push_pair =
+        |name: &str, density: f64, temp_k: f64| -> Result<(u32, f64), String> {
+            let idx = u32::try_from(tables.len())
+                .map_err(|_| "table index overflow".to_string())?;
+            tables.push(select_bundle_table(bundle, name, temp_k)?);
+            Ok((idx, density))
+        };
+    let fission = match deck_id {
+        "icbep-jezebel" => {
+            let core = vec![
+                push_pair("Pu-239", 0.037_047, spec.temperature_k)?,
+                push_pair("Pu-240", 0.001_751, spec.temperature_k)?,
+                push_pair("Pu-241", 0.000_117, spec.temperature_k)?,
+            ];
+            materials.push(Material {
+                id: 0,
+                nuclides: core,
+            });
+            FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)
+                .map_err(|e| format!("fission: {e}"))?
+        }
+        "icbep-godiva" => {
+            let core = vec![
+                push_pair("U-235", 0.044_994, spec.temperature_k)?,
+                push_pair("U-238", 0.002_498, spec.temperature_k)?,
+            ];
+            materials.push(Material {
+                id: 0,
+                nuclides: core,
+            });
+            FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)
+                .map_err(|e| format!("fission: {e}"))?
+        }
+        "icbep-flattop" => {
+            let core = vec![
+                push_pair("Pu-239", 0.037_047, spec.temperature_k)?,
+                push_pair("Pu-240", 0.001_751, spec.temperature_k)?,
+            ];
+            let refl = vec![
+                push_pair("U-238", 0.047_733, spec.temperature_k)?,
+                push_pair("U-235", 0.000_345, spec.temperature_k)?,
+            ];
+            materials.push(Material {
+                id: 0,
+                nuclides: core,
+            });
+            materials.push(Material {
+                id: 1,
+                nuclides: refl,
+            });
+            FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)
+                .map_err(|e| format!("fission: {e}"))?
+        }
+        _ => return Err(format!("{deck_id} is not a Tier 1 sphere deck")),
+    };
+    build_tier1_sphere_model_with_tables(
+        deck_id,
+        tables,
+        materials,
+        fission,
+        histories_per_batch,
+        seed,
+    )
+}
+
+/// Builds a Tier 2 Superphénix state (`7 hom + 2 het`) directly from a verified
+/// `Schema 3.0.0-ce` bundle using state-specific Doppler temperatures, sodium
+/// voiding, and control-rod absorber compositions.
+///
+/// # Errors
+///
+/// Returns an error string when required nuclides are absent or arguments are
+/// invalid.
+pub fn build_tier2_spx_from_bundle(
+    bundle: &crate::data::bundle::Bundle,
+    deck_id: &str,
+    histories_per_batch: u64,
+    seed: u64,
+) -> Result<Tier2SpxModel, String> {
+    let spec = tier2_spx_spec(deck_id)
+        .ok_or_else(|| format!("unknown Tier 2 Superphenix deck: {deck_id}"))?;
+    let mut tables = Vec::new();
+    let mut add = |name: &str, density: f64, temp_k: f64| -> Result<(u32, f64), String> {
+        let idx = u32::try_from(tables.len())
+            .map_err(|_| "table index overflow".to_string())?;
+        tables.push(select_bundle_table(bundle, name, temp_k)?);
+        Ok((idx, density))
+    };
+    let tf = spec.fuel_temperature_k;
+    let tc = spec.coolant_temperature_k;
+    let na_fac = if spec.sodium_voided { 0.01 } else { 1.0 };
+    let mut ic = vec![
+        add("Pu-239", 0.001_02, tf)?,
+        add("Pu-240", 0.000_36, tf)?,
+        add("U-238", 0.006_20, tf)?,
+        add("O-16", 0.015_16, tf)?,
+        add("Na-23", 0.007_70 * na_fac, tc)?,
+        add("Fe-56", 0.014_50, tc)?,
+    ];
+    let mut oc = vec![
+        add("Pu-239", 0.001_32, tf)?,
+        add("Pu-240", 0.000_46, tf)?,
+        add("U-238", 0.005_80, tf)?,
+        add("O-16", 0.015_16, tf)?,
+        add("Na-23", 0.007_70 * na_fac, tc)?,
+        add("Fe-56", 0.014_50, tc)?,
+    ];
+    if spec.rod_state == SpxRodState::AllRodsIn {
+        ic.push(add("B-10", 0.000_18, tc)?);
+        oc.push(add("B-10", 0.000_09, tc)?);
+    }
+    let bl = vec![
+        add("U-238", 0.009_20, tc)?,
+        add("O-16", 0.018_40, tc)?,
+        add("Na-23", 0.006_50, tc)?,
+        add("Fe-56", 0.016_00, tc)?,
+    ];
+    let rf = vec![add("Fe-56", 0.044_00, tc)?, add("Na-23", 0.008_80, tc)?];
+    let mut materials = vec![
+        Material {
+            id: 0,
+            nuclides: ic,
+        },
+        Material {
+            id: 1,
+            nuclides: oc,
+        },
+        Material {
+            id: 2,
+            nuclides: bl,
+        },
+        Material {
+            id: 3,
+            nuclides: rf,
+        },
+    ];
+    if spec.model_kind == SpxModelKind::Heterogeneous3D {
+        let clad = vec![add("Fe-56", 0.060_00, tc)?];
+        let cool = vec![add("Na-23", 0.021_80 * na_fac, tc)?];
+        materials.push(Material {
+            id: 4,
+            nuclides: clad,
+        });
+        materials.push(Material {
+            id: 5,
+            nuclides: cool,
+        });
+    }
+    let fission = FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)
+        .map_err(|e| format!("SPX fission: {e}"))?;
+    build_tier2_spx_model_with_tables(
+        deck_id,
+        tables,
+        materials,
+        fission,
+        histories_per_batch,
+        seed,
+    )
+}
+
+/// Builds a Tier 3 D-T fusion breeding blanket directly from a verified
+/// `Schema 3.0.0-ce` bundle.
+///
+/// # Errors
+///
+/// Returns an error string when required nuclides are absent or arguments are
+/// invalid.
+pub fn build_tier3_fusion_from_bundle(
+    bundle: &crate::data::bundle::Bundle,
+    deck_id: &str,
+    histories_per_batch: u64,
+    seed: u64,
+) -> Result<Tier3FusionModel, String> {
+    let _spec = tier3_fusion_spec(deck_id)
+        .ok_or_else(|| format!("unknown Tier 3 fusion deck: {deck_id}"))?;
+    let void_tbl = TemperatureTable::new(
+        DOPPLER_MIN_K,
+        vec![1.0e-5, 1.0, 2.0e7],
+        vec![ReactionChannel {
+            mt: 1,
+            values: vec![0.0; 3],
+            secondary: None,
+        }],
+        vec![],
+    )
+    .map_err(|e| format!("void table: {e}"))?;
+    let mut tables = vec![void_tbl];
+    let mut add = |name: &str, density: f64| -> Result<(u32, f64), String> {
+        let idx = u32::try_from(tables.len())
+            .map_err(|_| "table index overflow".to_string())?;
+        tables.push(select_bundle_table(bundle, name, 600.0)?);
+        Ok((idx, density))
+    };
+    let w_arm = vec![add("W-184", 0.063_2)?];
+    let blanket = if deck_id == "fusion-dt-lipb" {
+        vec![
+            add("Pb-208", 0.027_4)?,
+            add("Li-6", 0.004_95)?,
+            add("Li-7", 0.000_55)?,
+        ]
+    } else {
+        vec![
+            add("Li-6", 0.012_0)?,
+            add("Li-7", 0.004_0)?,
+            add("O-16", 0.016_0)?,
+            add("Be-9", 0.040_0)?,
+        ]
+    };
+    let shield = vec![add("Fe-56", 0.075_0)?, add("Cr-52", 0.008_5)?];
+    let materials = vec![
+        Material {
+            id: 0,
+            nuclides: vec![(0, 1.0)],
+        },
+        Material {
+            id: 1,
+            nuclides: w_arm,
+        },
+        Material {
+            id: 2,
+            nuclides: blanket,
+        },
+        Material {
+            id: 3,
+            nuclides: shield,
+        },
+    ];
+    build_tier3_fusion_model_with_tables(
+        deck_id,
+        tables,
+        materials,
+        histories_per_batch,
+        seed,
+    )
+}
+
+fn ce_material_from_nuclides(
+    bundle: &crate::data::bundle::Bundle,
+    comps: &[(&str, f64)],
+    default_nu: f64,
+) -> crate::transport::history::CeMaterialData {
+    use crate::transport::history::CeMaterialData;
+
+    let mut den_sum = 0.0_f64;
+    let mut awr_sum = 0.0_f64;
+    let mut fissile_nubar: Option<(f64, &crate::data::schema::NuclideCe)> = None;
+    for &(name, n_den) in comps {
+        if let Some(nuc) = bundle.nuclides.iter().find(|n| n.name == name) {
+            den_sum += n_den;
+            awr_sum += n_den * nuc.awr;
+            if nuc.nubar_total.is_some() || nuc.nubar_prompt.is_some() {
+                match fissile_nubar {
+                    Some((best_d, _)) if best_d >= n_den => {}
+                    _ => fissile_nubar = Some((n_den, nuc)),
+                }
+            }
+        }
+    }
+    let effective_awr = if den_sum > 0.0 && awr_sum.is_finite() {
+        (awr_sum / den_sum).max(1.0)
+    } else {
+        238.0
+    };
+    let nubar_curve = fissile_nubar.and_then(|(_, nuc)| {
+        nuc.nubar_total
+            .as_ref()
+            .or(nuc.nubar_prompt.as_ref())
+            .cloned()
+    });
+    let (watt_a_mev, watt_b_inv_mev) = match fissile_nubar.map(|(_, n)| n.name.as_str()) {
+        Some("Pu-239" | "Pu-241") => (
+            crate::transport::collision::WATT_PU239_A_MEV,
+            crate::transport::collision::WATT_PU239_B_INV_MEV,
+        ),
+        _ => (
+            crate::transport::collision::WATT_U235_A_MEV,
+            crate::transport::collision::WATT_U235_B_INV_MEV,
+        ),
+    };
+    CeMaterialData {
+        effective_awr,
+        watt_a_mev,
+        watt_b_inv_mev,
+        default_nu,
+        nubar_curve,
+    }
+}
+
+/// Derives per-material [`crate::transport::history::CeMaterialData`]
+/// (`effective_awr`, Watt prompt parameters, and tabulated `nu_bar(E)` curve)
+/// from a verified `Schema 3.0.0-ce` bundle aligned with the material ordering
+/// produced by [`build_tier1_from_bundle`], [`build_tier2_spx_from_bundle`],
+/// and [`build_tier3_fusion_from_bundle`].
+///
+/// # Errors
+///
+/// Returns an error string when `deck_id` is unrecognized.
+pub fn ce_materials_for_deck(
+    bundle: &crate::data::bundle::Bundle,
+    deck_id: &str,
+) -> Result<Vec<crate::transport::history::CeMaterialData>, String> {
+    if let Some(spec) = tier1_spec(deck_id) {
+        let nu = spec.toy_fission_nu;
+        return match deck_id {
+            "icbep-jezebel" => Ok(vec![ce_material_from_nuclides(
+                bundle,
+                &[
+                    ("Pu-239", 0.037_047),
+                    ("Pu-240", 0.001_751),
+                    ("Pu-241", 0.000_117),
+                ],
+                nu,
+            )]),
+            "icbep-godiva" => Ok(vec![ce_material_from_nuclides(
+                bundle,
+                &[("U-235", 0.044_994), ("U-238", 0.002_498)],
+                nu,
+            )]),
+            "icbep-flattop" => Ok(vec![
+                ce_material_from_nuclides(
+                    bundle,
+                    &[("Pu-239", 0.037_047), ("Pu-240", 0.001_751)],
+                    nu,
+                ),
+                ce_material_from_nuclides(
+                    bundle,
+                    &[("U-238", 0.047_733), ("U-235", 0.000_345)],
+                    nu,
+                ),
+            ]),
+            _ => Err(format!("{deck_id} is not a Tier 1 sphere deck")),
+        };
+    }
+    if let Some(spec) = tier2_spx_spec(deck_id) {
+        let nu = spec.toy_fission_nu;
+        let na_fac = if spec.sodium_voided { 0.01 } else { 1.0 };
+        let mut ic = vec![
+            ("Pu-239", 0.001_02),
+            ("Pu-240", 0.000_36),
+            ("U-238", 0.006_20),
+            ("O-16", 0.015_16),
+            ("Na-23", 0.007_70 * na_fac),
+            ("Fe-56", 0.014_50),
+        ];
+        let mut oc = vec![
+            ("Pu-239", 0.001_32),
+            ("Pu-240", 0.000_46),
+            ("U-238", 0.005_80),
+            ("O-16", 0.015_16),
+            ("Na-23", 0.007_70 * na_fac),
+            ("Fe-56", 0.014_50),
+        ];
+        if spec.rod_state == SpxRodState::AllRodsIn {
+            ic.push(("B-10", 0.000_18));
+            oc.push(("B-10", 0.000_09));
+        }
+        let mut out = vec![
+            ce_material_from_nuclides(bundle, &ic, nu),
+            ce_material_from_nuclides(bundle, &oc, nu),
+            ce_material_from_nuclides(
+                bundle,
+                &[
+                    ("U-238", 0.009_20),
+                    ("O-16", 0.018_40),
+                    ("Na-23", 0.006_50),
+                    ("Fe-56", 0.016_00),
+                ],
+                nu,
+            ),
+            ce_material_from_nuclides(
+                bundle,
+                &[("Fe-56", 0.044_00), ("Na-23", 0.008_80)],
+                0.0,
+            ),
+        ];
+        if spec.model_kind == SpxModelKind::Heterogeneous3D {
+            out.push(ce_material_from_nuclides(
+                bundle,
+                &[("Fe-56", 0.060_00)],
+                0.0,
+            ));
+            out.push(ce_material_from_nuclides(
+                bundle,
+                &[("Na-23", 0.021_80 * na_fac)],
+                0.0,
+            ));
+        }
+        return Ok(out);
+    }
+    if tier3_fusion_spec(deck_id).is_some() {
+        let blanket: &[(&str, f64)] = if deck_id == "fusion-dt-lipb" {
+            &[("Pb-208", 0.027_4), ("Li-6", 0.004_95), ("Li-7", 0.000_55)]
+        } else {
+            &[
+                ("Li-6", 0.012_0),
+                ("Li-7", 0.004_0),
+                ("O-16", 0.016_0),
+                ("Be-9", 0.040_0),
+            ]
+        };
+        return Ok(vec![
+            ce_material_from_nuclides(bundle, &[], 0.0),
+            ce_material_from_nuclides(bundle, &[("W-184", 0.063_2)], 0.0),
+            ce_material_from_nuclides(bundle, blanket, 0.0),
+            ce_material_from_nuclides(
+                bundle,
+                &[("Fe-56", 0.075_0), ("Cr-52", 0.008_5)],
+                0.0,
+            ),
+        ]);
+    }
+    Err(format!("unknown deck for CE material data: {deck_id}"))
+}
+
 // - tests section                                                                    - //
 
 #[cfg(test)]
@@ -1213,6 +1965,55 @@ mod tests {
         assert_eq!(het_count, 2);
         assert!(build_tier2_spx_model("spx-cmp", 0, 1).is_err());
         assert!(build_tier2_spx_model("icbep-jezebel", 10, 1).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn tier3_fusion_blankets_build_and_locate_cleanly() -> Result<(), String> {
+        let tier3_decks: Vec<&Deck> = DECKS.iter().filter(|d| d.tier == 3).collect();
+        assert_eq!(tier3_decks.len(), 2);
+        assert_eq!(tier3_fusion_specs().len(), 2);
+        for d in tier3_decks {
+            let model = build_tier3_fusion_model(d.id, 128, 19)?;
+            assert!(model.is_toy_xs);
+            assert_eq!(model.spec.tier, 3);
+            assert_eq!(model.blanket_cell, 2);
+            assert_eq!(model.regions.len(), 4);
+            assert_eq!(
+                model
+                    .regions
+                    .locate(&model.transport.geometry, &Point::new(100.0, 0.0, 0.0)),
+                Some(0)
+            );
+            assert_eq!(
+                model
+                    .regions
+                    .locate(&model.transport.geometry, &Point::new(201.0, 0.0, 0.0)),
+                Some(1)
+            );
+            assert_eq!(
+                model
+                    .regions
+                    .locate(&model.transport.geometry, &Point::new(230.0, 0.0, 0.0)),
+                Some(2)
+            );
+            let shield_r = model.spec.radii_cm[2] + 10.0;
+            assert_eq!(
+                model
+                    .regions
+                    .locate(&model.transport.geometry, &Point::new(shield_r, 0.0, 0.0)),
+                Some(3)
+            );
+            let out_r = model.spec.radii_cm[3] + 10.0;
+            assert_eq!(
+                model
+                    .regions
+                    .locate(&model.transport.geometry, &Point::new(out_r, 0.0, 0.0)),
+                None
+            );
+        }
+        assert!(build_tier3_fusion_model("fusion-dt-lipb", 0, 1).is_err());
+        assert!(build_tier3_fusion_model("unknown", 10, 1).is_err());
         Ok(())
     }
 }

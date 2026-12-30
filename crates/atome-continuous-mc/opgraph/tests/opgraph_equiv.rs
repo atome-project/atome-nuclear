@@ -790,3 +790,12 @@ fn opgraph_100_percent_mutation_kill_all_six_kernels() {
 
     assert_eq!(killed, total_mutations, "expected 100% mutation kill");
 }
+
+#[test]
+fn opgraph_device_resident_kernels_smoke_and_parity() {
+    let got = run_cpp("csg_and_ce_kernels");
+    assert_eq!(
+        got["META:csg_ce_ok"],
+        "total_fis=10,zone0=1,st0=0,prefix_end=10"
+    );
+}

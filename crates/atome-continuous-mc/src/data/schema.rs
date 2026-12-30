@@ -119,6 +119,46 @@ pub struct NuclideCe {
     pub awr: f64,
     /// Temperature-indexed pointwise tables.
     pub temperatures: Vec<TemperatureTable>,
+    /// Optional fission Q-value (`eV`) from Schema `3.0.0-ce`.
+    pub q_fission_ev: Option<f64>,
+    /// Optional tabulated total fission multiplicity `(energy_ev, nu_bar)`.
+    pub nubar_total: Option<(Vec<f64>, Vec<f64>)>,
+    /// Optional tabulated prompt fission multiplicity `(energy_ev, nu_bar)`.
+    pub nubar_prompt: Option<(Vec<f64>, Vec<f64>)>,
+    /// Whether ENDF `MF=4` angular-distribution metadata is present.
+    pub has_mf4: bool,
+    /// Whether ENDF `MF=5` energy-distribution metadata is present.
+    pub has_mf5: bool,
+    /// Whether ENDF `MF=6` correlated-distribution metadata is present.
+    pub has_mf6: bool,
+}
+
+impl NuclideCe {
+    /// Evaluates tabulated `nubar` (`total` preferred over `prompt`) via
+    /// linear interpolation clamped at grid endpoints, or returns `None` when
+    /// no multiplicity table is stored.
+    #[must_use]
+    pub fn eval_nubar(&self, energy_ev: f64) -> Option<f64> {
+        let (xs, ys) = self.nubar_total.as_ref().or(self.nubar_prompt.as_ref())?;
+        if xs.is_empty() || xs.len() != ys.len() || !energy_ev.is_finite() {
+            return None;
+        }
+        if xs.len() == 1 || energy_ev <= xs[0] {
+            return Some(ys[0]);
+        }
+        let last = xs.len() - 1;
+        if energy_ev >= xs[last] {
+            return Some(ys[last]);
+        }
+        let hi = xs.partition_point(|&e| e < energy_ev).min(last);
+        let lo = hi.saturating_sub(1);
+        let span = xs[hi] - xs[lo];
+        if span <= 0.0 || !span.is_finite() {
+            return Some(ys[lo]);
+        }
+        let t = ((energy_ev - xs[lo]) / span).clamp(0.0, 1.0);
+        Some(ys[lo] + t * (ys[hi] - ys[lo]))
+    }
 }
 
 /// Thermal scattering law S(alpha, beta, T) (ENDF-6 `MF=7`, Schema `3.0.0-ce`).

@@ -343,8 +343,19 @@ fn err_pos_awr() -> McTransportError {
 
 #[cold]
 #[inline(never)]
+#[allow(
+    unused_variables,
+    reason = "symbolic Kani builds omit float-to-decimal formatting"
+)]
 fn err_cm_cosine(mu_cm: f64) -> McTransportError {
-    McTransportError::Collision(format!("CM cosine {mu_cm} outside [-1, 1]"))
+    #[cfg(kani)]
+    {
+        McTransportError::Collision("CM cosine outside [-1, 1]".into())
+    }
+    #[cfg(not(kani))]
+    {
+        McTransportError::Collision(format!("CM cosine {mu_cm} outside [-1, 1]"))
+    }
 }
 
 #[cfg(not(kani))]
@@ -474,6 +485,113 @@ pub fn rotate_direction(
     rotate_direction_with_sin(incident, mu_lab, sin_theta, phi)
 }
 
+/// Outcome of one continuous-energy collision step shared by CPU and GPU
+/// validation runs (`PhysicsMode::ContinuousEnergy`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum CeStepOutcome {
+    /// Particle scattered elastically off a target nucleus with updated energy
+    /// and pole-safe rotated direction.
+    Elastic {
+        /// Post-collision neutron energy (`eV`).
+        energy_ev: f64,
+        /// Post-collision unit direction vector.
+        direction: Direction,
+    },
+    /// Particle absorbed by capture (or fission in fixed-source mode).
+    Absorbed,
+    /// Fission produced `secondaries` prompt neutrons drawn from a Watt
+    /// spectrum (`energy_ev`).
+    Fission {
+        /// Number of secondary neutrons produced.
+        secondaries: u32,
+        /// Prompt fission secondary energy (`eV`).
+        energy_ev: f64,
+    },
+}
+
+/// Samples one continuous-energy collision step using exact two-body elastic
+/// kinematics (`effective_awr`), energy-dependent `nu_bar(E)`, and Watt prompt
+/// fission energy (`watt_a_mev`, `watt_b_inv_mev`).
+///
+/// # Errors
+///
+/// Returns [`McTransportError::Collision`] on invalid cross sections,
+/// non-positive energy/AWR, or RNG failure.
+pub fn sample_ce_collision_step(
+    xs: &MacroXs,
+    fission_enabled: bool,
+    ce_mat: &crate::transport::history::CeMaterialData,
+    energy_ev: f64,
+    incident: &Direction,
+    rng: &mut SplitMix64,
+) -> Result<CeStepOutcome, McTransportError> {
+    if xs.total <= 0.0 || !xs.total.is_finite() {
+        return Err(McTransportError::Collision(
+            "total xs not positive at CE collision site".into(),
+        ));
+    }
+    let fission = xs.fission.unwrap_or(0.0).clamp(0.0, xs.absorption);
+    let capture = (xs.absorption - fission).clamp(0.0, xs.total);
+    let p_fission = (fission / xs.total).clamp(0.0, 1.0);
+    let p_capture = (capture / xs.total).clamp(0.0, 1.0);
+    let p_absorb = (p_fission + p_capture).min(1.0);
+    let draw = next_collision_f64(rng)?;
+    if draw < p_fission {
+        if !fission_enabled {
+            return Ok(CeStepOutcome::Absorbed);
+        }
+        let nu = ce_mat.eval_nu(energy_ev);
+        let secondaries = sample_multiplicity(nu, rng)?;
+        let e_fis = sample_watt_spectrum(ce_mat.watt_a_mev, ce_mat.watt_b_inv_mev, rng)?;
+        return Ok(CeStepOutcome::Fission {
+            secondaries,
+            energy_ev: e_fis,
+        });
+    }
+    if draw < p_absorb {
+        return Ok(CeStepOutcome::Absorbed);
+    }
+    let mu_cm = 2.0 * next_collision_f64(rng)? - 1.0;
+    let phi = std::f64::consts::TAU * next_collision_f64(rng)?;
+    let (e_out, dir_out) =
+        elastic_two_body_scatter(energy_ev, incident, ce_mat.effective_awr, mu_cm, phi)?;
+    Ok(CeStepOutcome::Elastic {
+        energy_ev: e_out,
+        direction: dir_out,
+    })
+}
+
+/// Computes post-collision lab neutron energy for stationary-target two-body
+/// elastic scattering (`alpha * E <= E' <= E`, zero `sqrt`).
+///
+/// # Errors
+///
+/// Returns [`McTransportError::Collision`] for non-positive or non-finite
+/// `energy`/`awr`, or `mu_cm` outside `[-1, 1]`.
+#[inline]
+pub fn elastic_two_body_energy(
+    energy: f64,
+    awr: f64,
+    mu_cm: f64,
+) -> Result<f64, McTransportError> {
+    if !energy.is_finite() || energy <= 0.0 {
+        return Err(err_pos_energy());
+    }
+    if !awr.is_finite() || awr <= 0.0 {
+        return Err(err_pos_awr());
+    }
+    if !(-1.0..=1.0).contains(&mu_cm) {
+        return Err(err_cm_cosine(mu_cm));
+    }
+    let inv_ap1 = 1.0 / (awr + 1.0);
+    let inv_ap1_sq = inv_ap1 * inv_ap1;
+    let diff = awr - 1.0;
+    let alpha_root = diff * inv_ap1;
+    let alpha = alpha_root * alpha_root;
+    let s = diff * diff + 2.0 * awr * (1.0 + mu_cm);
+    Ok((energy * s * inv_ap1_sq).clamp(alpha * energy, energy))
+}
+
 /// Exact two-body elastic scattering kinematics (stationary target, MF=4).
 ///
 /// Given incident lab energy `energy > 0` (eV), incident `Direction`, target
@@ -514,23 +632,10 @@ pub fn elastic_two_body_scatter(
     mu_cm: f64,
     phi: f64,
 ) -> Result<(f64, Direction), McTransportError> {
-    if !energy.is_finite() || energy <= 0.0 {
-        return Err(err_pos_energy());
-    }
-    if !awr.is_finite() || awr <= 0.0 {
-        return Err(err_pos_awr());
-    }
-    if !(-1.0..=1.0).contains(&mu_cm) {
-        return Err(err_cm_cosine(mu_cm));
-    }
-    let inv_ap1 = 1.0 / (awr + 1.0);
-    let inv_ap1_sq = inv_ap1 * inv_ap1;
+    let e_out = elastic_two_body_energy(energy, awr, mu_cm)?;
     let diff = awr - 1.0;
-    let alpha_root = diff * inv_ap1;
-    let alpha = alpha_root * alpha_root;
     // Manifestly non-negative form of awr^2 + 1 + 2 * awr * mu_cm.
     let s = diff * diff + 2.0 * awr * (1.0 + mu_cm);
-    let e_out = (energy * s * inv_ap1_sq).clamp(alpha * energy, energy);
     // Compute sqrt(s) and sin_cm = sqrt(1 - mu_cm^2) independently so the
     // lab polar sine sin_lab = awr * sin_cm / sqrt(s) avoids a serial second
     // sqrt and cancels zero digits near mu_lab = +-1.

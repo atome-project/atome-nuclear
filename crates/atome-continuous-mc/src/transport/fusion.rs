@@ -116,8 +116,17 @@ fn batch_mean_and_rel_err(samples: &[f64]) -> (f64, f64) {
     (mean, var_mean.max(0.0).sqrt() / mean.abs())
 }
 
+#[allow(
+    unused_variables,
+    reason = "symbolic Kani builds omit float-to-decimal formatting"
+)]
 fn validate_nonneg_finite(val: f64, name: &str) -> Result<(), McTransportError> {
     if !val.is_finite() || val < 0.0 {
+        #[cfg(kani)]
+        return Err(McTransportError::Tally(
+            "tally input must be finite and non-negative".into(),
+        ));
+        #[cfg(not(kani))]
         return Err(McTransportError::Tally(format!(
             "{name} must be finite and non-negative (got {val})"
         )));
@@ -162,6 +171,10 @@ impl TritiumBreedingTally {
     ///
     /// Returns [`McTransportError::Tally`] when `macro_sigma_total <= 0` or any
     /// input is negative or non-finite.
+    #[allow(
+        unused_variables,
+        reason = "symbolic Kani builds omit float-to-decimal formatting"
+    )]
     pub fn score_collision(
         &mut self,
         weight: f64,
@@ -171,6 +184,11 @@ impl TritiumBreedingTally {
     ) -> Result<(), McTransportError> {
         validate_nonneg_finite(weight, "weight")?;
         if !macro_sigma_total.is_finite() || macro_sigma_total <= 0.0 {
+            #[cfg(kani)]
+            return Err(McTransportError::Tally(
+                "macro_sigma_total must be positive and finite".into(),
+            ));
+            #[cfg(not(kani))]
             return Err(McTransportError::Tally(format!(
                 "macro_sigma_total must be positive and finite (got {macro_sigma_total})"
             )));
@@ -260,6 +278,10 @@ impl NuclearHeatingTally {
     ///
     /// Returns [`McTransportError::Tally`] when `macro_sigma_total <= 0` or any
     /// input is negative or non-finite.
+    #[allow(
+        unused_variables,
+        reason = "symbolic Kani builds omit float-to-decimal formatting"
+    )]
     pub fn score_collision(
         &mut self,
         weight: f64,
@@ -268,6 +290,11 @@ impl NuclearHeatingTally {
     ) -> Result<(), McTransportError> {
         validate_nonneg_finite(weight, "weight")?;
         if !macro_sigma_total.is_finite() || macro_sigma_total <= 0.0 {
+            #[cfg(kani)]
+            return Err(McTransportError::Tally(
+                "macro_sigma_total must be positive and finite".into(),
+            ));
+            #[cfg(not(kani))]
             return Err(McTransportError::Tally(format!(
                 "macro_sigma_total must be positive and finite (got {macro_sigma_total})"
             )));

@@ -481,3 +481,104 @@ extern "C" __global__ __launch_bounds__(256, 2) void xs_lookup_hashed(
     queue_out[tid]    = lane;
     status[lane]      = atome_mc::k_ok;
 }
+
+// - energy bucket key kernel section                                      - //
+
+/*@
+  context_everywhere n > 0 && bank_cap > 0;
+  requires \pointer(queue_in, n, read)
+        && \pointer(bank_energy, bank_cap, read)
+        && \pointer(out_keys, n, write);
+  ensures each thread tid writes strictly disjoint out_keys[tid] with zero
+          atomics for on-device energy-sorting ablations;
+@*/
+extern "C" __global__ __launch_bounds__(256, 2) void energy_bucket_keys(
+    const atome_mc::uint32_t* __restrict__ queue_in,
+    const atome_mc::f64* __restrict__ bank_energy,
+    atome_mc::uint32_t* __restrict__ out_keys,
+    const atome_mc::f64      ln_e_min,
+    const atome_mc::f64      inv_dln,
+    const atome_mc::uint32_t n_bins,
+    const atome_mc::uint32_t bank_cap,
+    const atome_mc::uint32_t n)
+{
+    const atome_mc::uint32_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    if (tid >= n) {
+        return;
+    }
+    const atome_mc::uint32_t lane = atome_mc::ro_load(queue_in + tid);
+    if (lane >= bank_cap || n_bins == 0U) {
+        out_keys[tid] = 0U;
+        return;
+    }
+    const atome_mc::f64 e = atome_mc::ro_load(bank_energy + lane);
+    if (!(e > 0.0) || !atome_mc::mc_isfinite(e)) {
+        out_keys[tid] = 0U;
+        return;
+    }
+    const atome_mc::f64 raw   = (atome_mc::mc_log(e) - ln_e_min) * inv_dln;
+    const atome_mc::f64 max_b = static_cast<atome_mc::f64>(n_bins - 1U);
+    if (raw <= 0.0) {
+        out_keys[tid] = 0U;
+    } else if (raw >= max_b) {
+        out_keys[tid] = n_bins - 1U;
+    } else {
+        out_keys[tid] = static_cast<atome_mc::uint32_t>(raw);
+    }
+}
+
+/*@
+  context_everywhere n > 0;
+  requires \pointer(keys, n, read)
+        && \pointer(out_flags, n, write);
+  ensures each thread tid writes strictly disjoint out_flags[tid] = (bit==0)
+          with zero atomics for on-device stable radix energy sorting;
+@*/
+extern "C" __global__ __launch_bounds__(256, 2) void energy_bit_flag(
+    const atome_mc::uint32_t* __restrict__ keys,
+    atome_mc::uint8_t* __restrict__ out_flags,
+    const atome_mc::uint32_t bit,
+    const atome_mc::uint32_t n)
+{
+    const atome_mc::uint32_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    if (tid >= n) {
+        return;
+    }
+    const atome_mc::uint32_t k = atome_mc::ro_load(keys + tid);
+    out_flags[tid]             = (((k >> bit) & 1U) == 0U) ? 1U : 0U;
+}
+
+/*@
+  context_everywhere n > 0;
+  requires \pointer(q_in, n, read)
+        && \pointer(keys_in, n, read)
+        && \pointer(zero_flags, n, read)
+        && \pointer(zero_offsets, n + 1, read)
+        && \pointer(q_out, n, write)
+        && \pointer(keys_out, n, write);
+  ensures each thread tid scatters to a unique deterministic permutation index
+          with zero atomics;
+@*/
+extern "C" __global__ __launch_bounds__(256, 2) void energy_bit_scatter(
+    const atome_mc::uint32_t* __restrict__ q_in,
+    const atome_mc::uint32_t* __restrict__ keys_in,
+    const atome_mc::uint8_t* __restrict__ zero_flags,
+    const atome_mc::uint32_t* __restrict__ zero_offsets,
+    atome_mc::uint32_t* __restrict__ q_out,
+    atome_mc::uint32_t* __restrict__ keys_out,
+    const atome_mc::uint32_t n_zeros,
+    const atome_mc::uint32_t n)
+{
+    const atome_mc::uint32_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    if (tid >= n) {
+        return;
+    }
+    const atome_mc::uint8_t  is_zero = atome_mc::ro_load(zero_flags + tid);
+    const atome_mc::uint32_t z_off   = atome_mc::ro_load(zero_offsets + tid);
+    const atome_mc::uint32_t pos =
+        (is_zero != 0U) ? z_off : (n_zeros + (tid - z_off));
+    if (pos < n) {
+        q_out[pos]    = atome_mc::ro_load(q_in + tid);
+        keys_out[pos] = atome_mc::ro_load(keys_in + tid);
+    }
+}

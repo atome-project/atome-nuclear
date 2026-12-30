@@ -42,7 +42,7 @@ help:
 	@echo "  careful              Run tests with extra nightly stdlib/UB checks"
 	@echo "  fuzz-smoke           60s smoke fuzz of JSON/ATGTT/HDF5 parsers"
 	@echo "  creusot              Replay all 140 Creusot proofs in atome-nuclear-kernel"
-	@echo "  kani                 Run all 50 crate Kani harnesses (37 kernel + 2 data + 11 continuous-mc)"
+	@echo "  kani                 Run all 52 crate Kani harnesses (37 kernel + 2 data + 13 continuous-mc)"
 	@echo "  docs-specs           Compile ATOME-SPEC-01/02 PDFs to export/"
 
 build:
@@ -84,6 +84,9 @@ cuda-check:
 	cargo check -p atome-cli --no-default-features --features cuda --locked
 	cargo clippy -p atome-cli --no-default-features --features cuda --all-targets -- -D warnings
 	cargo test -p atome-cli --no-default-features --features cuda cuda_feature_gate --locked
+	cargo check -p atome-continuous-mc --features cuda --locked
+	cargo clippy -p atome-continuous-mc --features cuda --all-targets -- -D warnings
+	cargo test -p atome-continuous-mc --features cuda --lib --locked
 
 rocq:
 	@if command -v dune >/dev/null 2>&1 && command -v rocq >/dev/null 2>&1; then \
@@ -190,15 +193,20 @@ cuda-sanitize:
 	@command -v compute-sanitizer >/dev/null 2>&1 || { echo "error: compute-sanitizer not found in PATH" >&2; exit 1; }
 	@BIN=$$(cargo test --no-run -p atome-cuda --features cuda --lib --message-format=json \
 		| grep -o '"executable":"[^"]*atome_cuda-[^"]*"' | tail -n 1 | cut -d'"' -f4); \
+	CMC_BIN=$$(cargo test --no-run -p atome-continuous-mc --features cuda --lib --message-format=json \
+		| grep -o '"executable":"[^"]*atome_continuous_mc-[^"]*"' | tail -n 1 | cut -d'"' -f4); \
 	test -n "$$BIN" && test -x "$$BIN" || { echo "error: failed to locate atome-cuda test binary" >&2; exit 1; }; \
-	echo "==> compute-sanitizer memcheck ($$BIN)"; \
-	ATOME_REQUIRE_GPU=1 compute-sanitizer --tool memcheck --error-exitcode=1 "$$BIN" --test-threads=1; \
-	echo "==> compute-sanitizer racecheck ($$BIN)"; \
-	ATOME_REQUIRE_GPU=1 compute-sanitizer --tool racecheck --racecheck-report=hazard --error-exitcode=1 "$$BIN" --test-threads=1; \
-	echo "==> compute-sanitizer synccheck ($$BIN)"; \
-	ATOME_REQUIRE_GPU=1 compute-sanitizer --tool synccheck --error-exitcode=1 "$$BIN" --test-threads=1; \
-	echo "==> compute-sanitizer initcheck ($$BIN)"; \
-	ATOME_REQUIRE_GPU=1 compute-sanitizer --tool initcheck --error-exitcode=1 "$$BIN" --test-threads=1
+	test -n "$$CMC_BIN" && test -x "$$CMC_BIN" || { echo "error: failed to locate atome-continuous-mc test binary" >&2; exit 1; }; \
+	for B in "$$BIN" "$$CMC_BIN"; do \
+		echo "==> compute-sanitizer memcheck ($$B)"; \
+		ATOME_REQUIRE_GPU=1 compute-sanitizer --tool memcheck --error-exitcode=1 "$$B" --test-threads=1; \
+		echo "==> compute-sanitizer racecheck ($$B)"; \
+		ATOME_REQUIRE_GPU=1 compute-sanitizer --tool racecheck --racecheck-report=hazard --error-exitcode=1 "$$B" --test-threads=1; \
+		echo "==> compute-sanitizer synccheck ($$B)"; \
+		ATOME_REQUIRE_GPU=1 compute-sanitizer --tool synccheck --error-exitcode=1 "$$B" --test-threads=1; \
+		echo "==> compute-sanitizer initcheck ($$B)"; \
+		ATOME_REQUIRE_GPU=1 compute-sanitizer --tool initcheck --error-exitcode=1 "$$B" --test-threads=1; \
+	done
 
 nextest:
 	cargo nextest run --workspace --locked

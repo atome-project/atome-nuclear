@@ -10,6 +10,14 @@
 //! atome-mc demo eigenvalue [--histories N] [--seed S] [--threads T]
 //! atome-mc demo delta [--histories N] [--seed S] [--threads T]
 //! atome-mc demo jezebel [--histories N] [--seed S] [--threads T]
+//! atome-mc run --deck <id> [--bundle PATH] [--backend cpu|gpu] [--histories N]
+//!              [--batches B] [--inactive I] [--seed S] [--threads T]
+//!              [--order stable|energy] [--physics iso|ce] [--out-csv PATH]
+//! atome-mc bench-scaling --deck <id> [--bundle PATH] [--backend cpu|gpu]
+//!                        [--counts 10000,100000,1000000] [--batches B]
+//!                        [--inactive I] [--seed S] [--order stable|energy|both]
+//!                        [--out-csv PATH]
+//! atome-mc parity-gpu [--histories N] [--batches B] [--seed S] [--out-csv PATH]
 //! atome-mc decks
 //! atome-mc --deck <name> --info
 //! atome-mc --self-test
@@ -109,6 +117,39 @@ enum Command {
         seed: u64,
         threads: usize,
     },
+    /// `run` executes a Tier 1/2/3 deck on CPU or persistent GPU.
+    Run {
+        deck: String,
+        bundle: Option<String>,
+        backend: String,
+        histories: u64,
+        batches: u64,
+        inactive: u64,
+        seed: u64,
+        threads: usize,
+        order: String,
+        physics: String,
+        out_csv: Option<String>,
+    },
+    /// `bench-scaling` sweeps particle counts and dispatch orders.
+    BenchScaling {
+        deck: String,
+        bundle: Option<String>,
+        backend: String,
+        counts: Vec<u64>,
+        batches: u64,
+        inactive: u64,
+        seed: u64,
+        order: String,
+        out_csv: Option<String>,
+    },
+    /// `parity-gpu` verifies live-GPU parity vs `CanonicalCpuReference`.
+    ParityGpu {
+        histories: u64,
+        batches: u32,
+        seed: u64,
+        out_csv: Option<String>,
+    },
     /// `decks` registry listing.
     Decks,
     /// `--deck <name> --info` metadata display.
@@ -126,6 +167,9 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
     match first.as_str() {
         "decks" => Ok(Command::Decks),
         "demo" => parse_demo(&args[1..]),
+        "run" => parse_run(&args[1..]),
+        "bench-scaling" => parse_bench_scaling(&args[1..]),
+        "parity-gpu" => parse_parity_gpu(&args[1..]),
         "--deck" => parse_deck_info(&args[1..]),
         "--self-test" => Ok(Command::SelfTest),
         "--help" | "-h" | "help" => Ok(Command::Help),
@@ -216,6 +260,225 @@ fn parse_demo(args: &[String]) -> Result<Command, String> {
         }),
         other => Err(format!("unknown demo kind: {other}")),
     }
+}
+
+fn next_val<'a>(
+    iter: &mut std::slice::Iter<'a, String>,
+    flag: &str,
+) -> Result<&'a str, String> {
+    iter.next()
+        .map(String::as_str)
+        .ok_or_else(|| format!("missing value for {flag}"))
+}
+
+fn parse_backend(s: &str) -> Result<String, String> {
+    match s {
+        "cpu" | "gpu" => Ok(s.to_owned()),
+        _ => Err(format!("invalid --backend '{s}' (expected cpu|gpu)")),
+    }
+}
+
+fn parse_order(s: &str, allow_both: bool) -> Result<String, String> {
+    match s {
+        "stable" | "energy" => Ok(s.to_owned()),
+        "both" if allow_both => Ok(s.to_owned()),
+        _ => Err(format!("invalid --order '{s}'")),
+    }
+}
+
+fn parse_physics(s: &str) -> Result<String, String> {
+    match s {
+        "iso" | "ce" => Ok(s.to_owned()),
+        _ => Err(format!("invalid --physics '{s}' (expected iso|ce)")),
+    }
+}
+
+fn parse_run(args: &[String]) -> Result<Command, String> {
+    let mut deck = String::new();
+    let mut bundle: Option<String> = None;
+    let mut backend = "cpu".to_owned();
+    let mut histories = DEFAULT_HISTORIES;
+    let mut batches = 12_u64;
+    let mut inactive = 2_u64;
+    let mut seed = 42_u64;
+    let mut threads = 1_usize;
+    let mut order = "energy".to_owned();
+    let mut physics = "ce".to_owned();
+    let mut out_csv: Option<String> = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--deck" => next_val(&mut it, "--deck")?.clone_into(&mut deck),
+            "--bundle" => bundle = Some(next_val(&mut it, "--bundle")?.to_owned()),
+            "--backend" => backend = parse_backend(next_val(&mut it, "--backend")?)?,
+            "--histories" => {
+                let v = next_val(&mut it, "--histories")?;
+                histories = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --histories: {v}"))?;
+            }
+            "--batches" => {
+                let v = next_val(&mut it, "--batches")?;
+                batches = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --batches: {v}"))?;
+            }
+            "--inactive" => {
+                let v = next_val(&mut it, "--inactive")?;
+                inactive = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --inactive: {v}"))?;
+            }
+            "--seed" => {
+                let v = next_val(&mut it, "--seed")?;
+                seed = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --seed: {v}"))?;
+            }
+            "--threads" => {
+                let v = next_val(&mut it, "--threads")?;
+                threads = v
+                    .parse::<usize>()
+                    .map_err(|_| format!("invalid --threads: {v}"))?;
+            }
+            "--order" => order = parse_order(next_val(&mut it, "--order")?, false)?,
+            "--physics" => physics = parse_physics(next_val(&mut it, "--physics")?)?,
+            "--out-csv" => out_csv = Some(next_val(&mut it, "--out-csv")?.to_owned()),
+            other => return Err(format!("unknown run argument: {other}")),
+        }
+    }
+    if deck.is_empty() {
+        return Err("run requires --deck <id>".into());
+    }
+    if histories == 0 || batches == 0 || threads == 0 || inactive >= batches {
+        return Err(
+            "run requires histories>0, batches>0, threads>0, inactive<batches".into(),
+        );
+    }
+    Ok(Command::Run {
+        deck,
+        bundle,
+        backend,
+        histories,
+        batches,
+        inactive,
+        seed,
+        threads,
+        order,
+        physics,
+        out_csv,
+    })
+}
+
+fn parse_bench_scaling(args: &[String]) -> Result<Command, String> {
+    let mut deck = "spx-cmp-het".to_owned();
+    let mut bundle: Option<String> = None;
+    let mut backend = "gpu".to_owned();
+    let mut counts = vec![10_000_u64, 100_000, 1_000_000];
+    let mut batches = 8_u64;
+    let mut inactive = 2_u64;
+    let mut seed = 42_u64;
+    let mut order = "both".to_owned();
+    let mut out_csv: Option<String> = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--deck" => next_val(&mut it, "--deck")?.clone_into(&mut deck),
+            "--bundle" => bundle = Some(next_val(&mut it, "--bundle")?.to_owned()),
+            "--backend" => backend = parse_backend(next_val(&mut it, "--backend")?)?,
+            "--counts" => {
+                let raw = next_val(&mut it, "--counts")?;
+                counts = raw
+                    .split(',')
+                    .filter(|s| !s.trim().is_empty())
+                    .map(|s| {
+                        s.trim()
+                            .parse::<u64>()
+                            .map_err(|_| format!("invalid count: {s}"))
+                    })
+                    .collect::<Result<Vec<u64>, String>>()?;
+            }
+            "--batches" => {
+                let v = next_val(&mut it, "--batches")?;
+                batches = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --batches: {v}"))?;
+            }
+            "--inactive" => {
+                let v = next_val(&mut it, "--inactive")?;
+                inactive = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --inactive: {v}"))?;
+            }
+            "--seed" => {
+                let v = next_val(&mut it, "--seed")?;
+                seed = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --seed: {v}"))?;
+            }
+            "--order" => order = parse_order(next_val(&mut it, "--order")?, true)?,
+            "--out-csv" => out_csv = Some(next_val(&mut it, "--out-csv")?.to_owned()),
+            other => return Err(format!("unknown bench-scaling argument: {other}")),
+        }
+    }
+    if counts.is_empty() || counts.contains(&0) || batches == 0 || inactive >= batches {
+        return Err(
+            "bench-scaling requires non-empty positive counts and inactive<batches"
+                .into(),
+        );
+    }
+    Ok(Command::BenchScaling {
+        deck,
+        bundle,
+        backend,
+        counts,
+        batches,
+        inactive,
+        seed,
+        order,
+        out_csv,
+    })
+}
+
+fn parse_parity_gpu(args: &[String]) -> Result<Command, String> {
+    let mut histories = 1_024_u64;
+    let mut batches = 4_u32;
+    let mut seed = 42_u64;
+    let mut out_csv: Option<String> = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--histories" => {
+                let v = next_val(&mut it, "--histories")?;
+                histories = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --histories: {v}"))?;
+            }
+            "--batches" => {
+                let v = next_val(&mut it, "--batches")?;
+                batches = v
+                    .parse::<u32>()
+                    .map_err(|_| format!("invalid --batches: {v}"))?;
+            }
+            "--seed" => {
+                let v = next_val(&mut it, "--seed")?;
+                seed = v
+                    .parse::<u64>()
+                    .map_err(|_| format!("invalid --seed: {v}"))?;
+            }
+            "--out-csv" => out_csv = Some(next_val(&mut it, "--out-csv")?.to_owned()),
+            other => return Err(format!("unknown parity-gpu argument: {other}")),
+        }
+    }
+    if histories == 0 || batches == 0 {
+        return Err("parity-gpu requires histories>0 and batches>0".into());
+    }
+    Ok(Command::ParityGpu {
+        histories,
+        batches,
+        seed,
+        out_csv,
+    })
 }
 
 // - demo runners section                                                             - //
@@ -673,6 +936,17 @@ fn print_deck_info(name: &str) -> Result<(), String> {
             spec.code_to_code_gate_pcm
         );
         println!("nuclides:    {}", spec.required_nuclides.join(", "));
+    } else if let Some(spec) = decks::tier3_fusion_spec(name) {
+        println!(
+            "radii_cm:    [{:.1}, {:.1}, {:.1}, {:.1}]",
+            spec.radii_cm[0], spec.radii_cm[1], spec.radii_cm[2], spec.radii_cm[3]
+        );
+        println!("source_e_ev: {:.3e}", spec.source_energy_ev);
+        println!(
+            "tbr_gate:    |dTBR| <= {:.3} (heating <= {:.1}%)",
+            spec.tbr_gate, spec.heating_gate_pct
+        );
+        println!("nuclides:    {}", spec.required_nuclides.join(", "));
     }
     Ok(())
 }
@@ -752,6 +1026,562 @@ fn run_self_test() -> Result<(), String> {
     Ok(())
 }
 
+// - tier 1/2/3 deck runners and gpu parity section                                   - //
+
+fn append_csv_line(path: &str, header: &str, line: &str) -> Result<(), String> {
+    use std::io::Write as _;
+    let p = std::path::Path::new(path);
+    if let Some(parent) = p.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|e| format!("mkdir csv: {e}"))?;
+    }
+    let write_hdr = !p.exists();
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(p)
+        .map_err(|e| format!("open {path}: {e}"))?;
+    if write_hdr {
+        writeln!(f, "{header}").map_err(|e| format!("write hdr: {e}"))?;
+    }
+    writeln!(f, "{line}").map_err(|e| format!("write csv: {e}"))
+}
+
+struct LoadedDeck {
+    ctx: TransportContext,
+    regions: Option<RegionMap>,
+    #[cfg_attr(
+        not(feature = "cuda"),
+        allow(dead_code, reason = "consumed by GPU backend under --features cuda")
+    )]
+    woodcock: Option<decks::SpxWoodcockPinZone>,
+    fission: Option<FissionModel>,
+    #[cfg_attr(
+        not(feature = "cuda"),
+        allow(dead_code, reason = "consumed by GPU backend under --features cuda")
+    )]
+    ce_mats: Option<Vec<atome_continuous_mc::transport::history::CeMaterialData>>,
+    #[cfg_attr(
+        not(feature = "cuda"),
+        allow(dead_code, reason = "consumed by GPU backend under --features cuda")
+    )]
+    blanket_cell: Option<u32>,
+    is_toy_xs: bool,
+}
+
+fn load_deck(
+    deck_id: &str,
+    bundle_path: Option<&str>,
+    histories: u64,
+    seed: u64,
+) -> Result<LoadedDeck, String> {
+    let loaded_bundle = if let Some(bp) = bundle_path {
+        use atome_continuous_mc::data::bundle::{BundleReader, Hdf5BundleReader};
+        let b = Hdf5BundleReader
+            .open(std::path::Path::new(bp))
+            .map_err(|e| format!("open bundle {bp}: {e}"))?;
+        Some(b)
+    } else {
+        None
+    };
+    let ce_mats = loaded_bundle
+        .as_ref()
+        .map(|b| decks::ce_materials_for_deck(b, deck_id))
+        .transpose()?;
+    if decks::tier1_spec(deck_id).is_some() {
+        let m = match &loaded_bundle {
+            Some(b) => decks::build_tier1_from_bundle(b, deck_id, histories, seed)?,
+            None => decks::build_tier1_sphere_model(deck_id, histories, seed)?,
+        };
+        return Ok(LoadedDeck {
+            ctx: m.transport,
+            regions: m.regions,
+            woodcock: None,
+            fission: Some(m.fission),
+            ce_mats,
+            blanket_cell: None,
+            is_toy_xs: m.is_toy_xs,
+        });
+    }
+    if decks::tier2_spx_spec(deck_id).is_some() {
+        let m = match &loaded_bundle {
+            Some(b) => decks::build_tier2_spx_from_bundle(b, deck_id, histories, seed)?,
+            None => decks::build_tier2_spx_model(deck_id, histories, seed)?,
+        };
+        return Ok(LoadedDeck {
+            ctx: m.transport,
+            regions: Some(m.macro_regions),
+            woodcock: m.woodcock_pin_zone,
+            fission: Some(m.fission),
+            ce_mats,
+            blanket_cell: None,
+            is_toy_xs: m.is_toy_xs,
+        });
+    }
+    if decks::tier3_fusion_spec(deck_id).is_some() {
+        let m = match &loaded_bundle {
+            Some(b) => {
+                decks::build_tier3_fusion_from_bundle(b, deck_id, histories, seed)?
+            }
+            None => decks::build_tier3_fusion_model(deck_id, histories, seed)?,
+        };
+        return Ok(LoadedDeck {
+            ctx: m.transport,
+            regions: Some(m.regions),
+            woodcock: None,
+            fission: None,
+            ce_mats,
+            blanket_cell: Some(m.blanket_cell),
+            is_toy_xs: m.is_toy_xs,
+        });
+    }
+    Err(format!("unknown deck '{deck_id}'"))
+}
+
+struct DeckRunMetrics {
+    k_mean: f64,
+    se_pcm: f64,
+    active_histories: u64,
+    wall_s: f64,
+    rate_p_s: f64,
+    total_rounds: u64,
+    is_toy_xs: bool,
+}
+
+#[allow(clippy::too_many_arguments, reason = "flat CLI runner parameters")]
+fn execute_deck_once(
+    deck: &str,
+    bundle: Option<&str>,
+    backend: &str,
+    histories: u64,
+    batches: u64,
+    inactive: u64,
+    seed: u64,
+    threads: usize,
+    order: &str,
+    physics: &str,
+) -> Result<DeckRunMetrics, String> {
+    let mut loaded = load_deck(deck, bundle, histories, seed)?;
+    loaded.ctx.config.inactive_batches = u32::try_from(inactive).unwrap_or(0);
+    loaded.ctx.config.active_batches =
+        u32::try_from(batches.saturating_sub(inactive)).unwrap_or(1);
+
+    if backend == "gpu" {
+        return execute_deck_gpu(&loaded, batches, inactive, order, physics);
+    }
+
+    let t0 = std::time::Instant::now();
+    if let Some(fission) = &loaded.fission {
+        let cfg = EigenvalueConfig::new(0.05, 1, 2).map_err(|e| format!("eig: {e}"))?;
+        let mut ctrl = EigenvalueController::default().with_threads(threads);
+        let ect = EigenvalueContext {
+            transport: &loaded.ctx,
+            fission,
+            config: cfg,
+        };
+        let _ = ctrl
+            .drive_to_termination(&ect, batches)
+            .map_err(|e| format!("cpu eig: {e}"))?;
+        let wall_s = t0.elapsed().as_secs_f64().max(1.0e-9);
+        let skip = usize::try_from(inactive)
+            .unwrap_or(0)
+            .min(ctrl.k_history.len());
+        let active = &ctrl.k_history[skip..];
+        let (k_mean, se) = k_history_stats(active);
+        let active_h = u64::try_from(active.len())
+            .unwrap_or(0)
+            .saturating_mul(histories);
+        return Ok(DeckRunMetrics {
+            k_mean,
+            se_pcm: se * 1.0e5,
+            active_histories: active_h,
+            wall_s,
+            rate_p_s: count_to_f64(active_h) / wall_s,
+            total_rounds: batches,
+            is_toy_xs: loaded.is_toy_xs,
+        });
+    }
+    let mut cpu = CpuTransport::new().with_threads(threads);
+    if let Some(r) = loaded.regions.clone() {
+        cpu = cpu.with_regions(r);
+    }
+    let sum = cpu
+        .run_fixed_source(&loaded.ctx)
+        .map_err(|e| format!("cpu fixed: {e}"))?;
+    let wall_s = t0.elapsed().as_secs_f64().max(1.0e-9);
+    Ok(DeckRunMetrics {
+        k_mean: sum.leakage_fraction,
+        se_pcm: 0.0,
+        active_histories: sum.histories,
+        wall_s,
+        rate_p_s: count_to_f64(sum.histories) / wall_s,
+        total_rounds: batches,
+        is_toy_xs: loaded.is_toy_xs,
+    })
+}
+
+#[cfg(feature = "cuda")]
+fn execute_deck_gpu(
+    loaded: &LoadedDeck,
+    batches: u64,
+    inactive: u64,
+    order: &str,
+    physics: &str,
+) -> Result<DeckRunMetrics, String> {
+    use atome_continuous_mc::gpu::device::GpuTransportEngine;
+    use atome_continuous_mc::gpu::queues::{DispatchOrder, EventRunOptions};
+    use atome_continuous_mc::transport::fusion::{
+        MT_LI6_TRITIUM, MT_LI7_TRITIUM, MT_NUCLEAR_HEATING,
+    };
+    use atome_continuous_mc::transport::history::PhysicsMode;
+    use atome_mc_cuda::driver::{CudaRuntime, PtxDiskCache};
+
+    let rt = CudaRuntime::try_init(0).map_err(|e| format!("cuda init: {e}"))?;
+    let cache = PtxDiskCache::from_env_or_temp("atome_cont_mc_cli");
+    let max_h = usize::try_from(loaded.ctx.config.histories_per_batch)
+        .map_err(|_| "histories overflow usize".to_owned())?;
+    let dispatch = if order == "energy" {
+        DispatchOrder::ByEnergy
+    } else {
+        DispatchOrder::Stable
+    };
+    let opts = EventRunOptions {
+        dispatch,
+        cta_schedule: None,
+    };
+    let pmode = if physics == "ce" {
+        PhysicsMode::ContinuousEnergy
+    } else {
+        PhysicsMode::IsoMvp
+    };
+    let mut engine = GpuTransportEngine::new(rt, &cache, max_h, 3)
+        .map_err(|e| format!("gpu engine: {e}"))?;
+    if let Some(fission) = &loaded.fission {
+        let cfg = EigenvalueConfig::new(0.05, 1, 2).map_err(|e| format!("eig: {e}"))?;
+        let r = engine
+            .run_eigenvalue(
+                &loaded.ctx,
+                loaded.regions.as_ref(),
+                loaded.woodcock.as_ref(),
+                loaded.ce_mats.as_deref(),
+                fission,
+                cfg,
+                batches,
+                inactive,
+                &opts,
+                pmode,
+            )
+            .map_err(|e| format!("gpu eig: {e}"))?;
+        return Ok(DeckRunMetrics {
+            k_mean: r.k_mean,
+            se_pcm: r.se_pcm,
+            active_histories: r.active_histories,
+            wall_s: r.wall_s,
+            rate_p_s: r.active_particles_per_s,
+            total_rounds: r.total_rounds,
+            is_toy_xs: loaded.is_toy_xs,
+        });
+    }
+    let cell = loaded.blanket_cell.unwrap_or(0);
+    let tallies = [
+        TallyRequest {
+            id: TallyId {
+                cell,
+                reaction: MT_LI6_TRITIUM,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::TrackLength,
+        },
+        TallyRequest {
+            id: TallyId {
+                cell,
+                reaction: MT_LI7_TRITIUM,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::TrackLength,
+        },
+        TallyRequest {
+            id: TallyId {
+                cell,
+                reaction: MT_NUCLEAR_HEATING,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::TrackLength,
+        },
+    ];
+    let r = engine
+        .run_fixed_source(
+            &loaded.ctx,
+            loaded.regions.as_ref(),
+            None,
+            &tallies,
+            loaded.ce_mats.as_deref(),
+            &opts,
+            pmode,
+        )
+        .map_err(|e| format!("gpu fixed: {e}"))?;
+    Ok(DeckRunMetrics {
+        k_mean: r.summary.leakage_fraction,
+        se_pcm: 0.0,
+        active_histories: r.summary.histories,
+        wall_s: r.wall_s,
+        rate_p_s: r.active_particles_per_s,
+        total_rounds: r.total_rounds,
+        is_toy_xs: loaded.is_toy_xs,
+    })
+}
+
+#[cfg(not(feature = "cuda"))]
+fn execute_deck_gpu(
+    _loaded: &LoadedDeck,
+    _batches: u64,
+    _inactive: u64,
+    _order: &str,
+    _physics: &str,
+) -> Result<DeckRunMetrics, String> {
+    Err("GPU backend requires building with --features cuda".into())
+}
+
+#[allow(clippy::too_many_arguments, reason = "flat CLI runner parameters")]
+fn run_deck_cmd(
+    deck: &str,
+    bundle: Option<&str>,
+    backend: &str,
+    histories: u64,
+    batches: u64,
+    inactive: u64,
+    seed: u64,
+    threads: usize,
+    order: &str,
+    physics: &str,
+    out_csv: Option<&str>,
+) -> Result<(), String> {
+    let m = execute_deck_once(
+        deck, bundle, backend, histories, batches, inactive, seed, threads, order,
+        physics,
+    )?;
+    println!(
+        "run deck={deck} backend={backend} order={order} physics={physics} \
+         toy={} k_or_leak={:.6} se_pcm={:.2} active_h={} wall_s={:.4} \
+         rate_p_s={:.1} rounds={}",
+        m.is_toy_xs,
+        m.k_mean,
+        m.se_pcm,
+        m.active_histories,
+        m.wall_s,
+        m.rate_p_s,
+        m.total_rounds
+    );
+    if let Some(csv) = out_csv {
+        let hdr = "deck,backend,order,physics,is_toy_xs,histories_per_batch,\
+                   active_histories,k_mean,se_pcm,wall_s,active_p_per_s,total_rounds";
+        let row = format!(
+            "{deck},{backend},{order},{physics},{},{histories},{},{:.6},{:.2},\
+             {:.6},{:.1},{}",
+            m.is_toy_xs,
+            m.active_histories,
+            m.k_mean,
+            m.se_pcm,
+            m.wall_s,
+            m.rate_p_s,
+            m.total_rounds
+        );
+        append_csv_line(csv, hdr, &row)?;
+    }
+    Ok(())
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "flat CLI scaling sweep parameters"
+)]
+fn run_bench_scaling_cmd(
+    deck: &str,
+    bundle: Option<&str>,
+    backend: &str,
+    counts: &[u64],
+    batches: u64,
+    inactive: u64,
+    seed: u64,
+    order: &str,
+    out_csv: Option<&str>,
+) -> Result<(), String> {
+    let orders: &[&str] = if order == "both" {
+        &["stable", "energy"]
+    } else {
+        &[order]
+    };
+    let hdr = "deck,backend,order,histories_per_batch,active_histories,k_mean,\
+               se_pcm,wall_s,active_p_per_s,total_rounds,vram_est_mib";
+    for &n in counts {
+        let vram_est = count_to_f64(n) * 192.0 / (1024.0 * 1024.0);
+        for &ord in orders {
+            let m = execute_deck_once(
+                deck, bundle, backend, n, batches, inactive, seed, 1, ord, "ce",
+            )?;
+            println!(
+                "scaling deck={deck} backend={backend} order={ord} n={n} \
+                 rate={:.1} p/s wall={:.4}s rounds={} est_vram={:.1} MiB",
+                m.rate_p_s, m.wall_s, m.total_rounds, vram_est
+            );
+            if let Some(csv) = out_csv {
+                let row = format!(
+                    "{deck},{backend},{ord},{n},{},{:.6},{:.2},{:.6},{:.1},{},{:.2}",
+                    m.active_histories,
+                    m.k_mean,
+                    m.se_pcm,
+                    m.wall_s,
+                    m.rate_p_s,
+                    m.total_rounds,
+                    vram_est
+                );
+                append_csv_line(csv, hdr, &row)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "cuda")]
+fn run_parity_gpu_cmd(
+    histories: u64,
+    batches: u32,
+    seed: u64,
+    out_csv: Option<&str>,
+) -> Result<(), String> {
+    use atome_continuous_mc::gpu::device::GpuTransportEngine;
+    use atome_continuous_mc::gpu::queues::{DispatchOrder, EventRunOptions};
+    use atome_continuous_mc::transport::history::PhysicsMode;
+    use atome_mc_cuda::driver::{CudaRuntime, PtxDiskCache};
+
+    let ulp = |a: f64, b: f64| -> u64 {
+        if a.to_bits() == b.to_bits() {
+            return 0;
+        }
+        let ord = |x: f64| -> u64 {
+            let bits = x.to_bits();
+            if (bits >> 63) != 0 {
+                !bits
+            } else {
+                bits ^ (1_u64 << 63)
+            }
+        };
+        ord(a).abs_diff(ord(b))
+    };
+    let table = toy::absorber_table().map_err(|e| format!("table: {e}"))?;
+    let ctx = TransportContext {
+        geometry: Geometry::slab_x(toy::TOY_SLAB_THICKNESS)
+            .map_err(|e| format!("geo: {e}"))?,
+        materials: vec![toy::slab_material()],
+        tables: vec![table],
+        source: SourceDist::Beam {
+            position: Point::new(BIRTH_X, 0.0, 0.0),
+            direction: Direction::new(1.0, 0.0, 0.0).map_err(|e| format!("dir: {e}"))?,
+            energy: toy::TOY_SOURCE_ENERGY,
+        },
+        config: RunConfig {
+            inactive_batches: 0,
+            active_batches: batches,
+            histories_per_batch: histories,
+            seed,
+        },
+    };
+    let tallies = [
+        TallyRequest {
+            id: TallyId {
+                cell: 0,
+                reaction: 102,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::TrackLength,
+        },
+        TallyRequest {
+            id: TallyId {
+                cell: 0,
+                reaction: 102,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::Collision,
+        },
+    ];
+    let mut cpu = CpuTransport::new();
+    for t in &tallies {
+        cpu.register_tally(t).map_err(|e| format!("reg: {e}"))?;
+    }
+    let cpu_s = cpu
+        .run_fixed_source(&ctx)
+        .map_err(|e| format!("cpu: {e}"))?;
+    let rt = CudaRuntime::try_init(0).map_err(|e| format!("cuda init: {e}"))?;
+    let cache = PtxDiskCache::from_env_or_temp("atome_cont_mc_parity");
+    let cap = usize::try_from(histories).map_err(|_| "histories overflow".to_owned())?;
+    let mut gpu = GpuTransportEngine::new(rt, &cache, cap, tallies.len())
+        .map_err(|e| format!("gpu init: {e}"))?;
+    let gs = gpu
+        .run_fixed_source(
+            &ctx,
+            None,
+            None,
+            &tallies,
+            None,
+            &EventRunOptions {
+                dispatch: DispatchOrder::Stable,
+                cta_schedule: None,
+            },
+            PhysicsMode::IsoMvp,
+        )
+        .map_err(|e| format!("gpu stable: {e}"))?;
+    let ge = gpu
+        .run_fixed_source(
+            &ctx,
+            None,
+            None,
+            &tallies,
+            None,
+            &EventRunOptions {
+                dispatch: DispatchOrder::ByEnergy,
+                cta_schedule: None,
+            },
+            PhysicsMode::IsoMvp,
+        )
+        .map_err(|e| format!("gpu energy: {e}"))?;
+    let mut max_ulp = ulp(cpu_s.leakage_fraction, gs.summary.leakage_fraction);
+    let mut sort_ulp = ulp(gs.summary.leakage_fraction, ge.summary.leakage_fraction);
+    for ((ct, st), et) in cpu_s
+        .tallies
+        .iter()
+        .zip(&gs.summary.tallies)
+        .zip(&ge.summary.tallies)
+    {
+        max_ulp = max_ulp.max(ulp(ct.mean, st.mean));
+        sort_ulp = sort_ulp.max(ulp(st.mean, et.mean));
+    }
+    let pass = max_ulp <= 2 && sort_ulp == 0 && cpu_s.leaked == gs.summary.leaked;
+    println!("parity-gpu max_ulp={max_ulp} sort_ulp={sort_ulp} pass={pass}");
+    if let Some(csv) = out_csv {
+        let hdr = "case,histories,batches,max_ulp,sort_ulp,pass";
+        let row =
+            format!("slab_and_sort,{histories},{batches},{max_ulp},{sort_ulp},{pass}");
+        append_csv_line(csv, hdr, &row)?;
+    }
+    if !pass {
+        return Err(format!(
+            "parity-gpu failed: max_ulp={max_ulp} sort_ulp={sort_ulp}"
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "cuda"))]
+fn run_parity_gpu_cmd(
+    _histories: u64,
+    _batches: u32,
+    _seed: u64,
+    _out_csv: Option<&str>,
+) -> Result<(), String> {
+    Err("parity-gpu requires building with --features cuda".into())
+}
+
 fn print_usage() {
     println!(
         "atome-mc {} - CPU reference Monte Carlo",
@@ -769,6 +1599,15 @@ fn print_usage() {
     );
     println!("  atome-mc demo jezebel [--histories N] [--seed S] [--threads T]");
     println!("      run Tier 1 Jezebel sphere geometry [toy-xs offline baseline]");
+    println!(
+        "  atome-mc run --deck <id> [--bundle PATH] [--backend cpu|gpu] [--out-csv PATH]"
+    );
+    println!(
+        "  atome-mc bench-scaling --deck <id> [--counts N1,N2] [--order stable|energy|both]"
+    );
+    println!(
+        "  atome-mc parity-gpu [--histories N] [--batches B] [--seed S] [--out-csv PATH]"
+    );
     println!("  atome-mc decks");
     println!("      list the registered benchmark decks");
     println!("  atome-mc --deck <name> --info");
@@ -820,6 +1659,58 @@ fn dispatch(cmd: Command) -> Result<(), String> {
             seed,
             threads,
         } => run_demo_jezebel(histories, seed, threads),
+        Command::Run {
+            deck,
+            bundle,
+            backend,
+            histories,
+            batches,
+            inactive,
+            seed,
+            threads,
+            order,
+            physics,
+            out_csv,
+        } => run_deck_cmd(
+            &deck,
+            bundle.as_deref(),
+            &backend,
+            histories,
+            batches,
+            inactive,
+            seed,
+            threads,
+            &order,
+            &physics,
+            out_csv.as_deref(),
+        ),
+        Command::BenchScaling {
+            deck,
+            bundle,
+            backend,
+            counts,
+            batches,
+            inactive,
+            seed,
+            order,
+            out_csv,
+        } => run_bench_scaling_cmd(
+            &deck,
+            bundle.as_deref(),
+            &backend,
+            &counts,
+            batches,
+            inactive,
+            seed,
+            &order,
+            out_csv.as_deref(),
+        ),
+        Command::ParityGpu {
+            histories,
+            batches,
+            seed,
+            out_csv,
+        } => run_parity_gpu_cmd(histories, batches, seed, out_csv.as_deref()),
     }
 }
 
@@ -1048,5 +1939,60 @@ mod tests {
     #[test]
     fn demo_jezebel_runs() -> Result<(), String> {
         run_demo_jezebel(2_000, DEFAULT_SEED, 1)
+    }
+
+    #[test]
+    fn run_bench_and_parity_parse_and_validate() -> Result<(), String> {
+        assert!(parse_args(&args(&["run"])).is_err());
+        assert!(
+            parse_args(&args(&["run", "--deck", "spx-cmp", "--backend", "tpu"])).is_err()
+        );
+        assert!(matches!(
+            parse_args(&args(&[
+                "run",
+                "--deck",
+                "spx-cmp",
+                "--backend",
+                "cpu",
+                "--histories",
+                "256",
+                "--batches",
+                "4",
+                "--inactive",
+                "1",
+                "--order",
+                "energy",
+                "--physics",
+                "ce"
+            ]))?,
+            Command::Run { .. }
+        ));
+        assert!(matches!(
+            parse_args(&args(&[
+                "bench-scaling",
+                "--deck",
+                "spx-cmp-het",
+                "--counts",
+                "100,200",
+                "--order",
+                "both"
+            ]))?,
+            Command::BenchScaling { .. }
+        ));
+        assert!(parse_args(&args(&["bench-scaling", "--counts", "0"])).is_err());
+        assert!(matches!(
+            parse_args(&args(&[
+                "parity-gpu",
+                "--histories",
+                "512",
+                "--batches",
+                "2"
+            ]))?,
+            Command::ParityGpu { .. }
+        ));
+        assert!(parse_args(&args(&["parity-gpu", "--histories", "0"])).is_err());
+        print_deck_info("fusion-dt-lipb")?;
+        print_deck_info("fusion-dt-ceramic")?;
+        Ok(())
     }
 }

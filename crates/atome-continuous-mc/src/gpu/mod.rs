@@ -11,6 +11,7 @@
 // - modules section                                                                  - //
 
 pub mod catalog;
+pub mod device;
 #[cfg(all(test, feature = "cuda"))]
 mod gpu_tests;
 pub mod parity;

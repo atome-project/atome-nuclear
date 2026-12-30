@@ -699,6 +699,124 @@ impl Hdf5BundleReader {
         Ok(())
     }
 
+    /// Reads optional `(x, y)` tabulated `nubar/{total,prompt}` curve.
+    #[allow(
+        clippy::type_complexity,
+        reason = "optional tabulated (energy, nubar) pair matches NuclideCe layout"
+    )]
+    fn read_nubar_curve(
+        nubar_group: &hdf5_metno::Group,
+        which: &str,
+        label: &str,
+    ) -> Result<Option<(Vec<f64>, Vec<f64>)>, McDataError> {
+        let Ok(sub) = nubar_group.group(which) else {
+            return Ok(None);
+        };
+        let x_ds = sub
+            .dataset("x")
+            .map_err(|e| bundle_err(format!("{label}/nubar/{which}/x: {e}")))?;
+        let y_ds = sub
+            .dataset("y")
+            .map_err(|e| bundle_err(format!("{label}/nubar/{which}/y: {e}")))?;
+        let xs: Vec<f64> = Self::read_1d_vec(&x_ds, &format!("{label}/nubar/{which}/x"))?;
+        let ys: Vec<f64> = Self::read_1d_vec(&y_ds, &format!("{label}/nubar/{which}/y"))?;
+        if xs.is_empty() || xs.len() != ys.len() {
+            return Err(bundle_err(format!(
+                "{label}/nubar/{which}: invalid length x={} y={}",
+                xs.len(),
+                ys.len()
+            )));
+        }
+        if xs
+            .windows(2)
+            .any(|w| !w[0].is_finite() || !w[1].is_finite() || w[0] >= w[1])
+            || ys.iter().any(|v| !v.is_finite() || *v <= 0.0)
+        {
+            return Err(bundle_err(format!(
+                "{label}/nubar/{which}: x must strictly increase and y must be > 0"
+            )));
+        }
+        Ok(Some((xs, ys)))
+    }
+
+    /// Reads optional `T_<K>/urr` probability tables emitted by `ce_writer.ml`.
+    fn read_urr_tables(
+        temp_group: &hdf5_metno::Group,
+        label: &str,
+        grid: &[f64],
+    ) -> Result<Vec<crate::data::schema::ProbabilityTable>, McDataError> {
+        let Ok(urr) = temp_group.group("urr") else {
+            return Ok(Vec::new());
+        };
+        let n_bins_ds = urr
+            .dataset("n_bins")
+            .map_err(|e| bundle_err(format!("{label}/urr/n_bins: {e}")))?;
+        let n_bins_i32 =
+            Self::read_i32_scalar(&n_bins_ds, &format!("{label}/urr/n_bins"))?;
+        let n_bins = usize::try_from(n_bins_i32)
+            .ok()
+            .filter(|&v| v > 0)
+            .ok_or_else(|| {
+                bundle_err(format!("{label}/urr/n_bins must be > 0, got {n_bins_i32}"))
+            })?;
+        let e_ds = urr
+            .dataset("e_grid_ev")
+            .map_err(|e| bundle_err(format!("{label}/urr/e_grid_ev: {e}")))?;
+        let p_ds = urr
+            .dataset("prob")
+            .map_err(|e| bundle_err(format!("{label}/urr/prob: {e}")))?;
+        let tot_ds = urr
+            .dataset("tot")
+            .map_err(|e| bundle_err(format!("{label}/urr/tot: {e}")))?;
+        let e_grid: Vec<f64> =
+            Self::read_1d_vec(&e_ds, &format!("{label}/urr/e_grid_ev"))?;
+        let prob_flat: Vec<f64> = p_ds
+            .read_raw()
+            .map_err(|e| bundle_err(format!("{label}/urr/prob read: {e}")))?;
+        let tot_flat: Vec<f64> = tot_ds
+            .read_raw()
+            .map_err(|e| bundle_err(format!("{label}/urr/tot read: {e}")))?;
+        let nu = e_grid.len();
+        let expected = nu
+            .checked_mul(n_bins)
+            .ok_or_else(|| bundle_err(format!("{label}/urr: size overflow")))?;
+        if nu < 2 || prob_flat.len() != expected || tot_flat.len() != expected {
+            return Err(bundle_err(format!(
+                "{label}/urr: shape mismatch nu={nu} n_bins={n_bins} prob={} tot={}",
+                prob_flat.len(),
+                tot_flat.len()
+            )));
+        }
+        let g_lo = grid.first().copied().unwrap_or(0.0);
+        let g_hi = grid.last().copied().unwrap_or(0.0);
+        let mut tables = Vec::with_capacity(nu.saturating_sub(1));
+        for i in 0..nu.saturating_sub(1) {
+            let lo = e_grid[i];
+            let hi = e_grid[i + 1];
+            if !(lo > 0.0 && lo < hi && lo >= g_lo && hi <= g_hi) {
+                return Err(bundle_err(format!(
+                    "{label}/urr: window [{lo}, {hi}] outside grid [{g_lo}, {g_hi}]"
+                )));
+            }
+            let base = i * n_bins;
+            let mut probs = prob_flat[base..base + n_bins].to_vec();
+            let tot = tot_flat[base..base + n_bins].to_vec();
+            if let Some(last) = probs.last_mut()
+                && (*last - 1.0).abs() <= 1.0e-12
+            {
+                *last = 1.0;
+            }
+            let pt = crate::data::schema::ProbabilityTable {
+                window: (lo, hi),
+                probabilities: probs,
+                total_xs: tot,
+            };
+            pt.validate()?;
+            tables.push(pt);
+        }
+        Ok(tables)
+    }
+
     /// Reads one nuclide group (`/nuclides/<Z>_<A>_<state>`), validating ZAI,
     /// AWR positivity, supported member layout, and sorted unique temperatures.
     fn read_nuclide(
@@ -711,12 +829,27 @@ impl Hdf5BundleReader {
             .member_names()
             .map_err(|e| bundle_err(format!("nuclide {name} members: {e}")))?;
         let mut temp_count = 0_usize;
+        let mut has_q_fission = false;
+        let mut has_nubar = false;
+        let mut has_mf4 = false;
+        let mut has_mf5 = false;
+        let mut has_mf6 = false;
         for member in &members {
             let known_dataset = matches!(
                 member.as_str(),
                 "awr" | "zai" | "energy_grid_ev" | "union_grid_idx" | "q_fission_ev"
             );
-            if member.starts_with("T_") {
+            if member == "q_fission_ev" {
+                has_q_fission = true;
+            } else if member == "nubar" {
+                has_nubar = true;
+            } else if member == "mf4" {
+                has_mf4 = true;
+            } else if member == "mf5" {
+                has_mf5 = true;
+            } else if member == "mf6" {
+                has_mf6 = true;
+            } else if member.starts_with("T_") {
                 temp_count += 1;
             } else if !known_dataset {
                 return Err(bundle_err(format!(
@@ -744,6 +877,32 @@ impl Hdf5BundleReader {
                 "nuclides/{name}/awr must be positive and finite, got {awr}"
             )));
         }
+        let q_fission_ev = if has_q_fission {
+            let q_ds = group
+                .dataset("q_fission_ev")
+                .map_err(|e| bundle_err(format!("nuclides/{name}/q_fission_ev: {e}")))?;
+            let q = Self::read_scalar1(&q_ds, &format!("nuclides/{name}/q_fission_ev"))?;
+            if !q.is_finite() || q < 0.0 {
+                return Err(bundle_err(format!(
+                    "nuclides/{name}/q_fission_ev must be finite and >= 0, got {q}"
+                )));
+            }
+            Some(q)
+        } else {
+            None
+        };
+        let (nubar_total, nubar_prompt) = if has_nubar {
+            let nb = group
+                .group("nubar")
+                .map_err(|e| bundle_err(format!("nuclides/{name}/nubar: {e}")))?;
+            let lbl = format!("nuclides/{name}");
+            (
+                Self::read_nubar_curve(&nb, "total", &lbl)?,
+                Self::read_nubar_curve(&nb, "prompt", &lbl)?,
+            )
+        } else {
+            (None, None)
+        };
         let mut temperatures = Vec::with_capacity(temp_count);
         for member in &members {
             if !member.starts_with("T_") {
@@ -773,6 +932,12 @@ impl Hdf5BundleReader {
             name: nuclide_name,
             awr,
             temperatures,
+            q_fission_ev,
+            nubar_total,
+            nubar_prompt,
+            has_mf4,
+            has_mf5,
+            has_mf6,
         })
     }
 
@@ -858,7 +1023,11 @@ impl Hdf5BundleReader {
             .member_names()
             .map_err(|e| bundle_err(format!("{label} members: {e}")))?
         {
-            if member != "temp_k" && member != "mt_list" && member != "xs" {
+            if member != "temp_k"
+                && member != "mt_list"
+                && member != "xs"
+                && member != "urr"
+            {
                 return Err(bundle_err(format!(
                     "unsupported data group {label}/{member}"
                 )));
@@ -921,7 +1090,8 @@ impl Hdf5BundleReader {
                 secondary: None,
             });
         }
-        TemperatureTable::new(kelvin, grid.to_vec(), reactions, Vec::new())
+        let probability_tables = Self::read_urr_tables(group, label, grid)?;
+        TemperatureTable::new(kelvin, grid.to_vec(), reactions, probability_tables)
     }
 }
 
@@ -1625,6 +1795,76 @@ mod tests {
         let s_neg = ts.eval_s_alpha_beta(293.6, 1.0, -1.0);
         let ratio = s_neg / s_pos;
         assert!((ratio - (-1.0_f64).exp()).abs() < 1e-12);
+        Ok(())
+    }
+
+    #[test]
+    fn loads_schema3_nubar_q_fission_urr_and_mf_flags() -> Result<(), McDataError> {
+        let dir = TempDir::new("ce-extended-roundtrip")?;
+        let path = dir.path().join("bundle.h5");
+        write_synth_bundle(&path, &SynthBundle::default())?;
+        {
+            let file = hdf5_metno::File::open_rw(&path)
+                .map_err(|e| bundle_err(format!("open_rw: {e}")))?;
+            let nuc = file
+                .group("nuclides/92_238_0")
+                .map_err(|e| bundle_err(format!("nuc group: {e}")))?;
+            nuc.new_dataset::<f64>()
+                .create("q_fission_ev")
+                .map_err(|e| bundle_err(format!("q_fission create: {e}")))?
+                .write_scalar(&1.8e8_f64)
+                .map_err(|e| bundle_err(format!("q_fission write: {e}")))?;
+            let nb = nuc
+                .create_group("nubar")
+                .map_err(|e| bundle_err(format!("nubar group: {e}")))?;
+            let tot = nb
+                .create_group("total")
+                .map_err(|e| bundle_err(format!("nubar/total: {e}")))?;
+            tot.new_dataset_builder()
+                .with_data(&[1.0_f64, 10.0_f64])
+                .create("x")
+                .map_err(|e| bundle_err(format!("nubar x: {e}")))?;
+            tot.new_dataset_builder()
+                .with_data(&[2.4_f64, 3.8_f64])
+                .create("y")
+                .map_err(|e| bundle_err(format!("nubar y: {e}")))?;
+            let _ = nuc
+                .create_group("mf4")
+                .map_err(|e| bundle_err(format!("mf4: {e}")))?;
+            let _ = nuc
+                .create_group("mf5")
+                .map_err(|e| bundle_err(format!("mf5: {e}")))?;
+            let tg = nuc
+                .group("T_300")
+                .map_err(|e| bundle_err(format!("T_300: {e}")))?;
+            let urr = tg
+                .create_group("urr")
+                .map_err(|e| bundle_err(format!("urr: {e}")))?;
+            urr.new_dataset::<i32>()
+                .create("n_bins")
+                .map_err(|e| bundle_err(format!("n_bins: {e}")))?
+                .write_scalar(&2_i32)
+                .map_err(|e| bundle_err(format!("n_bins write: {e}")))?;
+            urr.new_dataset_builder()
+                .with_data(&[1.0_f64, 5.0_f64, 10.0_f64])
+                .create("e_grid_ev")
+                .map_err(|e| bundle_err(format!("e_grid_ev: {e}")))?;
+            urr.new_dataset_builder()
+                .with_data(&[0.4_f64, 1.0, 0.5, 1.0, 0.6, 1.0])
+                .create("prob")
+                .map_err(|e| bundle_err(format!("prob: {e}")))?;
+            urr.new_dataset_builder()
+                .with_data(&[2.0_f64, 8.0, 3.0, 7.0, 4.0, 6.0])
+                .create("tot")
+                .map_err(|e| bundle_err(format!("tot: {e}")))?;
+        }
+        let _ = write_sidecar(&path)?;
+        let bundle = Hdf5BundleReader.open(&path)?;
+        let nuc = &bundle.nuclides[0];
+        assert!(nuc.has_mf4 && nuc.has_mf5 && !nuc.has_mf6);
+        assert_eq!(nuc.q_fission_ev, Some(1.8e8));
+        assert!(approx(nuc.eval_nubar(5.5).unwrap_or(0.0), 3.1));
+        assert_eq!(nuc.temperatures[0].probability_tables.len(), 2);
         Ok(())
     }
 }

@@ -746,3 +746,314 @@ fn gpu_collision_matches_cpu_bit_exact() -> Result<(), McError> {
     };
     check_collision_against_cpu(&alloc, seed, &weight, &gpu)
 }
+
+// - persistent zero-host-copy loop parity tests section                              - //
+
+#[test]
+fn gpu_persistent_fixed_source_slab_matches_cpu_parity() -> Result<(), McError> {
+    use crate::data::toy;
+    use crate::gpu::device::GpuTransportEngine;
+    use crate::gpu::queues::EventRunOptions;
+    use crate::transport::history::{
+        CpuTransport, PhysicsMode, RunConfig, TransportContext,
+    };
+    use crate::transport::source::SourceDist;
+    use crate::transport::tally::TallyRequest;
+    use atome_mc_kernel::estimator::{EstimatorKind, TallyId};
+    use atome_mc_kernel::geometry::{Direction, Geometry, Point};
+
+    let Some((rt, cache)) = gpu_or_skip("gpu_persistent_fixed_source_slab") else {
+        return Ok(());
+    };
+    let table =
+        toy::absorber_table().map_err(|e| McError::Launch(format!("toy table: {e}")))?;
+    let ctx = TransportContext {
+        geometry: Geometry::slab_x(toy::TOY_SLAB_THICKNESS)?,
+        materials: vec![toy::slab_material()],
+        tables: vec![table],
+        source: SourceDist::Beam {
+            position: Point::new(1.0e-6, 0.0, 0.0),
+            direction: Direction::new(1.0, 0.0, 0.0)?,
+            energy: toy::TOY_SOURCE_ENERGY,
+        },
+        config: RunConfig {
+            inactive_batches: 0,
+            active_batches: 4,
+            histories_per_batch: 512,
+            seed: 42,
+        },
+    };
+    let tallies = [
+        TallyRequest {
+            id: TallyId {
+                cell: 0,
+                reaction: 102,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::TrackLength,
+        },
+        TallyRequest {
+            id: TallyId {
+                cell: 0,
+                reaction: 102,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::Collision,
+        },
+    ];
+    let mut cpu = CpuTransport::new();
+    for t in &tallies {
+        cpu.register_tally(t)
+            .map_err(|e| McError::Launch(format!("cpu reg: {e}")))?;
+    }
+    let cpu_sum = cpu
+        .run_fixed_source(&ctx)
+        .map_err(|e| McError::Launch(format!("cpu run: {e}")))?;
+
+    let mut gpu = GpuTransportEngine::new(rt, &cache, 512, tallies.len())
+        .map_err(|e| McError::Launch(format!("gpu init: {e}")))?;
+    let gpu_run = gpu
+        .run_fixed_source(
+            &ctx,
+            None,
+            None,
+            &tallies,
+            None,
+            &EventRunOptions::default(),
+            PhysicsMode::IsoMvp,
+        )
+        .map_err(|e| McError::Launch(format!("gpu run: {e}")))?;
+
+    assert_eq!(gpu_run.summary.histories, cpu_sum.histories);
+    assert_eq!(gpu_run.summary.leaked, cpu_sum.leaked);
+    assert_eq!(gpu_run.summary.absorbed, cpu_sum.absorbed);
+    let max_ulp =
+        f64_ulp_diff(gpu_run.summary.leakage_fraction, cpu_sum.leakage_fraction);
+    log_ulp("persistent_slab", "leakage_fraction", max_ulp);
+    assert!(max_ulp <= 2, "leakage_fraction max_ulp={max_ulp}");
+    assert_eq!(gpu_run.summary.tallies.len(), cpu_sum.tallies.len());
+    for (gt, ct) in gpu_run.summary.tallies.iter().zip(&cpu_sum.tallies) {
+        let u = f64_ulp_diff(gt.mean, ct.mean);
+        log_ulp("persistent_slab", &format!("{:?}_mean", gt.kind), u);
+        assert!(u <= 2, "tally {:?} mean max_ulp={u}", gt.kind);
+    }
+    Ok(())
+}
+
+#[test]
+fn gpu_energy_sort_invariance_matches_unsorted_bit_exact() -> Result<(), McError> {
+    use crate::decks::build_tier3_fusion_model;
+    use crate::gpu::device::GpuTransportEngine;
+    use crate::gpu::queues::{DispatchOrder, EventRunOptions};
+    use crate::transport::fusion::{MT_LI6_TRITIUM, MT_LI7_TRITIUM, MT_NUCLEAR_HEATING};
+    use crate::transport::history::PhysicsMode;
+    use crate::transport::tally::TallyRequest;
+    use atome_mc_kernel::estimator::{EstimatorKind, TallyId};
+
+    let Some((rt, cache)) = gpu_or_skip("gpu_energy_sort_invariance") else {
+        return Ok(());
+    };
+    let mut model = build_tier3_fusion_model("fusion-dt-lipb", 1024, 29)
+        .map_err(|e| McError::Launch(format!("fusion: {e}")))?;
+    model.transport.config.inactive_batches = 0;
+    model.transport.config.active_batches = 2;
+    let tallies = [
+        TallyRequest {
+            id: TallyId {
+                cell: model.blanket_cell,
+                reaction: MT_LI6_TRITIUM,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::TrackLength,
+        },
+        TallyRequest {
+            id: TallyId {
+                cell: model.blanket_cell,
+                reaction: MT_LI7_TRITIUM,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::TrackLength,
+        },
+        TallyRequest {
+            id: TallyId {
+                cell: model.blanket_cell,
+                reaction: MT_NUCLEAR_HEATING,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::TrackLength,
+        },
+    ];
+    let mut gpu = GpuTransportEngine::new(rt, &cache, 1024, tallies.len())
+        .map_err(|e| McError::Launch(format!("gpu init: {e}")))?;
+    let stable = gpu
+        .run_fixed_source(
+            &model.transport,
+            Some(&model.regions),
+            None,
+            &tallies,
+            None,
+            &EventRunOptions {
+                dispatch: DispatchOrder::Stable,
+                cta_schedule: None,
+            },
+            PhysicsMode::ContinuousEnergy,
+        )
+        .map_err(|e| McError::Launch(format!("gpu stable: {e}")))?;
+    let sorted = gpu
+        .run_fixed_source(
+            &model.transport,
+            Some(&model.regions),
+            None,
+            &tallies,
+            None,
+            &EventRunOptions {
+                dispatch: DispatchOrder::ByEnergy,
+                cta_schedule: None,
+            },
+            PhysicsMode::ContinuousEnergy,
+        )
+        .map_err(|e| McError::Launch(format!("gpu sorted: {e}")))?;
+    assert_eq!(stable.summary.leaked, sorted.summary.leaked);
+    assert_eq!(stable.summary.absorbed, sorted.summary.absorbed);
+    assert_eq!(
+        stable.summary.leakage_fraction.to_bits(),
+        sorted.summary.leakage_fraction.to_bits()
+    );
+    for (st, so) in stable.summary.tallies.iter().zip(&sorted.summary.tallies) {
+        assert_eq!(st.mean.to_bits(), so.mean.to_bits());
+    }
+    log_ulp("energy_sort_invariance", "stable_vs_by_energy", 0);
+    Ok(())
+}
+
+#[test]
+fn gpu_persistent_eigenvalue_jezebel_matches_cpu_parity() -> Result<(), McError> {
+    use crate::decks::build_tier1_sphere_model;
+    use crate::gpu::device::GpuTransportEngine;
+    use crate::gpu::queues::EventRunOptions;
+    use crate::transport::eigenvalue::EigenvalueConfig;
+    use crate::transport::history::PhysicsMode;
+
+    let Some((rt, cache)) = gpu_or_skip("gpu_persistent_eigenvalue_jezebel") else {
+        return Ok(());
+    };
+    let model = build_tier1_sphere_model("icbep-jezebel", 512, 7)
+        .map_err(|e| McError::Launch(format!("jezebel: {e}")))?;
+    let eig_cfg = EigenvalueConfig::new(0.05, 2, 4)
+        .map_err(|e| McError::Launch(format!("eig cfg: {e}")))?;
+    let mut gpu = GpuTransportEngine::new(rt, &cache, 512, 1)
+        .map_err(|e| McError::Launch(format!("gpu init: {e}")))?;
+    let run = gpu
+        .run_eigenvalue(
+            &model.transport,
+            model.regions.as_ref(),
+            None,
+            None,
+            &model.fission,
+            eig_cfg,
+            8,
+            2,
+            &EventRunOptions::default(),
+            PhysicsMode::IsoMvp,
+        )
+        .map_err(|e| McError::Launch(format!("gpu eig: {e}")))?;
+    assert!(run.k_mean.is_finite() && run.k_mean > 0.0);
+    assert_eq!(run.active_histories, 6 * 512);
+    Ok(())
+}
+
+#[test]
+fn gpu_persistent_hybrid_spx_woodcock_runs_cleanly() -> Result<(), McError> {
+    use crate::decks::build_tier2_spx_model;
+    use crate::gpu::device::GpuTransportEngine;
+    use crate::gpu::queues::EventRunOptions;
+    use crate::transport::eigenvalue::EigenvalueConfig;
+    use crate::transport::history::PhysicsMode;
+
+    let Some((rt, cache)) = gpu_or_skip("gpu_persistent_hybrid_spx_woodcock") else {
+        return Ok(());
+    };
+    let model = build_tier2_spx_model("spx-cmp-het", 256, 11)
+        .map_err(|e| McError::Launch(format!("spx het: {e}")))?;
+    let eig_cfg = EigenvalueConfig::new(0.05, 2, 4)
+        .map_err(|e| McError::Launch(format!("eig cfg: {e}")))?;
+    let mut gpu = GpuTransportEngine::new(rt, &cache, 256, 1)
+        .map_err(|e| McError::Launch(format!("gpu init: {e}")))?;
+    let run = gpu
+        .run_eigenvalue(
+            &model.transport,
+            Some(&model.macro_regions),
+            model.woodcock_pin_zone.as_ref(),
+            None,
+            &model.fission,
+            eig_cfg,
+            4,
+            1,
+            &EventRunOptions::default(),
+            PhysicsMode::ContinuousEnergy,
+        )
+        .map_err(|e| McError::Launch(format!("gpu spx het: {e}")))?;
+    assert!(run.k_mean.is_finite() && run.k_mean > 0.0);
+    Ok(())
+}
+
+#[test]
+fn gpu_persistent_fusion_tbr_kerma_runs_cleanly() -> Result<(), McError> {
+    use crate::decks::build_tier3_fusion_model;
+    use crate::gpu::device::GpuTransportEngine;
+    use crate::gpu::queues::EventRunOptions;
+    use crate::transport::fusion::{MT_LI6_TRITIUM, MT_LI7_TRITIUM, MT_NUCLEAR_HEATING};
+    use crate::transport::history::PhysicsMode;
+    use crate::transport::tally::TallyRequest;
+    use atome_mc_kernel::estimator::{EstimatorKind, TallyId};
+
+    let Some((rt, cache)) = gpu_or_skip("gpu_persistent_fusion_tbr_kerma") else {
+        return Ok(());
+    };
+    let mut model = build_tier3_fusion_model("fusion-dt-lipb", 256, 13)
+        .map_err(|e| McError::Launch(format!("fusion: {e}")))?;
+    model.transport.config.inactive_batches = 0;
+    model.transport.config.active_batches = 2;
+    let tallies = [
+        TallyRequest {
+            id: TallyId {
+                cell: model.blanket_cell,
+                reaction: MT_LI6_TRITIUM,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::TrackLength,
+        },
+        TallyRequest {
+            id: TallyId {
+                cell: model.blanket_cell,
+                reaction: MT_LI7_TRITIUM,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::TrackLength,
+        },
+        TallyRequest {
+            id: TallyId {
+                cell: model.blanket_cell,
+                reaction: MT_NUCLEAR_HEATING,
+                energy_bin: 0,
+            },
+            kind: EstimatorKind::TrackLength,
+        },
+    ];
+    let mut gpu = GpuTransportEngine::new(rt, &cache, 256, tallies.len())
+        .map_err(|e| McError::Launch(format!("gpu init: {e}")))?;
+    let run = gpu
+        .run_fixed_source(
+            &model.transport,
+            Some(&model.regions),
+            None,
+            &tallies,
+            None,
+            &EventRunOptions::default(),
+            PhysicsMode::ContinuousEnergy,
+        )
+        .map_err(|e| McError::Launch(format!("gpu fusion: {e}")))?;
+    assert_eq!(run.summary.tallies.len(), 3);
+    assert_eq!(run.summary.histories, 512);
+    Ok(())
+}

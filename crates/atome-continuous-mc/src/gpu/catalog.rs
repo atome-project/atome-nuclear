@@ -37,7 +37,7 @@ pub const NUCLEAR_KERNEL_SOURCES: [(&str, &str); 4] = [
     ("collision", include_str!("../../kernels/collision.cu")),
 ];
 
-/// Complete catalog of all five `extern "C" __global__` entry points across
+/// Complete catalog of all eighteen `extern "C" __global__` entry points across
 /// the four nuclear `.cu` files (verified against embedded `.cu` sources).
 #[rustfmt::skip]
 pub const NUCLEAR_KERNEL_CATALOG: &[KernelDescriptor] = &[
@@ -67,6 +67,30 @@ pub const NUCLEAR_KERNEL_CATALOG: &[KernelDescriptor] = &[
         ],
     },
     KernelDescriptor {
+        module: "xs_lookup",
+        name: "energy_bucket_keys",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[ConstU32, ConstF64, MutU32, F64, F64, U32, U32, U32],
+    },
+    KernelDescriptor {
+        module: "xs_lookup",
+        name: "energy_bit_flag",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[ConstU32, MutU8, U32, U32],
+    },
+    KernelDescriptor {
+        module: "xs_lookup",
+        name: "energy_bit_scatter",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[ConstU32, ConstU32, ConstU8, ConstU32, MutU32, MutU32, U32, U32],
+    },
+    KernelDescriptor {
         module: "advance_track",
         name: "advance_track",
         block_rule: BlockRule::Any,
@@ -76,6 +100,21 @@ pub const NUCLEAR_KERNEL_CATALOG: &[KernelDescriptor] = &[
             ConstU32, MutF64, MutF64, MutF64, ConstF64, ConstF64, ConstF64,
             ConstU64, ConstU64, MutU64, ConstU8, ConstF64, ConstF64, ConstF64,
             MutF64, MutU32, MutU32, U64, U32, U32,
+        ],
+    },
+    KernelDescriptor {
+        module: "advance_track",
+        name: "advance_track_and_tally",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[
+            ConstU32, MutF64, MutF64, MutF64, ConstF64, ConstF64, ConstF64, ConstF64,
+            ConstU32, MutU32, ConstU64, ConstU64, MutU64, ConstU32, ConstU8,
+            MutF64, MutF64, MutF64, ConstF64, ConstF64, ConstU32, ConstF64,
+            ConstF64, ConstF64, ConstF64, ConstF64,
+            ConstU32, ConstU32, ConstF64, MutF64, MutF64, MutU32, MutU32,
+            U64, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32, U32,
         ],
     },
     KernelDescriptor {
@@ -92,6 +131,33 @@ pub const NUCLEAR_KERNEL_CATALOG: &[KernelDescriptor] = &[
         ],
     },
     KernelDescriptor {
+        module: "surface_cross",
+        name: "geom_distance_csg",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[
+            ConstU32, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64,
+            ConstU32, ConstU32, ConstF64, ConstF64, ConstF64,
+            MutF64, MutU8, MutU32, MutU8, MutF64, MutU32,
+            U32, U32, U32, U32, U32, U32,
+        ],
+    },
+    KernelDescriptor {
+        module: "surface_cross",
+        name: "surface_cross_csg",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[
+            ConstU32, MutF64, MutF64, MutF64, ConstF64, ConstF64, ConstF64, ConstF64,
+            MutU32, MutU32, ConstU32, MutU32, MutU32,
+            ConstF64, ConstU8, ConstU32, ConstF64, ConstU32, ConstF64,
+            ConstU32, ConstU32, ConstU32, MutF64, MutF64, MutU32,
+            U32, U32, U32, U32, U32, U32, U32, U32, U32, U32,
+        ],
+    },
+    KernelDescriptor {
         module: "collision",
         name: "collision",
         block_rule: BlockRule::Any,
@@ -101,6 +167,83 @@ pub const NUCLEAR_KERNEL_CATALOG: &[KernelDescriptor] = &[
             ConstU32, MutF64, MutF64, MutF64, ConstF64, ConstU64, ConstU64, MutU64,
             MutU32, ConstF64, ConstF64, ConstF64, ConstF64,
             MutU32, MutU32, MutF64, MutU32, F64, U64, U32, U32,
+        ],
+    },
+    KernelDescriptor {
+        module: "collision",
+        name: "collision_ce",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[
+            ConstU32, MutF64, MutF64, MutF64, MutF64, ConstU32,
+            ConstU64, ConstU64, MutU64, ConstU32, MutU32, MutU32,
+            ConstF64, ConstF64, ConstF64, ConstU32, ConstF64,
+            ConstF64, ConstF64, ConstF64, ConstF64,
+            MutU32, MutF64, MutF64, MutF64, MutU32,
+            F64, F64, F64, U64, U32, U32, U32, U32, U32, U32, U32,
+        ],
+    },
+    KernelDescriptor {
+        module: "collision",
+        name: "build_round_flags",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[ConstU32, ConstU32, MutU8, U32, U32],
+    },
+    KernelDescriptor {
+        module: "collision",
+        name: "seed_source_bank",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[
+            MutF64, MutF64, MutF64, MutF64, MutF64, MutF64, MutF64, MutF64,
+            MutU32, MutU32, MutU64, MutU64, MutU64,
+            MutU32, MutU32, MutU32, MutU32, MutU32,
+            ConstF64, ConstU32, MutU32,
+            F64, F64, F64, F64, F64, F64, F64,
+            U64, U64, U64, U32, U32, U32, U32, U32, U32,
+        ],
+    },
+    KernelDescriptor {
+        module: "collision",
+        name: "scan_u32_blocks",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 1024,
+        params: &[ConstU32, MutU32, MutU32, U32, U32],
+    },
+    KernelDescriptor {
+        module: "collision",
+        name: "scan_u32_top",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[ConstU32, MutU32, MutU32, U32],
+    },
+    KernelDescriptor {
+        module: "collision",
+        name: "scan_u32_add",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[ConstU32, ConstU32, MutU32, U32, U32],
+    },
+    KernelDescriptor {
+        module: "collision",
+        name: "resample_fission_bank",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[
+            ConstF64, ConstF64, ConstF64, ConstF64, ConstU32,
+            MutF64, MutF64, MutF64, MutF64, MutF64, MutF64, MutF64, MutF64,
+            MutU32, MutU32, MutU64, MutU64, MutU64,
+            MutU32, MutU32, MutU32, MutU32, MutU32,
+            ConstF64, ConstU32, MutU32,
+            U64, U64, U64, U64, U32, U32, U32, U32, U32,
         ],
     },
 ];
@@ -184,9 +327,10 @@ mod tests {
     }
 
     #[test]
-    fn combined_registry_validates_all_ten_entry_points() -> Result<(), McError> {
+    fn combined_registry_validates_all_twenty_three_entry_points() -> Result<(), McError>
+    {
         let reg = build_nuclear_registry(1000, 3)?;
-        assert_eq!(reg.signatures().len(), 10);
+        assert_eq!(reg.signatures().len(), 23);
         let limits = DeviceLimits::cuda_baseline();
         for sig in reg.signatures() {
             let launch = CheckedLaunch::from_registered(&reg, sig.name, 0, &limits)?;

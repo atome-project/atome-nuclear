@@ -765,6 +765,151 @@ static void run_reduce_tallies()
               << ",blocks=" << kBlocks << ",lanes=" << kLanes << "\n";
 }
 
+static void run_csg_and_ce_kernels()
+{
+    opgraph::arena().reset();
+    // 1) Test seed_source_bank -> xs_lookup -> geom_distance_csg ->
+    //    advance_track_and_tally -> surface_cross_csg -> collision_ce ->
+    //    build_round_flags -> scan_u32_* -> resample_fission_bank on a
+    //    4-region concentric-sphere + hex pin-lattice hybrid geometry.
+    constexpr atome_mc::uint32_t kN     = 8U;
+    constexpr atome_mc::uint32_t kSurf  = 4U;
+    constexpr atome_mc::uint32_t kMats  = 6U;
+    constexpr atome_mc::uint32_t kGrid  = 3U;
+    constexpr atome_mc::uint32_t kTall  = 2U;
+    constexpr atome_mc::uint64_t kSeed  = 42ULL;
+    constexpr atome_mc::uint64_t kStrd  = 65536ULL;
+
+    const std::vector<atome_mc::f64> surf = {
+        opgraph::Real64(129.0), opgraph::Real64(184.0),
+        opgraph::Real64(229.0), opgraph::Real64(274.0)};
+    const std::vector<atome_mc::uint32_t> cmat = {0U, 1U, 2U, 3U};
+    const std::vector<atome_mc::f64> hex = {
+        opgraph::Real64(0.98),  opgraph::Real64(9.0),   opgraph::Real64(0.357),
+        opgraph::Real64(0.425), opgraph::Real64(0.0),   opgraph::Real64(4.0),
+        opgraph::Real64(5.0)};
+
+    const std::vector<atome_mc::f64> grid = {
+        opgraph::Real64(1.0e5), opgraph::Real64(2.0e6), opgraph::Real64(2.0e7)};
+    std::vector<atome_mc::f64> mst(kMats * kGrid, opgraph::Real64(0.16));
+    std::vector<atome_mc::f64> msa(kMats * kGrid, opgraph::Real64(0.05));
+    std::vector<atome_mc::f64> msf(kMats * kGrid, opgraph::Real64(0.03));
+    std::vector<atome_mc::f64> maj(kGrid, opgraph::Real64(0.25));
+    std::vector<atome_mc::f64> awr(kMats, opgraph::Real64(238.0));
+    std::vector<atome_mc::f64> wa(kMats, opgraph::Real64(0.966));
+    std::vector<atome_mc::f64> wb(kMats, opgraph::Real64(2.842));
+
+    std::vector<atome_mc::f64>      bx(kN), by(kN), bz(kN), bu(kN), bv(kN);
+    std::vector<atome_mc::f64>      bw(kN), be(kN), bwt(kN);
+    std::vector<atome_mc::uint32_t> bcell(kN), bmat(kN), hid(kN), cr(kN);
+    std::vector<atome_mc::uint32_t> co(kN), route(kN), q0(kN), q1(kN), st(kN);
+    std::vector<atome_mc::uint64_t> rb(kN), rs(kN), rc(kN);
+
+    atome_mc_shim::launch_serial_1d(1U, 256U, [&] {
+        seed_source_bank(bx.data(), by.data(), bz.data(), bu.data(), bv.data(),
+                         bw.data(), be.data(), bwt.data(), bcell.data(),
+                         bmat.data(), rb.data(), rs.data(), rc.data(),
+                         hid.data(), cr.data(), co.data(), route.data(),
+                         q0.data(), surf.data(), cmat.data(), st.data(),
+                         opgraph::Real64(0.0), opgraph::Real64(0.0),
+                         opgraph::Real64(0.0), opgraph::Real64(1.0),
+                         opgraph::Real64(0.0), opgraph::Real64(0.0),
+                         opgraph::Real64(2.0e6), kSeed, 0ULL, kStrd, 0U, 3U,
+                         kSurf, kSurf, kSurf, kN);
+    });
+
+    std::vector<atome_mc::f64>      ost(kN), osa(kN), osf(kN), ot(kN), db(kN);
+    std::vector<atome_mc::f64>      smaj(kN), fd(kN), fe(kN), ff(kN), fab(kN);
+    std::vector<atome_mc::f64>      flk(kN), tscr(kTall * kN, opgraph::Real64(0.0));
+    std::vector<atome_mc::uint32_t> olo(kN), hsurf(kN), sec(kN, 1U), keys(kN);
+    std::vector<atome_mc::uint8_t>  hsense(kN), zone(kN), keep(kN);
+    std::vector<atome_mc::uint32_t> tkind = {0U, 1U};
+    std::vector<atome_mc::uint32_t> tcell = {0U, 0U};
+    std::vector<atome_mc::uint32_t> tsf   = {0U, 0U};
+    std::vector<atome_mc::f64>      txs(kTall * kMats * kGrid,
+                                        opgraph::Real64(0.03));
+    std::vector<atome_mc::f64>      mnu(kMats * kGrid, opgraph::Real64(2.93));
+    std::vector<atome_mc::uint8_t>  zflag(kN, 0U);
+    std::vector<atome_mc::uint32_t> zoff(kN + 1U, 0U), qsort(kN, 0U);
+    std::vector<atome_mc::uint32_t> ksort(kN, 0U);
+
+    atome_mc_shim::launch_serial_1d(1U, 256U, [&] {
+        energy_bucket_keys(q0.data(), be.data(), keys.data(),
+                           opgraph::Real64(11.51292546497),
+                           opgraph::Real64(1.0), 8U, kN, kN);
+        energy_bit_flag(keys.data(), zflag.data(), 0U, kN);
+        atome_mc::uint32_t n_zeros = 0U;
+        for (atome_mc::uint32_t i = 0U; i < kN; ++i) {
+            zoff[i] = n_zeros;
+            n_zeros += (zflag[i] != 0U) ? 1U : 0U;
+        }
+        zoff[kN] = n_zeros;
+        energy_bit_scatter(q0.data(), keys.data(), zflag.data(), zoff.data(),
+                           qsort.data(), ksort.data(), n_zeros, kN);
+        xs_lookup(q0.data(), be.data(), bmat.data(), grid.data(), mst.data(),
+                  msa.data(), msf.data(), ost.data(), osa.data(), osf.data(),
+                  olo.data(), ot.data(), q1.data(), st.data(), kGrid, kMats,
+                  kN, kN);
+        geom_distance_csg(q1.data(), bx.data(), by.data(), bz.data(),
+                          bu.data(), bv.data(), bw.data(), bcell.data(),
+                          olo.data(), ot.data(), surf.data(), maj.data(),
+                          db.data(), hsense.data(), hsurf.data(), zone.data(),
+                          smaj.data(), st.data(), 3U, kSurf, kSurf, kGrid, kN,
+                          kN);
+        advance_track_and_tally(
+            q1.data(), bx.data(), by.data(), bz.data(), bu.data(), bv.data(),
+            bw.data(), bwt.data(), bcell.data(), bmat.data(), rb.data(),
+            rs.data(), rc.data(), hid.data(), zone.data(), ost.data(),
+            osa.data(), osf.data(), smaj.data(), db.data(), olo.data(),
+            ot.data(), mst.data(), msa.data(), msf.data(), hex.data(),
+            tkind.data(), tcell.data(), txs.data(), tscr.data(), fd.data(),
+            route.data(), st.data(), kSeed, 3U, kGrid, kMats, kMats * kGrid,
+            kTall, kTall, kTall * kMats * kGrid, kN, kTall * kN, kN, kN);
+        surface_cross_csg(
+            q1.data(), bx.data(), by.data(), bz.data(), bu.data(), bv.data(),
+            bw.data(), bwt.data(), bcell.data(), bmat.data(), hid.data(),
+            cr.data(), route.data(), db.data(), hsense.data(), hsurf.data(),
+            surf.data(), cmat.data(), hex.data(), tkind.data(), tcell.data(),
+            tsf.data(), tscr.data(), flk.data(), st.data(), 3U, kSurf, kSurf,
+            kSurf, kTall, kTall, kN, kTall * kN, kN, kN);
+        collision_ce(
+            q1.data(), bu.data(), bv.data(), bw.data(), be.data(), bmat.data(),
+            rb.data(), rs.data(), rc.data(), hid.data(), co.data(),
+            route.data(), ost.data(), osa.data(), osf.data(), olo.data(),
+            ot.data(), awr.data(), wa.data(), wb.data(), mnu.data(),
+            sec.data(), fe.data(), ff.data(), fab.data(), st.data(),
+            opgraph::Real64(2.93), opgraph::Real64(1.0e5),
+            opgraph::Real64(2.0e7), kSeed, 1U, kGrid, kMats, kMats * kGrid, kN,
+            kN, kN);
+        build_round_flags(q1.data(), route.data(), keep.data(), kN, kN);
+    });
+
+    // Guarantee non-zero fission count to test prefix scan + resampling.
+    std::vector<atome_mc::uint32_t> fiss = {2U, 0U, 1U, 3U, 0U, 2U, 1U, 1U};
+    std::vector<atome_mc::uint32_t> pref(kN + 1U, 0U), bsum(1U, 0U), boff(1U, 0U);
+    std::vector<atome_mc::uint32_t> tot(1U, 0U);
+    std::vector<atome_mc::f64>      nx(kN), ny(kN), nz(kN), nu(kN), nv(kN);
+    std::vector<atome_mc::f64>      nw(kN), ne(kN), nwt(kN);
+    atome_mc_shim::launch_cta_1d(1U, 256U, [&] {
+        scan_u32_blocks(fiss.data(), pref.data(), bsum.data(), kN, 1U);
+    });
+    atome_mc_shim::launch_serial_1d(1U, 256U, [&] {
+        scan_u32_top(bsum.data(), boff.data(), tot.data(), 1U);
+        scan_u32_add(boff.data(), tot.data(), pref.data(), kN, 1U);
+        resample_fission_bank(
+            bx.data(), by.data(), bz.data(), be.data(), pref.data(), nx.data(),
+            ny.data(), nz.data(), nu.data(), nv.data(), nw.data(), ne.data(),
+            nwt.data(), bcell.data(), bmat.data(), rb.data(), rs.data(),
+            rc.data(), hid.data(), cr.data(), co.data(), route.data(),
+            q0.data(), surf.data(), cmat.data(), st.data(), kSeed, 999999ULL,
+            1000000ULL, kStrd, 3U, kSurf, kSurf, kSurf, kN);
+    });
+
+    std::cout << "META csg_ce_ok total_fis=" << tot[0]
+              << ",zone0=" << static_cast<unsigned>(zone[0])
+              << ",st0=" << st[0] << ",prefix_end=" << pref[kN] << "\n";
+}
+
 static void run_neg_mutations()
 {
     opgraph::arena().reset();
@@ -816,6 +961,8 @@ int main(int argc, char** argv)
         run_compact_queue();
     } else if (cmd == "reduce_tallies") {
         run_reduce_tallies();
+    } else if (cmd == "csg_and_ce_kernels") {
+        run_csg_and_ce_kernels();
     } else if (cmd == "neg_mutations") {
         run_neg_mutations();
     } else {
