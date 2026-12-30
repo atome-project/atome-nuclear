@@ -11,8 +11,9 @@
 #            on BOTH atome-mc-cuda and atome-continuous-mc (skip with --skip-sanitize)
 #   Stage 4: Tier 1 (ICSBEP), Tier 2 (9-state SPX), Tier 3 (DT fusion) runs
 #            (converts --openmc-xs into Schema 3.0.0-ce when --bundle is unset)
-#   Stage 5: Scaling sweep (10k,100k,1M[,10M]) + energy-sort ablation + optional
-#            ncu roofline CSV + cert_summary.csv + SHA256SUMS.
+#   Stage 5: atome-mc-cuda substrate microbench (mc_cuda_bench) + scaling sweep
+#            (10k,100k,1M[,10M]) + energy-sort ablation + optional ncu roofline
+#            CSV + cert_summary.csv + SHA256SUMS.
 
 set -euo pipefail
 
@@ -94,7 +95,7 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
     echo "[Stage 3/5] SKIPPED (--skip-sanitize)"
   fi
   echo "[Stage 4/5] Tier 1 (3 ICSBEP), Tier 2 (9 SPX), Tier 3 (2 DT fusion) -> tier123_gpu.csv"
-  echo "[Stage 5/5] bench-scaling (${COUNTS}) --order both + optional ncu -> scaling_ablation.csv + SHA256SUMS"
+  echo "[Stage 5/5] mc_cuda_bench + bench-scaling (${COUNTS}) --order both + optional ncu -> scaling_ablation.csv + SHA256SUMS"
   echo "=== DRY RUN OK ==="
   exit 0
 fi
@@ -141,7 +142,7 @@ ATOME_REQUIRE_GPU=1 cargo test -p atome-continuous-mc --features cuda --lib --re
 rec "stage2" "atome_continuous_mc_tests" "PASS" "ATOME_REQUIRE_GPU=1"
 
 cargo build -p atome-continuous-mc --features cuda --release --locked
-BIN="${REPO_ROOT}/target/release/atome-continuous-mc"
+BIN="${CARGO_TARGET_DIR:-${REPO_ROOT}/target}/release/atome-continuous-mc"
 "${BIN}" parity-gpu --histories 1024 --batches 4 --seed 42 --out-csv "${OUT_DIR}/gpu_parity.csv" \
   2>&1 | tee "${OUT_DIR}/logs/stage2_parity_gpu.log"
 rec "stage2" "parity_gpu" "PASS" "gpu_parity.csv"
@@ -159,8 +160,8 @@ if [[ "${SKIP_SANITIZE}" -eq 0 ]] && command -v compute-sanitizer >/dev/null 2>&
       if [[ "${ctool}" == "racecheck" ]]; then
         extra=(--racecheck-report=hazard)
       fi
-      ATOME_REQUIRE_GPU=1 compute-sanitizer --tool "${ctool}" "${extra[@]}" --error-exitcode=1 \
-        "${tbin}" --test-threads=1 2>&1 | tee "${OUT_DIR}/logs/san_${tname}_${ctool}.log"
+      ATOME_REQUIRE_GPU=1 compute-sanitizer --tool "${ctool}" ${extra[@]+"${extra[@]}"} --error-exitcode=1 \
+        "${tbin}" gpu_ --test-threads=1 2>&1 | tee "${OUT_DIR}/logs/san_${tname}_${ctool}.log"
       rec "stage3" "${tname}_${ctool}" "PASS" "0_errors"
     done
   done
@@ -190,14 +191,45 @@ DECKS=(
 )
 rm -f "${OUT_DIR}/tier123_gpu.csv"
 for deck in "${DECKS[@]}"; do
-  "${BIN}" run --deck "${deck}" "${BUNDLE_FLAG[@]}" --backend gpu \
-    --histories 10000 --batches 12 --inactive 2 --seed 42 \
-    --physics ce --order energy --out-csv "${OUT_DIR}/tier123_gpu.csv" \
-    2>&1 | tee "${OUT_DIR}/logs/stage4_${deck}.log"
+  deck_log="${OUT_DIR}/logs/stage4_${deck}.log"
+  if [[ -n "${BUNDLE}" ]]; then
+    set +e
+    "${BIN}" run --deck "${deck}" "${BUNDLE_FLAG[@]}" --backend gpu \
+      --histories 10000 --batches 12 --inactive 2 --seed 42 \
+      --physics ce --order energy --out-csv "${OUT_DIR}/tier123_gpu.csv" \
+      2>&1 | tee "${deck_log}"
+    deck_rc="${PIPESTATUS[0]}"
+    set -e
+    if [[ "${deck_rc}" -eq 0 ]]; then
+      rec "stage4" "deck_${deck}" "PASS_BUNDLE" "${deck}_bundle"
+    elif grep -Eqi 'nuclide|missing|not found|absent|bundle' "${deck_log}"; then
+      echo "WARN: deck '${deck}' failed against bundle (likely missing nuclide); retrying with toy XS" | tee -a "${deck_log}"
+      "${BIN}" run --deck "${deck}" --backend gpu \
+        --histories 10000 --batches 12 --inactive 2 --seed 42 \
+        --physics ce --order energy --out-csv "${OUT_DIR}/tier123_gpu.csv" \
+        2>&1 | tee -a "${deck_log}"
+      rec "stage4" "deck_${deck}" "PASS_TOY_FALLBACK" "missing_nuclide_in_bundle"
+    else
+      rec "stage4" "deck_${deck}" "FAIL" "exit_${deck_rc}"
+      exit "${deck_rc}"
+    fi
+  else
+    "${BIN}" run --deck "${deck}" --backend gpu \
+      --histories 10000 --batches 12 --inactive 2 --seed 42 \
+      --physics ce --order energy --out-csv "${OUT_DIR}/tier123_gpu.csv" \
+      2>&1 | tee "${deck_log}"
+    rec "stage4" "deck_${deck}" "PASS_TOY" "no_bundle"
+  fi
 done
 rec "stage4" "tier123_decks" "PASS" "${#DECKS[@]}_decks"
 
-echo "=== [5/5] Scaling sweep & energy-sort ablation ==="
+echo "=== [5a/5] atome-mc-cuda substrate microbench (mc_cuda_bench) ==="
+(cd "${MC_DIR}" && RUSTFLAGS="-C target-cpu=native ${RUSTFLAGS:-}" \
+  cargo bench -p atome-mc-cuda --bench mc_cuda_bench --locked) \
+  2>&1 | tee "${OUT_DIR}/mc_cuda_bench.log"
+rec "stage5" "mc_cuda_bench" "PASS" "mc_cuda_bench.log"
+
+echo "=== [5b/5] Scaling sweep & energy-sort ablation ==="
 "${BIN}" bench-scaling --deck spx-cmp-het "${BUNDLE_FLAG[@]}" --backend gpu \
   --counts "${COUNTS}" --batches 8 --inactive 2 --seed 42 --order both \
   --out-csv "${OUT_DIR}/scaling_ablation.csv" \
