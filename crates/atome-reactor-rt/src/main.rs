@@ -8,6 +8,11 @@
     reason = "CLI binary reports render progress and parity metrics"
 )]
 
+use std::io;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Instant;
+
 use atome_reactor_rt::scene::{
     ReactorConfig, SceneKind, ToneMapMode, animate_frame_params,
 };
@@ -15,11 +20,138 @@ use atome_reactor_rt::trace::{
     apply_bloom_inplace, compare_frames, encode_ppm_p6, render_frame_cpu, sha256_hex,
     write_ppm_file,
 };
-use std::path::PathBuf;
-use std::process::ExitCode;
-use std::time::Instant;
+use thiserror::Error;
+use tracing_subscriber::EnvFilter;
+
+// - error and logging section                                                        - //
+
+#[derive(Debug, Error)]
+enum ReactorRtError {
+    #[error("{0}")]
+    Usage(String),
+    #[error("{context}: {source}")]
+    Io {
+        context: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{0}")]
+    GateFailed(String),
+    #[error("{0}")]
+    Runtime(String),
+}
+
+impl ReactorRtError {
+    fn exit_code(&self) -> ExitCode {
+        match self {
+            Self::Usage(_) => ExitCode::from(2),
+            Self::GateFailed(_) => ExitCode::from(3),
+            Self::Io { .. } | Self::Runtime(_) => ExitCode::from(1),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum LogFormat {
+    #[default]
+    Text,
+    Json,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct LogConfig {
+    level: Option<String>,
+    format: LogFormat,
+    no_time: bool,
+}
+
+fn normalize_log_level(raw: &str) -> Result<String, ReactorRtError> {
+    let lower = raw.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "trace" | "debug" | "info" | "warn" | "error" | "off" => Ok(lower),
+        _ => Err(ReactorRtError::Usage(format!(
+            "invalid --log-level '{raw}' (expected trace|debug|info|warn|error|off)"
+        ))),
+    }
+}
+
+fn parse_log_format(raw: &str) -> Result<LogFormat, ReactorRtError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "text" => Ok(LogFormat::Text),
+        "json" => Ok(LogFormat::Json),
+        _ => Err(ReactorRtError::Usage(format!(
+            "invalid --log-format '{raw}' (expected text|json)"
+        ))),
+    }
+}
+
+fn init_logging(cfg: &LogConfig) -> Result<(), ReactorRtError> {
+    let spec = if let Some(level) = &cfg.level {
+        level.clone()
+    } else if let Ok(v) = std::env::var("ATOME_LOG")
+        && !v.trim().is_empty()
+    {
+        v
+    } else if let Ok(v) = std::env::var("RUST_LOG")
+        && !v.trim().is_empty()
+    {
+        v
+    } else {
+        "warn".to_owned()
+    };
+    let filter = EnvFilter::try_new(&spec).map_err(|e| {
+        ReactorRtError::Usage(format!("invalid log filter '{spec}': {e}"))
+    })?;
+    match (cfg.format, cfg.no_time) {
+        (LogFormat::Text, false) => {
+            let _ = tracing_subscriber::fmt()
+                .with_env_filter(filter)
+                .with_writer(io::stderr)
+                .with_ansi(false)
+                .with_target(true)
+                .try_init();
+        }
+        (LogFormat::Text, true) => {
+            let _ = tracing_subscriber::fmt()
+                .with_env_filter(filter)
+                .with_writer(io::stderr)
+                .with_ansi(false)
+                .with_target(true)
+                .without_time()
+                .try_init();
+        }
+        (LogFormat::Json, false) => {
+            let _ = tracing_subscriber::fmt()
+                .json()
+                .with_env_filter(filter)
+                .with_writer(io::stderr)
+                .with_ansi(false)
+                .with_target(true)
+                .try_init();
+        }
+        (LogFormat::Json, true) => {
+            let _ = tracing_subscriber::fmt()
+                .json()
+                .with_env_filter(filter)
+                .with_writer(io::stderr)
+                .with_ansi(false)
+                .with_target(true)
+                .without_time()
+                .try_init();
+        }
+    }
+    Ok(())
+}
 
 // - cli parsing section                                                              - //
+
+const USAGE: &str = "\
+usage: atome-reactor-rt --mode parity|hero|scram --scene spx|pwr \
+[--gpu] [--bloom] [--resume] [--width N] [--height N] \
+[--tile-height N] [--spp N] [--frames N] [--rod-ins F] \
+[--tonemap asinh|aces] [--seed U64] [--out-dir DIR] \
+[--log-level trace|debug|info|warn|error|off] [--log-format text|json] \
+[-q|--quiet] [--log-no-time]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -28,6 +160,10 @@ enum Mode {
     Scram,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat CLI flag bag mirrors command-line switches directly"
+)]
 #[derive(Debug, Clone)]
 struct CliOpts {
     mode: Mode,
@@ -44,6 +180,8 @@ struct CliOpts {
     tonemap: ToneMapMode,
     seed: Option<u64>,
     out_dir: PathBuf,
+    log: LogConfig,
+    help: bool,
 }
 
 impl Default for CliOpts {
@@ -63,36 +201,74 @@ impl Default for CliOpts {
             tonemap: ToneMapMode::LuptonAsinh,
             seed: None,
             out_dir: PathBuf::from("export/reactor"),
+            log: LogConfig::default(),
+            help: false,
         }
     }
 }
 
-fn next_val(args: &[String], idx: &mut usize, flag: &str) -> Result<String, String> {
+fn next_val(
+    args: &[String],
+    idx: &mut usize,
+    flag: &str,
+) -> Result<String, ReactorRtError> {
     *idx += 1;
     args.get(*idx)
         .cloned()
-        .ok_or_else(|| format!("missing value for {flag}"))
+        .ok_or_else(|| ReactorRtError::Usage(format!("missing value for {flag}")))
 }
 
-fn parse_args(args: &[String]) -> Result<CliOpts, String> {
+#[expect(
+    clippy::too_many_lines,
+    reason = "single flat argument parser loop covering render and logging flags"
+)]
+fn parse_args(args: &[String]) -> Result<CliOpts, ReactorRtError> {
     let mut opts = CliOpts::default();
     let mut i = 1_usize;
     while i < args.len() {
         let arg = args.get(i).map_or("", String::as_str);
+        if let Some(val) = arg.strip_prefix("--log-level=") {
+            opts.log.level = Some(normalize_log_level(val)?);
+            i += 1;
+            continue;
+        }
+        if let Some(val) = arg.strip_prefix("--log-format=") {
+            opts.log.format = parse_log_format(val)?;
+            i += 1;
+            continue;
+        }
         match arg {
+            "--log-level" => {
+                let raw = next_val(args, &mut i, "--log-level")?;
+                opts.log.level = Some(normalize_log_level(&raw)?);
+            }
+            "--log-format" => {
+                let raw = next_val(args, &mut i, "--log-format")?;
+                opts.log.format = parse_log_format(&raw)?;
+            }
+            "-q" | "--quiet" => opts.log.level = Some("error".to_owned()),
+            "--log-no-time" => opts.log.no_time = true,
             "--mode" => {
                 opts.mode = match next_val(args, &mut i, "--mode")?.as_str() {
                     "parity" => Mode::Parity,
                     "hero" => Mode::Hero,
                     "scram" => Mode::Scram,
-                    other => return Err(format!("unknown --mode '{other}'")),
+                    other => {
+                        return Err(ReactorRtError::Usage(format!(
+                            "unknown --mode '{other}'"
+                        )));
+                    }
                 };
             }
             "--scene" => {
                 opts.scene = match next_val(args, &mut i, "--scene")?.as_str() {
                     "spx" => SceneKind::Spx,
                     "pwr" => SceneKind::Pwr,
-                    other => return Err(format!("unknown --scene '{other}'")),
+                    other => {
+                        return Err(ReactorRtError::Usage(format!(
+                            "unknown --scene '{other}'"
+                        )));
+                    }
                 };
             }
             "--gpu" => opts.gpu = true,
@@ -102,40 +278,47 @@ fn parse_args(args: &[String]) -> Result<CliOpts, String> {
                 opts.width = Some(
                     next_val(args, &mut i, "--width")?
                         .parse::<usize>()
-                        .map_err(|e| format!("invalid --width: {e}"))?,
+                        .map_err(|e| {
+                            ReactorRtError::Usage(format!("invalid --width: {e}"))
+                        })?,
                 );
             }
             "--height" => {
                 opts.height = Some(
                     next_val(args, &mut i, "--height")?
                         .parse::<usize>()
-                        .map_err(|e| format!("invalid --height: {e}"))?,
+                        .map_err(|e| {
+                            ReactorRtError::Usage(format!("invalid --height: {e}"))
+                        })?,
                 );
             }
             "--tile-height" => {
                 opts.tile_height = next_val(args, &mut i, "--tile-height")?
                     .parse::<usize>()
-                    .map_err(|e| format!("invalid --tile-height: {e}"))?
+                    .map_err(|e| {
+                        ReactorRtError::Usage(format!("invalid --tile-height: {e}"))
+                    })?
                     .max(1);
             }
             "--spp" => {
-                opts.spp = Some(
-                    next_val(args, &mut i, "--spp")?
-                        .parse::<u32>()
-                        .map_err(|e| format!("invalid --spp: {e}"))?,
-                );
+                opts.spp =
+                    Some(next_val(args, &mut i, "--spp")?.parse::<u32>().map_err(
+                        |e| ReactorRtError::Usage(format!("invalid --spp: {e}")),
+                    )?);
             }
             "--frames" => {
                 opts.frames = next_val(args, &mut i, "--frames")?
                     .parse::<u32>()
-                    .map_err(|e| format!("invalid --frames: {e}"))?
+                    .map_err(|e| ReactorRtError::Usage(format!("invalid --frames: {e}")))?
                     .max(1);
             }
             "--rod-ins" => {
                 opts.rod_ins = Some(
                     next_val(args, &mut i, "--rod-ins")?
                         .parse::<f64>()
-                        .map_err(|e| format!("invalid --rod-ins: {e}"))?
+                        .map_err(|e| {
+                            ReactorRtError::Usage(format!("invalid --rod-ins: {e}"))
+                        })?
                         .clamp(0.0, 1.0),
                 );
             }
@@ -143,7 +326,11 @@ fn parse_args(args: &[String]) -> Result<CliOpts, String> {
                 opts.tonemap = match next_val(args, &mut i, "--tonemap")?.as_str() {
                     "asinh" => ToneMapMode::LuptonAsinh,
                     "aces" => ToneMapMode::AcesFilmic,
-                    other => return Err(format!("unknown --tonemap '{other}'")),
+                    other => {
+                        return Err(ReactorRtError::Usage(format!(
+                            "unknown --tonemap '{other}'"
+                        )));
+                    }
                 };
             }
             "--seed" => {
@@ -155,21 +342,20 @@ fn parse_args(args: &[String]) -> Result<CliOpts, String> {
                 } else {
                     raw.parse::<u64>()
                 };
-                opts.seed = Some(parsed.map_err(|e| format!("invalid --seed: {e}"))?);
+                opts.seed = Some(parsed.map_err(|e| {
+                    ReactorRtError::Usage(format!("invalid --seed: {e}"))
+                })?);
             }
             "--out-dir" => {
                 opts.out_dir = PathBuf::from(next_val(args, &mut i, "--out-dir")?);
             }
             "-h" | "--help" => {
-                println!(
-                    "usage: atome-reactor-rt --mode parity|hero|scram --scene spx|pwr \
-                     [--gpu] [--bloom] [--resume] [--width N] [--height N] \
-                     [--tile-height N] [--spp N] [--frames N] [--rod-ins F] \
-                     [--tonemap asinh|aces] [--seed U64] [--out-dir DIR]"
-                );
-                return Err(String::new());
+                opts.help = true;
+                return Ok(opts);
             }
-            other => return Err(format!("unknown flag '{other}'")),
+            other => {
+                return Err(ReactorRtError::Usage(format!("unknown flag '{other}'")));
+            }
         }
         i += 1;
     }
@@ -187,23 +373,27 @@ struct GpuCtx {
 #[cfg(not(feature = "cuda"))]
 struct GpuCtx;
 
-fn init_gpu(requested: bool) -> Result<Option<GpuCtx>, String> {
+fn init_gpu(requested: bool) -> Result<Option<GpuCtx>, ReactorRtError> {
     if !requested {
         return Ok(None);
     }
     #[cfg(feature = "cuda")]
     {
         let rt = atome_mc_cuda::driver::CudaRuntime::try_init(0)
-            .map_err(|e| format!("CUDA init failed: {e}"))?;
+            .map_err(|e| ReactorRtError::Runtime(format!("CUDA init failed: {e}")))?;
         let cache =
             atome_mc_cuda::driver::PtxDiskCache::from_env_or_temp("atome_reactor_rt");
         let renderer = atome_reactor_rt::gpu::GpuReactorRenderer::new(&rt, &cache)
-            .map_err(|e| format!("reactor_rt NVRTC failed: {e}"))?;
+            .map_err(|e| {
+                ReactorRtError::Runtime(format!("reactor_rt NVRTC failed: {e}"))
+            })?;
         Ok(Some(GpuCtx { rt, renderer }))
     }
     #[cfg(not(feature = "cuda"))]
     {
-        Err("--gpu requested but binary built without --features cuda".to_owned())
+        Err(ReactorRtError::Usage(
+            "--gpu requested but binary built without --features cuda".to_owned(),
+        ))
     }
 }
 
@@ -211,22 +401,25 @@ fn render_with_backend(
     cfg: &ReactorConfig,
     tile_height: usize,
     gpu: Option<&GpuCtx>,
-) -> Result<atome_reactor_rt::trace::FrameBuffer, String> {
+) -> Result<atome_reactor_rt::trace::FrameBuffer, ReactorRtError> {
     if let Some(ctx) = gpu {
         #[cfg(feature = "cuda")]
         {
             ctx.renderer
                 .render_frame_tiled(&ctx.rt, cfg, tile_height)
-                .map_err(|e| format!("GPU render failed: {e}"))
+                .map_err(|e| ReactorRtError::Runtime(format!("GPU render failed: {e}")))
         }
         #[cfg(not(feature = "cuda"))]
         {
             let _ = (ctx, tile_height);
-            Err("unreachable without cuda feature".to_owned())
+            Err(ReactorRtError::Runtime(
+                "unreachable without cuda feature".to_owned(),
+            ))
         }
     } else {
         let _ = tile_height;
-        render_frame_cpu(cfg).map_err(|e| format!("CPU render failed: {e}"))
+        render_frame_cpu(cfg)
+            .map_err(|e| ReactorRtError::Runtime(format!("CPU render failed: {e}")))
     }
 }
 
@@ -234,17 +427,24 @@ fn render_with_backend(
     clippy::too_many_lines,
     reason = "dispatches parity, hero, and scram CLI modes concisely"
 )]
-fn run(opts: &CliOpts) -> Result<(), String> {
+fn run(opts: &CliOpts) -> Result<(), ReactorRtError> {
     let gpu = init_gpu(opts.gpu)?;
     let t0 = Instant::now();
+    tracing::debug!(
+        mode = ?opts.mode,
+        scene = opts.scene.slug(),
+        gpu = opts.gpu,
+        "starting reactor-rt run"
+    );
     match opts.mode {
         Mode::Parity => {
             let cfg = ReactorConfig::parity_default(opts.scene);
-            let cpu = render_frame_cpu(&cfg).map_err(|e| format!("CPU parity: {e}"))?;
+            let cpu = render_frame_cpu(&cfg)
+                .map_err(|e| ReactorRtError::Runtime(format!("CPU parity: {e}")))?;
             let out_frame = if gpu.is_some() {
                 let g = render_with_backend(&cfg, opts.tile_height, gpu.as_ref())?;
-                let cmp =
-                    compare_frames(&cpu, &g).map_err(|e| format!("compare: {e}"))?;
+                let cmp = compare_frames(&cpu, &g)
+                    .map_err(|e| ReactorRtError::GateFailed(format!("compare: {e}")))?;
                 println!(
                     "REACTOR_PARITY scene={} max_ulp={} max_abs_diff={:.3e}",
                     opts.scene.slug(),
@@ -259,7 +459,10 @@ fn run(opts: &CliOpts) -> Result<(), String> {
             let path = opts
                 .out_dir
                 .join(format!("{}_parity.ppm", opts.scene.slug()));
-            write_ppm_file(&path, &ppm).map_err(|e| format!("write ppm: {e}"))?;
+            write_ppm_file(&path, &ppm).map_err(|source| ReactorRtError::Io {
+                context: format!("write ppm {}", path.display()),
+                source,
+            })?;
             println!(
                 "wrote {} sha256={} ({:.2}s)",
                 path.display(),
@@ -292,7 +495,10 @@ fn run(opts: &CliOpts) -> Result<(), String> {
             }
             let ppm = encode_ppm_p6(&fb, cfg.exposure, opts.tonemap);
             let path = opts.out_dir.join(format!("{}_hero.ppm", opts.scene.slug()));
-            write_ppm_file(&path, &ppm).map_err(|e| format!("write ppm: {e}"))?;
+            write_ppm_file(&path, &ppm).map_err(|source| ReactorRtError::Io {
+                context: format!("write ppm {}", path.display()),
+                source,
+            })?;
             println!(
                 "done mode=hero scene={} {}x{} spp={} rod={:.2} sha256={} ({:.2}s) -> {}",
                 opts.scene.slug(),
@@ -333,7 +539,10 @@ fn run(opts: &CliOpts) -> Result<(), String> {
                     apply_bloom_inplace(&mut fb);
                 }
                 let ppm = encode_ppm_p6(&fb, cfg.exposure, opts.tonemap);
-                write_ppm_file(&path, &ppm).map_err(|e| format!("write frame: {e}"))?;
+                write_ppm_file(&path, &ppm).map_err(|source| ReactorRtError::Io {
+                    context: format!("write frame {}", path.display()),
+                    source,
+                })?;
                 if f % 15 == 0 || f + 1 == opts.frames {
                     println!(
                         "frame {}/{} scene={} az={:.3} rod={:.2} elapsed={:.1}s",
@@ -364,17 +573,25 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     let opts = match parse_args(&args) {
         Ok(o) => o,
-        Err(msg) if msg.is_empty() => return ExitCode::SUCCESS,
-        Err(msg) => {
-            eprintln!("error: {msg}");
-            return ExitCode::from(2);
+        Err(err) => {
+            eprintln!("error: {err}");
+            return err.exit_code();
         }
     };
+    if let Err(err) = init_logging(&opts.log) {
+        eprintln!("error: {err}");
+        return err.exit_code();
+    }
+    if opts.help {
+        println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
     match run(&opts) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
+            tracing::error!(error = %err, "reactor-rt failed");
             eprintln!("error: {err}");
-            ExitCode::from(1)
+            err.exit_code()
         }
     }
 }

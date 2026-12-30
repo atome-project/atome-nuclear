@@ -1,7 +1,26 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
 # Shared shell helpers for Atome scripts (path normalization, sibling-repo resolution,
-# SHA-256 verification, GPU compute-capability slot mapping, Ubuntu HDF5 fallback, JSON).
+# SHA-256 verification, GPU compute-capability slot mapping, Ubuntu HDF5 fallback, JSON,
+# structured stderr logging, and ERR trap diagnostics).
+# Caller contract: source this library from scripts running with `set -euo pipefail`.
+
+atome_log_info() {
+  printf '%s [INFO] %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${0##*/}" "$*" >&2
+}
+
+atome_log_warn() {
+  printf '%s [WARN] %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${0##*/}" "$*" >&2
+}
+
+atome_log_err() {
+  printf '%s [ERROR] %s: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${0##*/}" "$*" >&2
+}
+
+atome_enable_err_trap() {
+  set -o errtrace
+  trap 'rc=$?; atome_log_err "line ${LINENO}: command \`${BASH_COMMAND}\` exited with status ${rc}"' ERR
+}
 
 atome_abs_path() {
   local p="$1"

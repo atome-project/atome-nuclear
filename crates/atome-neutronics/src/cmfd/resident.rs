@@ -228,7 +228,12 @@ impl HostRestrict<'_> {
         out: &mut CoarseRestriction,
     ) {
         // Lazily populate `fine_tau0_fm` if the cache was constructed for device-resident solves.
-        let _ = self.cache.ensure_fine_tau0(self.xs);
+        if let Err(e) = self.cache.ensure_fine_tau0(self.xs) {
+            tracing::warn!(
+                error = %e,
+                "ensure_fine_tau0 failed during host restriction"
+            );
+        }
         collapse_cell_xs_into(
             self.cache,
             self.xs,

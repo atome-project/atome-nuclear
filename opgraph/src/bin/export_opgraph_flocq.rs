@@ -13,9 +13,9 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use atome_opgraph::{
-    Real64, cmfd_fission_mirror, moc_sweep_ray_batch_f64_mirror, sp3_vec_axpy_f64_mirror,
-    subchannel_clad_k_mirror, subchannel_make_mox_k_consts_mirror,
-    subchannel_mox_k_fast_mirror, with_fresh_arena,
+    OpgraphError, Real64, cmfd_fission_mirror, moc_sweep_ray_batch_f64_mirror,
+    sp3_vec_axpy_f64_mirror, subchannel_clad_k_mirror,
+    subchannel_make_mox_k_consts_mirror, subchannel_mox_k_fast_mirror, with_fresh_arena,
 };
 
 // - constants section                                                                - //
@@ -208,52 +208,58 @@ fn sha256_hex(data: &[u8]) -> String {
 // - export section                                                                   - //
 
 /// Records all 6 live kernel `ExprDag` roots using isolated `with_fresh_arena` sessions.
-fn collect_kernel_asts() -> Result<Vec<ExportedAst>, String> {
+fn collect_kernel_asts() -> Result<Vec<ExportedAst>, OpgraphError> {
     let mut asts = Vec::with_capacity(6);
 
     // 1. sp3_vec_axpy_f64_mirror (1 lane: alpha, x0, y0)
-    asts.push(with_fresh_arena(|| -> Result<ExportedAst, String> {
-        let alpha = Real64::input("alpha", 2.0);
-        let x = [Real64::input("x0", 3.0)];
-        let mut y = [Real64::input("y0", 1.0)];
-        sp3_vec_axpy_f64_mirror(alpha, &x, &mut y);
-        Ok(ExportedAst {
-            rocq_name: "ast_sp3_vec_axpy",
-            doc: "sp3_vec_axpy_f64_mirror (1 lane: alpha, x0, y0)",
-            sexpr: y[0].sexpr(),
-            rocq_term: y[0].to_flocq_rocq()?,
-        })
-    })?);
+    asts.push(with_fresh_arena(
+        || -> Result<ExportedAst, OpgraphError> {
+            let alpha = Real64::input("alpha", 2.0);
+            let x = [Real64::input("x0", 3.0)];
+            let mut y = [Real64::input("y0", 1.0)];
+            sp3_vec_axpy_f64_mirror(alpha, &x, &mut y);
+            Ok(ExportedAst {
+                rocq_name: "ast_sp3_vec_axpy",
+                doc: "sp3_vec_axpy_f64_mirror (1 lane: alpha, x0, y0)",
+                sexpr: y[0].sexpr(),
+                rocq_term: y[0].to_flocq_rocq()?,
+            })
+        },
+    )?);
 
     // 2. subchannel_clad_k_mirror (t_k)
-    asts.push(with_fresh_arena(|| -> Result<ExportedAst, String> {
-        let t_k = Real64::input("t_k", 820.0);
-        let k = subchannel_clad_k_mirror(t_k);
-        Ok(ExportedAst {
-            rocq_name: "ast_subchannel_clad_k",
-            doc: "subchannel_clad_k_mirror (316Ti clad thermal conductivity)",
-            sexpr: k.sexpr(),
-            rocq_term: k.to_flocq_rocq()?,
-        })
-    })?);
+    asts.push(with_fresh_arena(
+        || -> Result<ExportedAst, OpgraphError> {
+            let t_k = Real64::input("t_k", 820.0);
+            let k = subchannel_clad_k_mirror(t_k);
+            Ok(ExportedAst {
+                rocq_name: "ast_subchannel_clad_k",
+                doc: "subchannel_clad_k_mirror (316Ti clad thermal conductivity)",
+                sexpr: k.sexpr(),
+                rocq_term: k.to_flocq_rocq()?,
+            })
+        },
+    )?);
 
     // 3. subchannel_mox_k_fast_mirror (nominal fresh MOX constants)
-    asts.push(with_fresh_arena(|| -> Result<ExportedAst, String> {
-        let t_k = Real64::input("t_k", 1500.0);
-        let mc = subchannel_make_mox_k_consts_mirror(
-            Real64::constant(0.02),
-            Real64::constant(0.05),
-            Real64::constant(0.0),
-            Real64::constant(1.0),
-        );
-        let k = subchannel_mox_k_fast_mirror(t_k, &mc, 0);
-        Ok(ExportedAst {
-            rocq_name: "ast_subchannel_mox_k_fast",
-            doc: "subchannel_mox_k_fast_mirror (fresh MOX, x=0.02, p=0.05, bu=0)",
-            sexpr: k.sexpr(),
-            rocq_term: k.to_flocq_rocq()?,
-        })
-    })?);
+    asts.push(with_fresh_arena(
+        || -> Result<ExportedAst, OpgraphError> {
+            let t_k = Real64::input("t_k", 1500.0);
+            let mc = subchannel_make_mox_k_consts_mirror(
+                Real64::constant(0.02),
+                Real64::constant(0.05),
+                Real64::constant(0.0),
+                Real64::constant(1.0),
+            );
+            let k = subchannel_mox_k_fast_mirror(t_k, &mc, 0);
+            Ok(ExportedAst {
+                rocq_name: "ast_subchannel_mox_k_fast",
+                doc: "subchannel_mox_k_fast_mirror (fresh MOX, x=0.02, p=0.05, bu=0)",
+                sexpr: k.sexpr(),
+                rocq_term: k.to_flocq_rocq()?,
+            })
+        },
+    )?);
 
     // 4 & 5. moc_sweep_ray_batch_f64_mirror (1-ray, 1-segment attenuation branch tau > 0)
     let (moc_psi, moc_flux) = with_fresh_arena(|| {
@@ -287,30 +293,32 @@ fn collect_kernel_asts() -> Result<Vec<ExportedAst>, String> {
             sexpr: seg_flux_delta[0].sexpr(),
             rocq_term: seg_flux_delta[0].to_flocq_rocq()?,
         };
-        Ok::<(ExportedAst, ExportedAst), String>((psi_ast, flux_ast))
+        Ok::<(ExportedAst, ExportedAst), OpgraphError>((psi_ast, flux_ast))
     })?;
     asts.push(moc_psi);
     asts.push(moc_flux);
 
     // 6. cmfd_fission_mirror (1-cell, 2-group fission step, group-0 primary output)
-    asts.push(with_fresh_arena(|| -> Result<ExportedAst, String> {
-        let vols = [Real64::input("vol", 1.5)];
-        let prod = [Real64::input("prod0", 0.04), Real64::input("prod1", 0.12)];
-        let emit = [Real64::input("emit0", 0.99), Real64::input("emit1", 0.01)];
-        let x = [
-            Real64::input("x0", 1.2),
-            Real64::input("x1", 0.1),
-            Real64::input("x2", 0.8),
-            Real64::input("x3", 0.05),
-        ];
-        let y = cmfd_fission_mirror(1, 2, &vols, &prod, &emit, &x);
-        Ok(ExportedAst {
-            rocq_name: "ast_cmfd_fission",
-            doc: "cmfd_fission_mirror (1-cell 2-group fission step, y[0])",
-            sexpr: y[0].sexpr(),
-            rocq_term: y[0].to_flocq_rocq()?,
-        })
-    })?);
+    asts.push(with_fresh_arena(
+        || -> Result<ExportedAst, OpgraphError> {
+            let vols = [Real64::input("vol", 1.5)];
+            let prod = [Real64::input("prod0", 0.04), Real64::input("prod1", 0.12)];
+            let emit = [Real64::input("emit0", 0.99), Real64::input("emit1", 0.01)];
+            let x = [
+                Real64::input("x0", 1.2),
+                Real64::input("x1", 0.1),
+                Real64::input("x2", 0.8),
+                Real64::input("x3", 0.05),
+            ];
+            let y = cmfd_fission_mirror(1, 2, &vols, &prod, &emit, &x);
+            Ok(ExportedAst {
+                rocq_name: "ast_cmfd_fission",
+                doc: "cmfd_fission_mirror (1-cell 2-group fission step, y[0])",
+                sexpr: y[0].sexpr(),
+                rocq_term: y[0].to_flocq_rocq()?,
+            })
+        },
+    )?);
 
     Ok(asts)
 }
@@ -619,15 +627,34 @@ Qed."
 /// Regenerates `rocq/theories/OpgraphFlocqAst.v` or checks byte-for-byte freshness
 /// when invoked with `--check`.
 fn main() -> ExitCode {
+    let mut check_only = false;
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--check" => check_only = true,
+            "-h" | "--help" => {
+                println!(
+                    "usage: export_opgraph_flocq [--check]\n\
+                     Regenerates rocq/theories/OpgraphFlocqAst.v or checks freshness."
+                );
+                return ExitCode::SUCCESS;
+            }
+            other => {
+                eprintln!(
+                    "error: unknown flag '{other}' (usage: export_opgraph_flocq [--check])"
+                );
+                return ExitCode::from(2);
+            }
+        }
+    }
+
     let abc = sha256_hex(b"abc");
     if abc != SHA256_ABC_HEX {
         eprintln!(
             "FAIL: SHA-256 self-test mismatch: got {abc}, expected {SHA256_ABC_HEX}"
         );
-        return ExitCode::FAILURE;
+        return ExitCode::from(3);
     }
 
-    let check_only = std::env::args().skip(1).any(|arg| arg == "--check");
     let asts = match collect_kernel_asts() {
         Ok(list) => list,
         Err(err) => {
@@ -657,7 +684,7 @@ fn main() -> ExitCode {
                  --bin export_opgraph_flocq`",
                 out_path.display()
             );
-            return ExitCode::FAILURE;
+            return ExitCode::from(3);
         }
         println!(
             "PASS: {} is fresh ({} ASTs, sha256={digest})",

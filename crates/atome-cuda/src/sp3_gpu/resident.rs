@@ -710,6 +710,7 @@ pub struct GpuResidentCmfd<'a> {
     coarse: Option<DeviceCoarseBuffers>,
     device_coarse: bool,
     has_upscatter: bool,
+    commit_err: Option<CudaError>,
     stats: &'a mut ResidentGpuStats,
 }
 
@@ -1015,6 +1016,7 @@ impl<'a> GpuResidentCmfd<'a> {
             coarse: None,
             device_coarse,
             has_upscatter,
+            commit_err: None,
             stats,
         };
         me.stats.setup_ns = me.stats.setup_ns.saturating_add(elapsed_ns(t0));
@@ -1744,19 +1746,33 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
 
     fn commit(&mut self) {
         // Keep `d_x_all`'s allocation address stable (cached in `GpuBatchedResidentCmfd::vec_table`).
-        if let Some(bufs) = self.cache.cmfd_bufs.as_ref() {
-            let _ = self.stream.memcpy_dtod(&bufs.d_x_all, &mut self.phi);
+        if let Some(bufs) = self.cache.cmfd_bufs.as_ref()
+            && let Err(e) = self.stream.memcpy_dtod(&bufs.d_x_all, &mut self.phi)
+        {
+            let err = dev_err("commit copy", e);
+            tracing::error!(error = %err, "resident CMFD commit copy failed");
+            self.commit_err = Some(err);
         }
         std::mem::swap(&mut self.q, &mut self.q_w);
     }
 
     fn save_best(&mut self) -> Result<(), atome_neutronics::NeutronicsError> {
+        if let Some(err) = self.commit_err.as_ref() {
+            return Err(atome_neutronics::NeutronicsError::Backend(format!(
+                "prior resident CMFD commit failed: {err}"
+            )));
+        }
         self.stream
             .memcpy_dtod(&self.phi, &mut self.best)
             .map_err(|e| dev_err("best copy", e).into())
     }
 
     fn residual(&mut self, k_eig: f64) -> Result<f64, atome_neutronics::NeutronicsError> {
+        if let Some(err) = self.commit_err.as_ref() {
+            return Err(atome_neutronics::NeutronicsError::Backend(format!(
+                "prior resident CMFD commit failed: {err}"
+            )));
+        }
         let g = self.launch_residual_fnorm_async()?;
         self.finish_residual(k_eig, g)
     }
@@ -1766,6 +1782,11 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
         best: bool,
         out: &mut [f64],
     ) -> Result<(), atome_neutronics::NeutronicsError> {
+        if let Some(err) = self.commit_err.as_ref() {
+            return Err(atome_neutronics::NeutronicsError::Backend(format!(
+                "prior resident CMFD commit failed: {err}"
+            )));
+        }
         if out.len() != self.c.total {
             return Err(atome_neutronics::NeutronicsError::InvalidInput(
                 "resident CMFD download length mismatch".to_owned(),
@@ -1798,16 +1819,24 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
         };
         let t0 = std::time::Instant::now();
         // The session already holds this operator and direction. Any device failure (memory, a
-        // breakdown) hands the solve back to the driver's CPU fallback, never failing it here.
-        let Ok(mut dev) = GpuWielandt::in_prepared_session(
+        // breakdown) hands the solve back to the driver's CPU fallback after warning.
+        let mut dev = match GpuWielandt::in_prepared_session(
             self.rt,
             self.lib,
             &mut *self.cache,
             op,
             self.adjoint,
             cfg,
-        ) else {
-            return Ok(None);
+        ) {
+            Ok(dev) => dev,
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    adjoint = self.adjoint,
+                    "GPU Wielandt initialization failed; falling back to CPU"
+                );
+                return Ok(None);
+            }
         };
         let out = wielandt_solve(&mut dev, cfg, self.adjoint, tol, Some(guess), keff_fwd);
         let pcie = dev.stats.bytes_moved;
@@ -1823,7 +1852,14 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
                 self.stats.wielandt_fallbacks += 1;
                 Ok(Some(sol))
             }
-            Err(_) => Ok(None),
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    adjoint = self.adjoint,
+                    "GPU Wielandt solve failed; falling back to CPU"
+                );
+                Ok(None)
+            }
         }
     }
 

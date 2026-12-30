@@ -2160,15 +2160,15 @@ mod tests {
     };
 
     #[test]
-    fn gpu_geometry_and_nuclear_data_encode_all_tiers() -> Result<(), String> {
+    fn gpu_geometry_and_nuclear_data_encode_all_tiers()
+    -> Result<(), Box<dyn std::error::Error>> {
         let jez = build_tier1_sphere_model("icbep-jezebel", 64, 1)?;
         let gj = GpuGeometrySpec::from_geometry(
             &jez.transport.geometry,
             jez.regions.as_ref(),
             None,
             &jez.transport.materials,
-        )
-        .map_err(|e| e.to_string())?;
+        )?;
         assert_eq!(gj.geom_kind, 1);
         assert_eq!(gj.n_surf, 1);
 
@@ -2178,8 +2178,7 @@ mod tests {
             Some(&spx_het.macro_regions),
             spx_het.woodcock_pin_zone.as_ref(),
             &spx_het.transport.materials,
-        )
-        .map_err(|e| e.to_string())?;
+        )?;
         assert_eq!(gs.geom_kind, 3);
         assert_eq!(gs.n_surf, 4);
         assert!(gs.hex_params[0] > 0.0);
@@ -2190,8 +2189,7 @@ mod tests {
             Some(&fusion.regions),
             None,
             &fusion.transport.materials,
-        )
-        .map_err(|e| e.to_string())?;
+        )?;
         assert_eq!(gf.geom_kind, 1);
         assert_eq!(gf.n_surf, 4);
 
@@ -2200,8 +2198,7 @@ mod tests {
             &fusion.transport.tables,
             None,
             &[],
-        )
-        .map_err(|e| e.to_string())?;
+        )?;
         assert_eq!(nd.n_mats, 4);
         assert_eq!(nd.mat_sigma_t.len(), 4 * nd.union_grid.len());
         assert_eq!(nd.majorant_grid.len(), nd.union_grid.len());

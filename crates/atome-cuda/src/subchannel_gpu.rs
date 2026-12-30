@@ -1161,13 +1161,13 @@ impl<'a> GpuSubchannelEngine<'a> {
         let pin_nodes = n_sa * g.n_pins * nz;
         let mut d_h_sub = stream
             .alloc_zeros::<f64>(sub_nodes)
-            .map_err(|e| CudaError::InvalidInput(format!("bench sub h: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench sub h: {e:?}")))?;
         let mut d_t_sub = stream
             .alloc_zeros::<f64>(sub_nodes)
-            .map_err(|e| CudaError::InvalidInput(format!("bench sub t: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench sub t: {e:?}")))?;
         let mut d_hconv = stream
             .alloc_zeros::<f64>(n_sa * nz)
-            .map_err(|e| CudaError::InvalidInput(format!("bench sub hconv: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench sub hconv: {e:?}")))?;
 
         let (n_sa_i, n_sub_i, nz_i, n_pins_i) = (
             i32::try_from(n_sa)
@@ -1244,16 +1244,16 @@ impl<'a> GpuSubchannelEngine<'a> {
         let d_f_r = htod_slice(&stream, &spec.pin_mesh.r_hi, "f_r")?;
         let mut d_favg = stream
             .alloc_zeros::<f64>(pin_nodes)
-            .map_err(|e| CudaError::InvalidInput(format!("bench pin favg: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench pin favg: {e:?}")))?;
         let mut d_fmax = stream
             .alloc_zeros::<f64>(pin_nodes)
-            .map_err(|e| CudaError::InvalidInput(format!("bench pin fmax: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench pin fmax: {e:?}")))?;
         let mut d_ci = stream
             .alloc_zeros::<f64>(pin_nodes)
-            .map_err(|e| CudaError::InvalidInput(format!("bench pin ci: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench pin ci: {e:?}")))?;
         let mut d_co = stream
             .alloc_zeros::<f64>(pin_nodes)
-            .map_err(|e| CudaError::InvalidInput(format!("bench pin co: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench pin co: {e:?}")))?;
         let x_stoich = 2.0 - spec.fuel.om_ratio;
         let pin_grid = crate::kernels::checked_grid_1d(n_sa * g.n_pins, 128)?;
         let n_ps = g.pin_sub_col_idx.len();

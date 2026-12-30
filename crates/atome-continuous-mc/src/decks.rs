@@ -17,14 +17,44 @@
 //! - Tier 2: Superphénix 9-state campaign (7 hom + 2 het).
 //! - Tier 3: 14.1 `MeV` D-T fusion breeding blankets.
 
+use crate::data::error::McDataError;
 use crate::data::schema::{DOPPLER_MIN_K, ReactionChannel, TemperatureTable};
 use crate::data::xs::Material;
 use crate::transport::eigenvalue::FissionModel;
+use crate::transport::error::McTransportError;
 use crate::transport::history::{RunConfig, TransportContext};
 use crate::transport::source::SourceDist;
 use crate::transport::woodcock::RegionMap;
 use atome_mc_adapter::lattice::LatticeQuery;
 use atome_mc_kernel::geometry::{Geometry, HexLattice, Point};
+use thiserror::Error;
+
+// - error section                                                                    - //
+
+/// Errors returned by benchmark deck lookup and model builders.
+#[derive(Debug, Error)]
+pub enum DeckError {
+    /// Requested deck identifier is not registered or unsupported for this builder.
+    #[error("unknown deck: {0}")]
+    UnknownDeck(String),
+    /// A required nuclide (or its temperature table) is absent from the bundle.
+    #[error("bundle missing required nuclide '{nuclide}' for deck '{deck}'")]
+    MissingNuclide {
+        /// Deck identifier requesting the nuclide.
+        deck: String,
+        /// Missing nuclide name.
+        nuclide: String,
+    },
+    /// Nuclear-data schema or bundle error.
+    #[error(transparent)]
+    Data(#[from] McDataError),
+    /// Transport configuration or eigenvalue model error.
+    #[error(transparent)]
+    Transport(#[from] McTransportError),
+    /// Invalid deck configuration, geometry, or material count.
+    #[error("invalid deck configuration: {0}")]
+    InvalidConfig(String),
+}
 
 // - structures and enumerations section                                              - //
 
@@ -697,7 +727,7 @@ fn toy_fast_table(
     sigma_s: f64,
     sigma_f: Option<f64>,
     sigma_c: f64,
-) -> Result<TemperatureTable, String> {
+) -> Result<TemperatureTable, DeckError> {
     let mut reactions = vec![
         ReactionChannel {
             mt: 1,
@@ -728,7 +758,7 @@ fn toy_fast_table(
         reactions,
         vec![],
     )
-    .map_err(|err| format!("toy fast table: {err}"))
+    .map_err(DeckError::Data)
 }
 
 /// Builds a runnable Tier 1 spherical benchmark model using caller-supplied
@@ -764,7 +794,7 @@ fn toy_fast_table(
 ///
 /// # Errors
 ///
-/// Returns an error string when `deck_id` is unknown, does not have a
+/// Returns [`DeckError`] when `deck_id` is unknown, does not have a
 /// spherical geometry (`icbep-zppr`), `histories_per_batch` is zero, or the
 /// material count does not match the benchmark's region count.
 pub fn build_tier1_sphere_model_with_tables(
@@ -774,16 +804,18 @@ pub fn build_tier1_sphere_model_with_tables(
     fission: FissionModel,
     histories_per_batch: u64,
     seed: u64,
-) -> Result<Tier1SphereModel, String> {
+) -> Result<Tier1SphereModel, DeckError> {
     if histories_per_batch == 0 {
-        return Err("histories_per_batch must be positive".into());
+        return Err(DeckError::InvalidConfig(
+            "histories_per_batch must be positive".into(),
+        ));
     }
     let spec = tier1_spec(deck_id)
-        .ok_or_else(|| format!("unknown Tier 1 ICSBEP deck: {deck_id}"))?;
+        .ok_or_else(|| DeckError::UnknownDeck(format!("Tier 1 ICSBEP: {deck_id}")))?;
     let (geometry, regions, expected_materials) = match spec.geometry {
         Tier1GeometrySpec::BareSphere { radius_cm } => {
-            let geo =
-                Geometry::sphere(radius_cm).map_err(|err| format!("geometry: {err}"))?;
+            let geo = Geometry::sphere(radius_cm)
+                .map_err(|err| DeckError::InvalidConfig(format!("geometry: {err}")))?;
             (geo, None, 1_usize)
         }
         Tier1GeometrySpec::ReflectedSphere {
@@ -792,22 +824,24 @@ pub fn build_tier1_sphere_model_with_tables(
         } => {
             let (geo, reg) =
                 RegionMap::concentric_spheres(&[core_radius_cm, outer_radius_cm])
-                    .map_err(|err| format!("reflected geometry: {err}"))?;
+                    .map_err(|err| {
+                        DeckError::InvalidConfig(format!("reflected geometry: {err}"))
+                    })?;
             (geo, Some(reg), 2_usize)
         }
         Tier1GeometrySpec::CylinderAssembly { .. } => {
-            return Err(format!(
+            return Err(DeckError::InvalidConfig(format!(
                 "{deck_id} ({}) uses cylindrical assembly geometry, \
                  not a Tier 1 sphere model",
                 spec.icsbep_id
-            ));
+            )));
         }
     };
     if materials.len() != expected_materials {
-        return Err(format!(
+        return Err(DeckError::InvalidConfig(format!(
             "{deck_id} requires {expected_materials} material(s), got {}",
             materials.len()
-        ));
+        )));
     }
     let transport = TransportContext {
         geometry,
@@ -843,10 +877,10 @@ pub fn build_tier1_sphere_model_with_tables(
 /// supplied via [`build_tier1_sphere_model_with_tables`].
 ///
 /// ```
-/// use atome_continuous_mc::decks::build_tier1_sphere_model;
+/// use atome_continuous_mc::decks::{DeckError, build_tier1_sphere_model};
 /// use atome_mc_kernel::geometry::Point;
 ///
-/// # fn main() -> Result<(), String> {
+/// # fn main() -> Result<(), DeckError> {
 /// let model = build_tier1_sphere_model("icbep-jezebel", 500, 42)?;
 /// assert!(model.is_toy_xs);
 /// assert_eq!(model.spec.icsbep_id, "PU-MET-FAST-001");
@@ -864,15 +898,15 @@ pub fn build_tier1_sphere_model_with_tables(
 ///
 /// # Errors
 ///
-/// Returns an error string when `deck_id` is not a Tier 1 sphere deck or
+/// Returns [`DeckError`] when `deck_id` is not a Tier 1 sphere deck or
 /// `histories_per_batch` is zero.
 pub fn build_tier1_sphere_model(
     deck_id: &str,
     histories_per_batch: u64,
     seed: u64,
-) -> Result<Tier1SphereModel, String> {
+) -> Result<Tier1SphereModel, DeckError> {
     let spec = tier1_spec(deck_id)
-        .ok_or_else(|| format!("unknown Tier 1 ICSBEP deck: {deck_id}"))?;
+        .ok_or_else(|| DeckError::UnknownDeck(format!("Tier 1 ICSBEP: {deck_id}")))?;
     let (tables, materials) = match deck_id {
         "icbep-jezebel" => {
             // Fictitious Pu-239-scale fast-metal toy table (atom density ~0.037).
@@ -907,15 +941,14 @@ pub fn build_tier1_sphere_model(
             (vec![core_table, refl_table], vec![core_mat, refl_mat])
         }
         _ => {
-            return Err(format!(
+            return Err(DeckError::InvalidConfig(format!(
                 "{deck_id} ({}) uses cylindrical assembly geometry, \
                  not a Tier 1 sphere model",
                 spec.icsbep_id
-            ));
+            )));
         }
     };
-    let fission = FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)
-        .map_err(|err| format!("fission model: {err}"))?;
+    let fission = FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)?;
     let mut model = build_tier1_sphere_model_with_tables(
         deck_id,
         tables,
@@ -938,7 +971,7 @@ pub fn build_tier1_sphere_model(
 ///
 /// # Errors
 ///
-/// Returns an error string when `deck_id` is not a Tier 2 Superphénix state,
+/// Returns [`DeckError`] when `deck_id` is not a Tier 2 Superphénix state,
 /// `histories_per_batch == 0`, or the material count does not match.
 pub fn build_tier2_spx_model_with_tables(
     deck_id: &str,
@@ -947,19 +980,22 @@ pub fn build_tier2_spx_model_with_tables(
     fission: FissionModel,
     histories_per_batch: u64,
     seed: u64,
-) -> Result<Tier2SpxModel, String> {
+) -> Result<Tier2SpxModel, DeckError> {
     if histories_per_batch == 0 {
-        return Err("histories_per_batch must be positive".into());
+        return Err(DeckError::InvalidConfig(
+            "histories_per_batch must be positive".into(),
+        ));
     }
-    let spec = tier2_spx_spec(deck_id)
-        .ok_or_else(|| format!("unknown Tier 2 Superphenix deck: {deck_id}"))?;
+    let spec = tier2_spx_spec(deck_id).ok_or_else(|| {
+        DeckError::UnknownDeck(format!("Tier 2 Superphenix: {deck_id}"))
+    })?;
     let is_het = spec.model_kind == SpxModelKind::Heterogeneous3D;
     let expected_mats = if is_het { 6_usize } else { 4_usize };
     if materials.len() != expected_mats {
-        return Err(format!(
+        return Err(DeckError::InvalidConfig(format!(
             "{deck_id} requires {expected_mats} material(s), got {}",
             materials.len()
-        ));
+        )));
     }
     let g = spec.geometry;
     let radii = [
@@ -969,10 +1005,10 @@ pub fn build_tier2_spx_model_with_tables(
         g.reflector_radius_cm,
     ];
     let (geometry, macro_regions) = RegionMap::concentric_spheres(&radii)
-        .map_err(|err| format!("SPX macro geometry: {err}"))?;
+        .map_err(|err| DeckError::InvalidConfig(format!("SPX macro geometry: {err}")))?;
     let woodcock_pin_zone = if is_het {
         let lattice = HexLattice::new(g.pin_pitch_cm, g.pin_rings)
-            .map_err(|err| format!("SPX pin lattice: {err}"))?;
+            .map_err(|err| DeckError::InvalidConfig(format!("SPX pin lattice: {err}")))?;
         Some(SpxWoodcockPinZone {
             lattice,
             fuel_pin_radius_cm: g.fuel_pin_radius_cm,
@@ -1020,15 +1056,16 @@ pub fn build_tier2_spx_model_with_tables(
 ///
 /// # Errors
 ///
-/// Returns an error string when `deck_id` is unknown or
+/// Returns [`DeckError`] when `deck_id` is unknown or
 /// `histories_per_batch == 0`.
 pub fn build_tier2_spx_model(
     deck_id: &str,
     histories_per_batch: u64,
     seed: u64,
-) -> Result<Tier2SpxModel, String> {
-    let spec = tier2_spx_spec(deck_id)
-        .ok_or_else(|| format!("unknown Tier 2 Superphenix deck: {deck_id}"))?;
+) -> Result<Tier2SpxModel, DeckError> {
+    let spec = tier2_spx_spec(deck_id).ok_or_else(|| {
+        DeckError::UnknownDeck(format!("Tier 2 Superphenix: {deck_id}"))
+    })?;
     let doppler_c_scale = (spec.fuel_temperature_k / 1_500.0).sqrt();
     let rod_capture_add = if spec.rod_state == SpxRodState::AllRodsIn {
         0.45
@@ -1086,8 +1123,7 @@ pub fn build_tier2_spx_model(
             nuclides: vec![(5, na_density)],
         });
     }
-    let fission = FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)
-        .map_err(|err| format!("SPX fission model: {err}"))?;
+    let fission = FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)?;
     let mut model = build_tier2_spx_model_with_tables(
         deck_id,
         tables,
@@ -1106,7 +1142,7 @@ pub fn build_tier2_spx_model(
 ///
 /// # Errors
 ///
-/// Returns an error string when `deck_id` is unknown, `histories_per_batch == 0`,
+/// Returns [`DeckError`] when `deck_id` is unknown, `histories_per_batch == 0`,
 /// or the material count is not `4`.
 pub fn build_tier3_fusion_model_with_tables(
     deck_id: &str,
@@ -1114,20 +1150,22 @@ pub fn build_tier3_fusion_model_with_tables(
     materials: Vec<Material>,
     histories_per_batch: u64,
     seed: u64,
-) -> Result<Tier3FusionModel, String> {
+) -> Result<Tier3FusionModel, DeckError> {
     if histories_per_batch == 0 {
-        return Err("histories_per_batch must be positive".into());
-    }
-    let spec = tier3_fusion_spec(deck_id)
-        .ok_or_else(|| format!("unknown Tier 3 fusion deck: {deck_id}"))?;
-    if materials.len() != 4 {
-        return Err(format!(
-            "{deck_id} requires 4 material(s) [void, w, blanket, shield], got {}",
-            materials.len()
+        return Err(DeckError::InvalidConfig(
+            "histories_per_batch must be positive".into(),
         ));
     }
+    let spec = tier3_fusion_spec(deck_id)
+        .ok_or_else(|| DeckError::UnknownDeck(format!("Tier 3 fusion: {deck_id}")))?;
+    if materials.len() != 4 {
+        return Err(DeckError::InvalidConfig(format!(
+            "{deck_id} requires 4 material(s) [void, w, blanket, shield], got {}",
+            materials.len()
+        )));
+    }
     let (geometry, regions) = RegionMap::concentric_spheres(&spec.radii_cm)
-        .map_err(|err| format!("fusion geometry: {err}"))?;
+        .map_err(|err| DeckError::InvalidConfig(format!("fusion geometry: {err}")))?;
     let transport = TransportContext {
         geometry,
         materials,
@@ -1158,7 +1196,7 @@ pub fn build_tier3_fusion_model_with_tables(
 ///
 /// # Errors
 ///
-/// Returns an error string when `deck_id` is unknown or `histories_per_batch == 0`.
+/// Returns [`DeckError`] when `deck_id` is unknown or `histories_per_batch == 0`.
 #[allow(
     clippy::too_many_lines,
     reason = "declarative 4-region fusion cross-section table setup"
@@ -1167,9 +1205,9 @@ pub fn build_tier3_fusion_model(
     deck_id: &str,
     histories_per_batch: u64,
     seed: u64,
-) -> Result<Tier3FusionModel, String> {
+) -> Result<Tier3FusionModel, DeckError> {
     let _spec = tier3_fusion_spec(deck_id)
-        .ok_or_else(|| format!("unknown Tier 3 fusion deck: {deck_id}"))?;
+        .ok_or_else(|| DeckError::UnknownDeck(format!("Tier 3 fusion: {deck_id}")))?;
     let e_grid = vec![1.0e-3, 1.0e5, 2.0e7];
     let void_tbl = TemperatureTable::new(
         DOPPLER_MIN_K,
@@ -1193,7 +1231,7 @@ pub fn build_tier3_fusion_model(
         ],
         vec![],
     )
-    .map_err(|e| format!("fusion void table: {e}"))?;
+    .map_err(DeckError::Data)?;
     let w_tbl = TemperatureTable::new(
         600.0,
         e_grid.clone(),
@@ -1221,7 +1259,7 @@ pub fn build_tier3_fusion_model(
         ],
         vec![],
     )
-    .map_err(|e| format!("fusion W table: {e}"))?;
+    .map_err(DeckError::Data)?;
     let (li6_t, li7_t, kerma) = if deck_id == "fusion-dt-lipb" {
         ([1.80, 0.90, 0.45], [0.0, 0.05, 0.35], [0.2e6, 1.0e6, 4.5e6])
     } else {
@@ -1264,7 +1302,7 @@ pub fn build_tier3_fusion_model(
         ],
         vec![],
     )
-    .map_err(|e| format!("fusion blanket table: {e}"))?;
+    .map_err(DeckError::Data)?;
     let shield_tbl = TemperatureTable::new(
         600.0,
         e_grid,
@@ -1292,7 +1330,7 @@ pub fn build_tier3_fusion_model(
         ],
         vec![],
     )
-    .map_err(|e| format!("fusion shield table: {e}"))?;
+    .map_err(DeckError::Data)?;
     let materials = vec![
         Material {
             id: 0,
@@ -1327,14 +1365,18 @@ pub fn build_tier3_fusion_model(
 /// missing.
 fn select_bundle_table(
     bundle: &crate::data::bundle::Bundle,
+    deck_id: &str,
     name: &str,
     target_k: f64,
-) -> Result<TemperatureTable, String> {
+) -> Result<TemperatureTable, DeckError> {
     let nuc = bundle
         .nuclides
         .iter()
         .find(|n| n.name == name)
-        .ok_or_else(|| format!("bundle missing required nuclide {name}"))?;
+        .ok_or_else(|| DeckError::MissingNuclide {
+            deck: deck_id.to_owned(),
+            nuclide: name.to_owned(),
+        })?;
     let table = nuc
         .temperatures
         .iter()
@@ -1343,7 +1385,10 @@ fn select_bundle_table(
                 .abs()
                 .total_cmp(&(b.kelvin - target_k).abs())
         })
-        .ok_or_else(|| format!("nuclide {name} has no temperature tables"))?;
+        .ok_or_else(|| DeckError::MissingNuclide {
+            deck: deck_id.to_owned(),
+            nuclide: name.to_owned(),
+        })?;
     Ok(table.clone())
 }
 
@@ -1353,23 +1398,24 @@ fn select_bundle_table(
 ///
 /// # Errors
 ///
-/// Returns an error string when required nuclides are absent or the deck is
+/// Returns [`DeckError`] when required nuclides are absent or the deck is
 /// not a Tier 1 sphere model.
 pub fn build_tier1_from_bundle(
     bundle: &crate::data::bundle::Bundle,
     deck_id: &str,
     histories_per_batch: u64,
     seed: u64,
-) -> Result<Tier1SphereModel, String> {
+) -> Result<Tier1SphereModel, DeckError> {
     let spec = tier1_spec(deck_id)
-        .ok_or_else(|| format!("unknown Tier 1 ICSBEP deck: {deck_id}"))?;
+        .ok_or_else(|| DeckError::UnknownDeck(format!("Tier 1 ICSBEP: {deck_id}")))?;
     let mut tables = Vec::new();
     let mut materials = Vec::new();
     let mut push_pair =
-        |name: &str, density: f64, temp_k: f64| -> Result<(u32, f64), String> {
-            let idx = u32::try_from(tables.len())
-                .map_err(|_| "table index overflow".to_string())?;
-            tables.push(select_bundle_table(bundle, name, temp_k)?);
+        |name: &str, density: f64, temp_k: f64| -> Result<(u32, f64), DeckError> {
+            let idx = u32::try_from(tables.len()).map_err(|_| {
+                DeckError::InvalidConfig("table index overflow".to_owned())
+            })?;
+            tables.push(select_bundle_table(bundle, deck_id, name, temp_k)?);
             Ok((idx, density))
         };
     let fission = match deck_id {
@@ -1383,8 +1429,7 @@ pub fn build_tier1_from_bundle(
                 id: 0,
                 nuclides: core,
             });
-            FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)
-                .map_err(|e| format!("fission: {e}"))?
+            FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)?
         }
         "icbep-godiva" => {
             let core = vec![
@@ -1395,8 +1440,7 @@ pub fn build_tier1_from_bundle(
                 id: 0,
                 nuclides: core,
             });
-            FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)
-                .map_err(|e| format!("fission: {e}"))?
+            FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)?
         }
         "icbep-flattop" => {
             let core = vec![
@@ -1415,10 +1459,13 @@ pub fn build_tier1_from_bundle(
                 id: 1,
                 nuclides: refl,
             });
-            FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)
-                .map_err(|e| format!("fission: {e}"))?
+            FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)?
         }
-        _ => return Err(format!("{deck_id} is not a Tier 1 sphere deck")),
+        _ => {
+            return Err(DeckError::InvalidConfig(format!(
+                "{deck_id} is not a Tier 1 sphere deck"
+            )));
+        }
     };
     build_tier1_sphere_model_with_tables(
         deck_id,
@@ -1436,23 +1483,26 @@ pub fn build_tier1_from_bundle(
 ///
 /// # Errors
 ///
-/// Returns an error string when required nuclides are absent or arguments are
+/// Returns [`DeckError`] when required nuclides are absent or arguments are
 /// invalid.
 pub fn build_tier2_spx_from_bundle(
     bundle: &crate::data::bundle::Bundle,
     deck_id: &str,
     histories_per_batch: u64,
     seed: u64,
-) -> Result<Tier2SpxModel, String> {
-    let spec = tier2_spx_spec(deck_id)
-        .ok_or_else(|| format!("unknown Tier 2 Superphenix deck: {deck_id}"))?;
+) -> Result<Tier2SpxModel, DeckError> {
+    let spec = tier2_spx_spec(deck_id).ok_or_else(|| {
+        DeckError::UnknownDeck(format!("Tier 2 Superphenix: {deck_id}"))
+    })?;
     let mut tables = Vec::new();
-    let mut add = |name: &str, density: f64, temp_k: f64| -> Result<(u32, f64), String> {
-        let idx = u32::try_from(tables.len())
-            .map_err(|_| "table index overflow".to_string())?;
-        tables.push(select_bundle_table(bundle, name, temp_k)?);
-        Ok((idx, density))
-    };
+    let mut add =
+        |name: &str, density: f64, temp_k: f64| -> Result<(u32, f64), DeckError> {
+            let idx = u32::try_from(tables.len()).map_err(|_| {
+                DeckError::InvalidConfig("table index overflow".to_owned())
+            })?;
+            tables.push(select_bundle_table(bundle, deck_id, name, temp_k)?);
+            Ok((idx, density))
+        };
     let tf = spec.fuel_temperature_k;
     let tc = spec.coolant_temperature_k;
     let na_fac = if spec.sodium_voided { 0.01 } else { 1.0 };
@@ -1513,8 +1563,7 @@ pub fn build_tier2_spx_from_bundle(
             nuclides: cool,
         });
     }
-    let fission = FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)
-        .map_err(|e| format!("SPX fission: {e}"))?;
+    let fission = FissionModel::new(spec.toy_fission_nu, TOY_FAST_ENERGY_EV)?;
     build_tier2_spx_model_with_tables(
         deck_id,
         tables,
@@ -1530,16 +1579,16 @@ pub fn build_tier2_spx_from_bundle(
 ///
 /// # Errors
 ///
-/// Returns an error string when required nuclides are absent or arguments are
+/// Returns [`DeckError`] when required nuclides are absent or arguments are
 /// invalid.
 pub fn build_tier3_fusion_from_bundle(
     bundle: &crate::data::bundle::Bundle,
     deck_id: &str,
     histories_per_batch: u64,
     seed: u64,
-) -> Result<Tier3FusionModel, String> {
+) -> Result<Tier3FusionModel, DeckError> {
     let _spec = tier3_fusion_spec(deck_id)
-        .ok_or_else(|| format!("unknown Tier 3 fusion deck: {deck_id}"))?;
+        .ok_or_else(|| DeckError::UnknownDeck(format!("Tier 3 fusion: {deck_id}")))?;
     let void_tbl = TemperatureTable::new(
         DOPPLER_MIN_K,
         vec![1.0e-5, 1.0, 2.0e7],
@@ -1549,13 +1598,12 @@ pub fn build_tier3_fusion_from_bundle(
             secondary: None,
         }],
         vec![],
-    )
-    .map_err(|e| format!("void table: {e}"))?;
+    )?;
     let mut tables = vec![void_tbl];
-    let mut add = |name: &str, density: f64| -> Result<(u32, f64), String> {
+    let mut add = |name: &str, density: f64| -> Result<(u32, f64), DeckError> {
         let idx = u32::try_from(tables.len())
-            .map_err(|_| "table index overflow".to_string())?;
-        tables.push(select_bundle_table(bundle, name, 600.0)?);
+            .map_err(|_| DeckError::InvalidConfig("table index overflow".to_owned()))?;
+        tables.push(select_bundle_table(bundle, deck_id, name, 600.0)?);
         Ok((idx, density))
     };
     let w_arm = vec![add("W-184", 0.063_2)?];
@@ -1661,11 +1709,11 @@ fn ce_material_from_nuclides(
 ///
 /// # Errors
 ///
-/// Returns an error string when `deck_id` is unrecognized.
+/// Returns [`DeckError`] when `deck_id` is unrecognized.
 pub fn ce_materials_for_deck(
     bundle: &crate::data::bundle::Bundle,
     deck_id: &str,
-) -> Result<Vec<crate::transport::history::CeMaterialData>, String> {
+) -> Result<Vec<crate::transport::history::CeMaterialData>, DeckError> {
     if let Some(spec) = tier1_spec(deck_id) {
         let nu = spec.toy_fission_nu;
         return match deck_id {
@@ -1695,7 +1743,9 @@ pub fn ce_materials_for_deck(
                     nu,
                 ),
             ]),
-            _ => Err(format!("{deck_id} is not a Tier 1 sphere deck")),
+            _ => Err(DeckError::InvalidConfig(format!(
+                "{deck_id} is not a Tier 1 sphere deck"
+            ))),
         };
     }
     if let Some(spec) = tier2_spx_spec(deck_id) {
@@ -1776,7 +1826,9 @@ pub fn ce_materials_for_deck(
             ),
         ]);
     }
-    Err(format!("unknown deck for CE material data: {deck_id}"))
+    Err(DeckError::UnknownDeck(format!(
+        "CE material data: {deck_id}"
+    )))
 }
 
 // - tests section                                                                    - //
@@ -1802,7 +1854,7 @@ mod tests {
     }
 
     #[test]
-    fn jezebel_godiva_and_flattop_models_build_cleanly() -> Result<(), String> {
+    fn jezebel_godiva_and_flattop_models_build_cleanly() -> Result<(), DeckError> {
         let jezebel = build_tier1_sphere_model("icbep-jezebel", 500, 1)?;
         assert!(jezebel.is_toy_xs);
         assert!(jezebel.regions.is_none());
@@ -1840,10 +1892,9 @@ mod tests {
 
         let flattop = build_tier1_sphere_model("icbep-flattop", 500, 3)?;
         assert!(flattop.is_toy_xs);
-        let regions = flattop
-            .regions
-            .as_ref()
-            .ok_or_else(|| "flattop must carry a 2-region map".to_string())?;
+        let regions = flattop.regions.as_ref().ok_or_else(|| {
+            DeckError::InvalidConfig("flattop must carry a 2-region map".to_owned())
+        })?;
         assert_eq!(regions.len(), 2);
         assert_eq!(
             regions.locate(&flattop.transport.geometry, &Point::new(2.0, 0.0, 0.0)),
@@ -1866,15 +1917,14 @@ mod tests {
     }
 
     #[test]
-    fn custom_table_builder_marks_non_toy_and_validates_materials() -> Result<(), String>
-    {
+    fn custom_table_builder_marks_non_toy_and_validates_materials()
+    -> Result<(), DeckError> {
         let table = toy_fast_table(7.0, 5.0, Some(1.8), 0.2)?;
         let mat = Material {
             id: 0,
             nuclides: vec![(0, 0.037)],
         };
-        let fission =
-            FissionModel::new(3.17, 2.0e6).map_err(|err| format!("fission: {err}"))?;
+        let fission = FissionModel::new(3.17, 2.0e6)?;
         let model = build_tier1_sphere_model_with_tables(
             "icbep-jezebel",
             vec![table.clone()],
@@ -1900,7 +1950,7 @@ mod tests {
     }
 
     #[test]
-    fn all_nine_tier2_spx_states_build_and_locate_cleanly() -> Result<(), String> {
+    fn all_nine_tier2_spx_states_build_and_locate_cleanly() -> Result<(), DeckError> {
         let tier2_decks: Vec<&Deck> = DECKS.iter().filter(|d| d.tier == 2).collect();
         assert_eq!(tier2_decks.len(), 9);
         assert_eq!(tier2_spx_specs().len(), 9);
@@ -1969,7 +2019,7 @@ mod tests {
     }
 
     #[test]
-    fn tier3_fusion_blankets_build_and_locate_cleanly() -> Result<(), String> {
+    fn tier3_fusion_blankets_build_and_locate_cleanly() -> Result<(), DeckError> {
         let tier3_decks: Vec<&Deck> = DECKS.iter().filter(|d| d.tier == 3).collect();
         assert_eq!(tier3_decks.len(), 2);
         assert_eq!(tier3_fusion_specs().len(), 2);

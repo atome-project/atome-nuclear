@@ -5,14 +5,17 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
+# shellcheck source=scripts/lib/common.sh
+source "$REPO_ROOT/scripts/lib/common.sh"
+atome_enable_err_trap
 
 if [[ ! -d "$REPO_ROOT/../atome-core/crates" ]]; then
-  echo "error: sibling ../atome-core checkout not found" >&2
+  atome_log_err "sibling ../atome-core checkout not found"
   exit 1
 fi
 
-echo "==> (a) Shell syntax check across scripts/"
-for s in "$REPO_ROOT"/scripts/* "$REPO_ROOT"/scripts/lib/*.sh; do
+atome_log_info "(a) Shell syntax check across scripts/"
+for s in "$REPO_ROOT"/scripts/*.sh "$REPO_ROOT"/scripts/gpu_bench "$REPO_ROOT"/scripts/bench_multi_gpu "$REPO_ROOT"/scripts/lib/*.sh; do
   [[ -f "$s" ]] && bash -n "$s"
 done
 

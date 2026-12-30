@@ -35,6 +35,8 @@ cuda = ["dep:atome-cuda", "atome-cuda/cuda", "atome-sdk/cuda"]
 atome-cuda = { path = "../atome-cuda", version = "0.2.0", optional = true }
 atome-sdk = { path = "../atome-sdk", version = "0.2.0", features = ["sfr"] }
 thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 
 
 # - lints section                                                                      - #

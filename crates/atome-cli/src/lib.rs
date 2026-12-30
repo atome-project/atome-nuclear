@@ -30,19 +30,26 @@ use atome_sdk::atome_data::CoreMap;
 use atome_sdk::atome_io::load_core_map;
 
 pub mod error;
+pub mod logging;
 pub use error::{CliError, Result};
 
 // - constants section                                                                - //
 
 /// Usage banner printed for `--help` and invalid invocations.
 pub const USAGE: &str = "\
-usage: atome-cli <command>
+usage: atome-cli [logging-flags] <command>
 
 commands:
   info                      Show engine crates and active compile-time features
   inspect-bundle <dir>      Load a nuclear data bundle directory and print its manifest
   inspect-core-map <json>   Validate a CoreMap JSON file and print zone counts
-  check-gpu                 Probe CUDA runtime availability (requires --features cuda)";
+  check-gpu                 Probe CUDA runtime availability (requires --features cuda)
+
+logging flags (written to stderr):
+  --log-level <level>       trace|debug|info|warn|error|off (env: ATOME_LOG, RUST_LOG)
+  --log-format <fmt>        text|json (default: text)
+  -q, --quiet               Shortcut for --log-level error
+  --log-no-time             Omit timestamps from log lines";
 
 // - enumerations section                                                             - //
 
@@ -58,6 +65,8 @@ pub enum Command {
     /// Probes CUDA device visibility (enabled only with `--features cuda`).
     #[cfg(feature = "cuda")]
     CheckGpu,
+    /// Prints CLI usage to stdout and exits `0`.
+    Help,
 }
 
 // - functions section                                                                - //
@@ -84,7 +93,7 @@ pub fn parse_args(args: &[String]) -> Result<Command> {
         "check-gpu" => Err(CliError::Usage(
             "'check-gpu' requires rebuilding atome-cli with --features cuda".to_owned(),
         )),
-        "-h" | "--help" | "help" => Err(CliError::Usage(USAGE.to_owned())),
+        "-h" | "--help" | "help" => Ok(Command::Help),
         other => Err(CliError::Usage(format!(
             "unknown command or invalid arity for '{other}'\n\n{USAGE}"
         ))),
@@ -114,6 +123,7 @@ pub fn run_command(cmd: &Command) -> Result<()> {
                 rt.info.name, rt.info.arch.major, rt.info.arch.minor, rt.info.ecc_enabled,
             );
         }
+        Command::Help => println!("{USAGE}"),
     }
     Ok(())
 }

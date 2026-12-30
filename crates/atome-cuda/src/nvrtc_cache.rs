@@ -247,7 +247,13 @@ impl PtxDiskCache {
         };
         let ptx =
             cudarc::nvrtc::compile_ptx_with_opts(kernel_src, opts).map_err(|e| {
-                CudaError::Nvrtc(format!("NVRTC compile {kernel_name}: {e:?}"))
+                CudaError::Nvrtc(format!(
+                    "NVRTC compile failed for module/kernel '{kernel_name}' \
+                     (target={}, options={options:?}): {e:?}; hint: verify CUDA toolkit \
+                     NVRTC version supports {} and clear stale PTX cache if needed",
+                    arch.sm_tag(),
+                    arch.sm_tag(),
+                ))
             })?;
         let ptx_src = ptx.to_src();
         let _ = self.store_cached(arch, kernel_name, &options, kernel_src, &ptx_src)?;

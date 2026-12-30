@@ -39,6 +39,8 @@ atome-mc-cuda = { version = "0.2.0", path = "../../../atome-mc/crates/atome-mc-c
 hdf5-metno = "0.15"
 sha2 = "0.10"
 thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 
 
 # - lints section                                                                      - #

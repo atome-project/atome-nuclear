@@ -41,14 +41,16 @@
     reason = "CLI entry point reports to stdout/stderr"
 )]
 
+use std::io;
 use std::process::ExitCode;
 
+use atome_continuous_mc::data::error::McDataError;
 use atome_continuous_mc::data::schema::{
     DOPPLER_MIN_K, ReactionChannel, TemperatureTable,
 };
 use atome_continuous_mc::data::toy;
 use atome_continuous_mc::data::xs::Material;
-use atome_continuous_mc::decks::{self, Tier1GeometrySpec};
+use atome_continuous_mc::decks::{self, DeckError, Tier1GeometrySpec};
 use atome_continuous_mc::transport::eigenvalue::{
     Eigenvalue, EigenvalueConfig, EigenvalueContext, EigenvalueController, FissionModel,
 };
@@ -62,6 +64,8 @@ use atome_mc_kernel::count_to_f64;
 use atome_mc_kernel::estimator::TallyId;
 use atome_mc_kernel::geometry::{Direction, Geometry, Point};
 use atome_mc_kernel::woodcock::DeltaTracking;
+use thiserror::Error;
+use tracing_subscriber::EnvFilter;
 
 // - constants section                                                                - //
 
@@ -87,6 +91,181 @@ const DEMO_SPHERE_RADIUS: f64 = 5_000.0;
 
 /// Maximum batches for the eigenvalue demo convergence search.
 const DEMO_MAX_BATCHES: u64 = 100;
+
+// - error and logging section                                                        - //
+
+#[derive(Debug, Error)]
+enum McCliError {
+    #[error("{0}")]
+    Usage(String),
+    #[error(transparent)]
+    Deck(#[from] DeckError),
+    #[error(transparent)]
+    Data(#[from] McDataError),
+    #[error("{context}: {source}")]
+    Io {
+        context: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("{0}")]
+    GateFailed(String),
+    #[error("{0}")]
+    Runtime(String),
+}
+
+impl McCliError {
+    fn exit_code(&self) -> ExitCode {
+        match self {
+            Self::Usage(_) => ExitCode::from(2),
+            Self::GateFailed(_) => ExitCode::from(3),
+            Self::Deck(_) | Self::Data(_) | Self::Io { .. } | Self::Runtime(_) => {
+                ExitCode::from(1)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum LogFormat {
+    #[default]
+    Text,
+    Json,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct LogConfig {
+    level: Option<String>,
+    format: LogFormat,
+    no_time: bool,
+}
+
+fn normalize_log_level(raw: &str) -> Result<String, McCliError> {
+    let lower = raw.trim().to_ascii_lowercase();
+    match lower.as_str() {
+        "trace" | "debug" | "info" | "warn" | "error" | "off" => Ok(lower),
+        _ => Err(McCliError::Usage(format!(
+            "invalid --log-level '{raw}' (expected trace|debug|info|warn|error|off)"
+        ))),
+    }
+}
+
+fn parse_log_format(raw: &str) -> Result<LogFormat, McCliError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "text" => Ok(LogFormat::Text),
+        "json" => Ok(LogFormat::Json),
+        _ => Err(McCliError::Usage(format!(
+            "invalid --log-format '{raw}' (expected text|json)"
+        ))),
+    }
+}
+
+fn extract_log_flags(args: &[String]) -> Result<(LogConfig, Vec<String>), McCliError> {
+    let mut cfg = LogConfig::default();
+    let mut rest = Vec::with_capacity(args.len());
+    let mut idx = 0_usize;
+    let mut passthrough = false;
+    while idx < args.len() {
+        let arg = args[idx].as_str();
+        if passthrough {
+            rest.push(args[idx].clone());
+            idx += 1;
+            continue;
+        }
+        if arg == "--" {
+            passthrough = true;
+            rest.push(args[idx].clone());
+            idx += 1;
+            continue;
+        }
+        if arg == "--log-level" {
+            let Some(val) = args.get(idx + 1) else {
+                return Err(McCliError::Usage("missing value for --log-level".into()));
+            };
+            cfg.level = Some(normalize_log_level(val)?);
+            idx += 2;
+        } else if let Some(val) = arg.strip_prefix("--log-level=") {
+            cfg.level = Some(normalize_log_level(val)?);
+            idx += 1;
+        } else if arg == "--log-format" {
+            let Some(val) = args.get(idx + 1) else {
+                return Err(McCliError::Usage("missing value for --log-format".into()));
+            };
+            cfg.format = parse_log_format(val)?;
+            idx += 2;
+        } else if let Some(val) = arg.strip_prefix("--log-format=") {
+            cfg.format = parse_log_format(val)?;
+            idx += 1;
+        } else if arg == "--quiet" || arg == "-q" {
+            cfg.level = Some("error".to_owned());
+            idx += 1;
+        } else if arg == "--log-no-time" {
+            cfg.no_time = true;
+            idx += 1;
+        } else {
+            rest.push(args[idx].clone());
+            idx += 1;
+        }
+    }
+    Ok((cfg, rest))
+}
+
+fn init_logging(cfg: &LogConfig) -> Result<(), McCliError> {
+    let spec = if let Some(level) = &cfg.level {
+        level.clone()
+    } else if let Ok(v) = std::env::var("ATOME_LOG")
+        && !v.trim().is_empty()
+    {
+        v
+    } else if let Ok(v) = std::env::var("RUST_LOG")
+        && !v.trim().is_empty()
+    {
+        v
+    } else {
+        "warn".to_owned()
+    };
+    let filter = EnvFilter::try_new(&spec)
+        .map_err(|e| McCliError::Usage(format!("invalid log filter '{spec}': {e}")))?;
+    match (cfg.format, cfg.no_time) {
+        (LogFormat::Text, false) => {
+            let _ = tracing_subscriber::fmt()
+                .with_env_filter(filter)
+                .with_writer(io::stderr)
+                .with_ansi(false)
+                .with_target(true)
+                .try_init();
+        }
+        (LogFormat::Text, true) => {
+            let _ = tracing_subscriber::fmt()
+                .with_env_filter(filter)
+                .with_writer(io::stderr)
+                .with_ansi(false)
+                .with_target(true)
+                .without_time()
+                .try_init();
+        }
+        (LogFormat::Json, false) => {
+            let _ = tracing_subscriber::fmt()
+                .json()
+                .with_env_filter(filter)
+                .with_writer(io::stderr)
+                .with_ansi(false)
+                .with_target(true)
+                .try_init();
+        }
+        (LogFormat::Json, true) => {
+            let _ = tracing_subscriber::fmt()
+                .json()
+                .with_env_filter(filter)
+                .with_writer(io::stderr)
+                .with_ansi(false)
+                .with_target(true)
+                .without_time()
+                .try_init();
+        }
+    }
+    Ok(())
+}
 
 // - cli parser section                                                               - //
 
@@ -160,7 +339,7 @@ enum Command {
     Help,
 }
 
-fn parse_args(args: &[String]) -> Result<Command, String> {
+fn parse_args(args: &[String]) -> Result<Command, McCliError> {
     let Some(first) = args.first() else {
         return Ok(Command::Help);
     };
@@ -173,30 +352,38 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
         "--deck" => parse_deck_info(&args[1..]),
         "--self-test" => Ok(Command::SelfTest),
         "--help" | "-h" | "help" => Ok(Command::Help),
-        other => Err(format!("unknown command: {other}")),
+        other => Err(McCliError::Usage(format!("unknown command: {other}"))),
     }
 }
 
-fn parse_deck_info(args: &[String]) -> Result<Command, String> {
+fn parse_deck_info(args: &[String]) -> Result<Command, McCliError> {
     let Some(name) = args.first() else {
-        return Err("--deck needs a name".into());
+        return Err(McCliError::Usage("--deck needs a name".into()));
     };
     let rest = &args[1..];
     if rest.is_empty() {
-        return Err("--deck <name> needs --info".into());
+        return Err(McCliError::Usage("--deck <name> needs --info".into()));
     }
     if rest[0] != "--info" {
-        return Err(format!("unknown --deck argument: {}", rest[0]));
+        return Err(McCliError::Usage(format!(
+            "unknown --deck argument: {}",
+            rest[0]
+        )));
     }
     if rest.len() > 1 {
-        return Err(format!("unexpected argument: {}", rest[1]));
+        return Err(McCliError::Usage(format!(
+            "unexpected argument: {}",
+            rest[1]
+        )));
     }
     Ok(Command::DeckInfo { name: name.clone() })
 }
 
-fn parse_demo(args: &[String]) -> Result<Command, String> {
+fn parse_demo(args: &[String]) -> Result<Command, McCliError> {
     let Some(kind) = args.first() else {
-        return Err("demo needs a kind (slab|eigenvalue|delta|jezebel)".into());
+        return Err(McCliError::Usage(
+            "demo needs a kind (slab|eigenvalue|delta|jezebel)".into(),
+        ));
     };
     let mut histories = DEFAULT_HISTORIES;
     let mut seed = DEFAULT_SEED;
@@ -205,37 +392,37 @@ fn parse_demo(args: &[String]) -> Result<Command, String> {
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--histories" => {
-                let value = rest
-                    .next()
-                    .ok_or_else(|| "missing value for --histories".to_string())?;
-                histories = value
-                    .parse::<u64>()
-                    .map_err(|_| format!("invalid --histories value: {value}"))?;
+                let value = rest.next().ok_or_else(|| {
+                    McCliError::Usage("missing value for --histories".to_owned())
+                })?;
+                histories = value.parse::<u64>().map_err(|_| {
+                    McCliError::Usage(format!("invalid --histories value: {value}"))
+                })?;
             }
             "--seed" => {
-                let value = rest
-                    .next()
-                    .ok_or_else(|| "missing value for --seed".to_string())?;
-                seed = value
-                    .parse::<u64>()
-                    .map_err(|_| format!("invalid --seed value: {value}"))?;
+                let value = rest.next().ok_or_else(|| {
+                    McCliError::Usage("missing value for --seed".to_owned())
+                })?;
+                seed = value.parse::<u64>().map_err(|_| {
+                    McCliError::Usage(format!("invalid --seed value: {value}"))
+                })?;
             }
             "--threads" => {
-                let value = rest
-                    .next()
-                    .ok_or_else(|| "missing value for --threads".to_string())?;
-                threads = value
-                    .parse::<usize>()
-                    .map_err(|_| format!("invalid --threads value: {value}"))?;
+                let value = rest.next().ok_or_else(|| {
+                    McCliError::Usage("missing value for --threads".to_owned())
+                })?;
+                threads = value.parse::<usize>().map_err(|_| {
+                    McCliError::Usage(format!("invalid --threads value: {value}"))
+                })?;
             }
-            other => return Err(format!("unknown argument: {other}")),
+            other => return Err(McCliError::Usage(format!("unknown argument: {other}"))),
         }
     }
     if histories == 0 {
-        return Err("--histories must be positive".into());
+        return Err(McCliError::Usage("--histories must be positive".into()));
     }
     if threads == 0 {
-        return Err("--threads must be positive".into());
+        return Err(McCliError::Usage("--threads must be positive".into()));
     }
     match kind.as_str() {
         "slab" => Ok(Command::DemoSlab {
@@ -258,42 +445,46 @@ fn parse_demo(args: &[String]) -> Result<Command, String> {
             seed,
             threads,
         }),
-        other => Err(format!("unknown demo kind: {other}")),
+        other => Err(McCliError::Usage(format!("unknown demo kind: {other}"))),
     }
 }
 
 fn next_val<'a>(
     iter: &mut std::slice::Iter<'a, String>,
     flag: &str,
-) -> Result<&'a str, String> {
+) -> Result<&'a str, McCliError> {
     iter.next()
         .map(String::as_str)
-        .ok_or_else(|| format!("missing value for {flag}"))
+        .ok_or_else(|| McCliError::Usage(format!("missing value for {flag}")))
 }
 
-fn parse_backend(s: &str) -> Result<String, String> {
+fn parse_backend(s: &str) -> Result<String, McCliError> {
     match s {
         "cpu" | "gpu" => Ok(s.to_owned()),
-        _ => Err(format!("invalid --backend '{s}' (expected cpu|gpu)")),
+        _ => Err(McCliError::Usage(format!(
+            "invalid --backend '{s}' (expected cpu|gpu)"
+        ))),
     }
 }
 
-fn parse_order(s: &str, allow_both: bool) -> Result<String, String> {
+fn parse_order(s: &str, allow_both: bool) -> Result<String, McCliError> {
     match s {
         "stable" | "energy" => Ok(s.to_owned()),
         "both" if allow_both => Ok(s.to_owned()),
-        _ => Err(format!("invalid --order '{s}'")),
+        _ => Err(McCliError::Usage(format!("invalid --order '{s}'"))),
     }
 }
 
-fn parse_physics(s: &str) -> Result<String, String> {
+fn parse_physics(s: &str) -> Result<String, McCliError> {
     match s {
         "iso" | "ce" => Ok(s.to_owned()),
-        _ => Err(format!("invalid --physics '{s}' (expected iso|ce)")),
+        _ => Err(McCliError::Usage(format!(
+            "invalid --physics '{s}' (expected iso|ce)"
+        ))),
     }
 }
 
-fn parse_run(args: &[String]) -> Result<Command, String> {
+fn parse_run(args: &[String]) -> Result<Command, McCliError> {
     let mut deck = String::new();
     let mut bundle: Option<String> = None;
     let mut backend = "cpu".to_owned();
@@ -313,47 +504,49 @@ fn parse_run(args: &[String]) -> Result<Command, String> {
             "--backend" => backend = parse_backend(next_val(&mut it, "--backend")?)?,
             "--histories" => {
                 let v = next_val(&mut it, "--histories")?;
-                histories = v
-                    .parse::<u64>()
-                    .map_err(|_| format!("invalid --histories: {v}"))?;
+                histories = v.parse::<u64>().map_err(|_| {
+                    McCliError::Usage(format!("invalid --histories: {v}"))
+                })?;
             }
             "--batches" => {
                 let v = next_val(&mut it, "--batches")?;
                 batches = v
                     .parse::<u64>()
-                    .map_err(|_| format!("invalid --batches: {v}"))?;
+                    .map_err(|_| McCliError::Usage(format!("invalid --batches: {v}")))?;
             }
             "--inactive" => {
                 let v = next_val(&mut it, "--inactive")?;
                 inactive = v
                     .parse::<u64>()
-                    .map_err(|_| format!("invalid --inactive: {v}"))?;
+                    .map_err(|_| McCliError::Usage(format!("invalid --inactive: {v}")))?;
             }
             "--seed" => {
                 let v = next_val(&mut it, "--seed")?;
                 seed = v
                     .parse::<u64>()
-                    .map_err(|_| format!("invalid --seed: {v}"))?;
+                    .map_err(|_| McCliError::Usage(format!("invalid --seed: {v}")))?;
             }
             "--threads" => {
                 let v = next_val(&mut it, "--threads")?;
                 threads = v
                     .parse::<usize>()
-                    .map_err(|_| format!("invalid --threads: {v}"))?;
+                    .map_err(|_| McCliError::Usage(format!("invalid --threads: {v}")))?;
             }
             "--order" => order = parse_order(next_val(&mut it, "--order")?, false)?,
             "--physics" => physics = parse_physics(next_val(&mut it, "--physics")?)?,
             "--out-csv" => out_csv = Some(next_val(&mut it, "--out-csv")?.to_owned()),
-            other => return Err(format!("unknown run argument: {other}")),
+            other => {
+                return Err(McCliError::Usage(format!("unknown run argument: {other}")));
+            }
         }
     }
     if deck.is_empty() {
-        return Err("run requires --deck <id>".into());
+        return Err(McCliError::Usage("run requires --deck <id>".into()));
     }
     if histories == 0 || batches == 0 || threads == 0 || inactive >= batches {
-        return Err(
+        return Err(McCliError::Usage(
             "run requires histories>0, batches>0, threads>0, inactive<batches".into(),
-        );
+        ));
     }
     Ok(Command::Run {
         deck,
@@ -370,7 +563,7 @@ fn parse_run(args: &[String]) -> Result<Command, String> {
     })
 }
 
-fn parse_bench_scaling(args: &[String]) -> Result<Command, String> {
+fn parse_bench_scaling(args: &[String]) -> Result<Command, McCliError> {
     let mut deck = "spx-cmp-het".to_owned();
     let mut bundle: Option<String> = None;
     let mut backend = "gpu".to_owned();
@@ -394,38 +587,42 @@ fn parse_bench_scaling(args: &[String]) -> Result<Command, String> {
                     .map(|s| {
                         s.trim()
                             .parse::<u64>()
-                            .map_err(|_| format!("invalid count: {s}"))
+                            .map_err(|_| McCliError::Usage(format!("invalid count: {s}")))
                     })
-                    .collect::<Result<Vec<u64>, String>>()?;
+                    .collect::<Result<Vec<u64>, McCliError>>()?;
             }
             "--batches" => {
                 let v = next_val(&mut it, "--batches")?;
                 batches = v
                     .parse::<u64>()
-                    .map_err(|_| format!("invalid --batches: {v}"))?;
+                    .map_err(|_| McCliError::Usage(format!("invalid --batches: {v}")))?;
             }
             "--inactive" => {
                 let v = next_val(&mut it, "--inactive")?;
                 inactive = v
                     .parse::<u64>()
-                    .map_err(|_| format!("invalid --inactive: {v}"))?;
+                    .map_err(|_| McCliError::Usage(format!("invalid --inactive: {v}")))?;
             }
             "--seed" => {
                 let v = next_val(&mut it, "--seed")?;
                 seed = v
                     .parse::<u64>()
-                    .map_err(|_| format!("invalid --seed: {v}"))?;
+                    .map_err(|_| McCliError::Usage(format!("invalid --seed: {v}")))?;
             }
             "--order" => order = parse_order(next_val(&mut it, "--order")?, true)?,
             "--out-csv" => out_csv = Some(next_val(&mut it, "--out-csv")?.to_owned()),
-            other => return Err(format!("unknown bench-scaling argument: {other}")),
+            other => {
+                return Err(McCliError::Usage(format!(
+                    "unknown bench-scaling argument: {other}"
+                )));
+            }
         }
     }
     if counts.is_empty() || counts.contains(&0) || batches == 0 || inactive >= batches {
-        return Err(
+        return Err(McCliError::Usage(
             "bench-scaling requires non-empty positive counts and inactive<batches"
                 .into(),
-        );
+        ));
     }
     Ok(Command::BenchScaling {
         deck,
@@ -440,7 +637,7 @@ fn parse_bench_scaling(args: &[String]) -> Result<Command, String> {
     })
 }
 
-fn parse_parity_gpu(args: &[String]) -> Result<Command, String> {
+fn parse_parity_gpu(args: &[String]) -> Result<Command, McCliError> {
     let mut histories = 1_024_u64;
     let mut batches = 4_u32;
     let mut seed = 42_u64;
@@ -450,28 +647,34 @@ fn parse_parity_gpu(args: &[String]) -> Result<Command, String> {
         match arg.as_str() {
             "--histories" => {
                 let v = next_val(&mut it, "--histories")?;
-                histories = v
-                    .parse::<u64>()
-                    .map_err(|_| format!("invalid --histories: {v}"))?;
+                histories = v.parse::<u64>().map_err(|_| {
+                    McCliError::Usage(format!("invalid --histories: {v}"))
+                })?;
             }
             "--batches" => {
                 let v = next_val(&mut it, "--batches")?;
                 batches = v
                     .parse::<u32>()
-                    .map_err(|_| format!("invalid --batches: {v}"))?;
+                    .map_err(|_| McCliError::Usage(format!("invalid --batches: {v}")))?;
             }
             "--seed" => {
                 let v = next_val(&mut it, "--seed")?;
                 seed = v
                     .parse::<u64>()
-                    .map_err(|_| format!("invalid --seed: {v}"))?;
+                    .map_err(|_| McCliError::Usage(format!("invalid --seed: {v}")))?;
             }
             "--out-csv" => out_csv = Some(next_val(&mut it, "--out-csv")?.to_owned()),
-            other => return Err(format!("unknown parity-gpu argument: {other}")),
+            other => {
+                return Err(McCliError::Usage(format!(
+                    "unknown parity-gpu argument: {other}"
+                )));
+            }
         }
     }
     if histories == 0 || batches == 0 {
-        return Err("parity-gpu requires histories>0 and batches>0".into());
+        return Err(McCliError::Usage(
+            "parity-gpu requires histories>0 and batches>0".into(),
+        ));
     }
     Ok(Command::ParityGpu {
         histories,
@@ -483,12 +686,15 @@ fn parse_parity_gpu(args: &[String]) -> Result<Command, String> {
 
 // - demo runners section                                                             - //
 
-fn demo_context(histories_per_batch: u64, seed: u64) -> Result<TransportContext, String> {
-    let direction =
-        Direction::new(1.0, 0.0, 0.0).map_err(|err| format!("direction: {err}"))?;
+fn demo_context(
+    histories_per_batch: u64,
+    seed: u64,
+) -> Result<TransportContext, McCliError> {
+    let direction = Direction::new(1.0, 0.0, 0.0)
+        .map_err(|err| McCliError::Runtime(format!("direction: {err}")))?;
     let geometry = Geometry::slab_x(toy::TOY_SLAB_THICKNESS)
-        .map_err(|err| format!("geometry: {err}"))?;
-    let table = toy::absorber_table().map_err(|err| format!("table: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("geometry: {err}")))?;
+    let table = toy::absorber_table()?;
     Ok(TransportContext {
         geometry,
         materials: vec![toy::slab_material()],
@@ -522,15 +728,15 @@ fn run_demo_slab(
     histories_per_batch: u64,
     seed: u64,
     threads: usize,
-) -> Result<(), String> {
+) -> Result<(), McCliError> {
     let ctx = demo_context(histories_per_batch, seed)?;
     let mut transport = CpuTransport::new().with_threads(threads);
     transport
         .register_tally(&demo_tally())
-        .map_err(|err| format!("tally registration: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("tally registration: {err}")))?;
     let summary = transport
         .run_fixed_source(&ctx)
-        .map_err(|err| format!("transport: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("transport: {err}")))?;
 
     let sigma_a = toy::TOY_ABSORBER_DENSITY * toy::TOY_ABSORBER_SIGMA_A;
     let expected = (-sigma_a * (toy::TOY_SLAB_THICKNESS - BIRTH_X)).exp();
@@ -584,10 +790,10 @@ fn run_demo_eigenvalue(
     histories_per_batch: u64,
     seed: u64,
     threads: usize,
-) -> Result<(), String> {
-    let geometry =
-        Geometry::sphere(DEMO_SPHERE_RADIUS).map_err(|err| format!("geometry: {err}"))?;
-    let table = toy::fissile_table().map_err(|err| format!("table: {err}"))?;
+) -> Result<(), McCliError> {
+    let geometry = Geometry::sphere(DEMO_SPHERE_RADIUS)
+        .map_err(|err| McCliError::Runtime(format!("geometry: {err}")))?;
+    let table = toy::fissile_table()?;
     let ctx = TransportContext {
         geometry,
         materials: vec![toy::fissile_material()],
@@ -604,9 +810,9 @@ fn run_demo_eigenvalue(
         },
     };
     let fission = FissionModel::new(toy::TOY_FISSILE_NU, toy::TOY_SOURCE_ENERGY)
-        .map_err(|err| format!("fission model: {err}"))?;
-    let config =
-        EigenvalueConfig::new(0.02, 3, 4).map_err(|err| format!("config: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("fission model: {err}")))?;
+    let config = EigenvalueConfig::new(0.02, 3, 4)
+        .map_err(|err| McCliError::Runtime(format!("config: {err}")))?;
     let eigen_ctx = EigenvalueContext {
         transport: &ctx,
         fission: &fission,
@@ -615,7 +821,7 @@ fn run_demo_eigenvalue(
     let mut controller = EigenvalueController::default().with_threads(threads);
     let k_final = controller
         .drive_to_termination(&eigen_ctx, DEMO_MAX_BATCHES)
-        .map_err(|err| format!("eigenvalue: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("eigenvalue: {err}")))?;
 
     let (mean, sigma_mean) = k_history_stats(&controller.k_history);
     let deviation_sigmas = if sigma_mean > 0.0 {
@@ -647,7 +853,7 @@ fn toy_region_table(
     sigma_t: f64,
     sigma_s: f64,
     sigma_c: f64,
-) -> Result<TemperatureTable, String> {
+) -> Result<TemperatureTable, McCliError> {
     TemperatureTable::new(
         DOPPLER_MIN_K,
         vec![1.0e5, toy::TOY_SOURCE_ENERGY, 1.0e7],
@@ -670,15 +876,15 @@ fn toy_region_table(
         ],
         vec![],
     )
-    .map_err(|err| format!("region table: {err}"))
+    .map_err(McCliError::Data)
 }
 
 fn build_delta_demo_context(
     histories_per_batch: u64,
     seed: u64,
-) -> Result<(TransportContext, RegionMap), String> {
+) -> Result<(TransportContext, RegionMap), McCliError> {
     let (geometry, regions) = RegionMap::slab_x_regions(&[0.0, 30.0, 80.0])
-        .map_err(|err| format!("two-region slab: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("two-region slab: {err}")))?;
     let tables = vec![
         toy_region_table(0.4, 0.3, 0.1)?,
         toy_region_table(0.8, 0.4, 0.4)?,
@@ -693,8 +899,8 @@ fn build_delta_demo_context(
             nuclides: vec![(1, 0.1)],
         },
     ];
-    let direction =
-        Direction::new(1.0, 0.0, 0.0).map_err(|err| format!("direction: {err}"))?;
+    let direction = Direction::new(1.0, 0.0, 0.0)
+        .map_err(|err| McCliError::Runtime(format!("direction: {err}")))?;
     let ctx = TransportContext {
         geometry,
         materials,
@@ -729,7 +935,7 @@ fn run_demo_delta(
     histories_per_batch: u64,
     seed: u64,
     threads: usize,
-) -> Result<(), String> {
+) -> Result<(), McCliError> {
     let (ctx, regions) = build_delta_demo_context(histories_per_batch, seed)?;
     let req0 = collision_capture_tally(0);
     let req1 = collision_capture_tally(1);
@@ -739,33 +945,33 @@ fn run_demo_delta(
         .with_threads(threads);
     analog
         .register_tally(&req0)
-        .map_err(|err| format!("tally: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("tally: {err}")))?;
     analog
         .register_tally(&req1)
-        .map_err(|err| format!("tally: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("tally: {err}")))?;
     let analog_sum = analog
         .run_fixed_source(&ctx)
-        .map_err(|err| format!("analog transport: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("analog transport: {err}")))?;
 
     let total_xs = MultiRegionTotalXs::from_context(&ctx, Some(&regions));
     let majorant = total_xs
         .majorant_over_tables()
-        .map_err(|err| format!("majorant: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("majorant: {err}")))?;
     let sigma_maj = majorant
         .at(toy::TOY_SOURCE_ENERGY)
-        .map_err(|err| format!("majorant lookup: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("majorant lookup: {err}")))?;
     let mut delta = CpuTransport::new()
         .with_regions(regions.clone())
         .with_threads(threads);
     delta
         .register_tally(&req0)
-        .map_err(|err| format!("tally: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("tally: {err}")))?;
     delta
         .register_tally(&req1)
-        .map_err(|err| format!("tally: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("tally: {err}")))?;
     let delta_sum = delta
         .run_delta_fixed_source(&ctx, &majorant, &total_xs)
-        .map_err(|err| format!("delta transport: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("delta transport: {err}")))?;
 
     let n = count_to_f64(analog_sum.histories);
     let p_a = analog_sum.leakage_fraction;
@@ -821,11 +1027,11 @@ fn run_demo_jezebel(
     histories_per_batch: u64,
     seed: u64,
     threads: usize,
-) -> Result<(), String> {
+) -> Result<(), McCliError> {
     let model =
         decks::build_tier1_sphere_model("icbep-jezebel", histories_per_batch, seed)?;
-    let config =
-        EigenvalueConfig::new(0.02, 3, 4).map_err(|err| format!("config: {err}"))?;
+    let config = EigenvalueConfig::new(0.02, 3, 4)
+        .map_err(|err| McCliError::Runtime(format!("config: {err}")))?;
     let eigen_ctx = EigenvalueContext {
         transport: &model.transport,
         fission: &model.fission,
@@ -834,7 +1040,7 @@ fn run_demo_jezebel(
     let mut controller = EigenvalueController::default().with_threads(threads);
     let k_final = controller
         .drive_to_termination(&eigen_ctx, DEMO_MAX_BATCHES)
-        .map_err(|err| format!("eigenvalue: {err}"))?;
+        .map_err(|err| McCliError::Runtime(format!("eigenvalue: {err}")))?;
 
     let (mean, sigma_mean) = k_history_stats(&controller.k_history);
     let entropy_last = controller
@@ -874,8 +1080,9 @@ fn run_demo_jezebel(
 
 // - diagnostics and self-test section                                                - //
 
-fn print_deck_info(name: &str) -> Result<(), String> {
-    let deck = decks::deck(name).ok_or_else(|| format!("unknown deck: {name}"))?;
+fn print_deck_info(name: &str) -> Result<(), McCliError> {
+    let deck = decks::deck(name)
+        .ok_or_else(|| McCliError::Deck(DeckError::UnknownDeck(name.to_owned())))?;
     println!("deck:        {}", deck.id);
     println!("tier:        {}", deck.tier);
     println!("description: {}", deck.description);
@@ -951,7 +1158,7 @@ fn print_deck_info(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn run_self_test() -> Result<(), String> {
+fn run_self_test() -> Result<(), McCliError> {
     use atome_mc_kernel::geometry::{Direction, Geometry, Point};
     use atome_mc_kernel::rng::{Allocate, CounterRng, SplitMix64, StreamAllocator};
 
@@ -959,66 +1166,87 @@ fn run_self_test() -> Result<(), String> {
 
     // (1) PRNG known-answer: first SplitMix64 word from state 0.
     let mut rng = SplitMix64::from_state(0);
-    let word = rng.next_word().map_err(|e| format!("rng: {e}"))?;
+    let word = rng
+        .next_word()
+        .map_err(|e| McCliError::Runtime(format!("rng: {e}")))?;
     let expected_word: u64 = 0xE220_A839_7B1D_CDAF;
     if word != expected_word {
-        return Err(format!(
+        return Err(McCliError::GateFailed(format!(
             "PRNG known-answer mismatch: got {word:#018x}, expected {expected_word:#018x}"
-        ));
+        )));
     }
     println!("  PRNG known-answer (state 0, word 0):  OK ({word:#018x})");
 
     // (2) PRNG next_f64 stays in [0, 1).
     let mut rng = SplitMix64::from_state(42);
     for _ in 0..1_000 {
-        let x = rng.next_f64().map_err(|e| format!("rng: {e}"))?;
+        let x = rng
+            .next_f64()
+            .map_err(|e| McCliError::Runtime(format!("rng: {e}")))?;
         if !(0.0..1.0).contains(&x) {
-            return Err(format!("PRNG next_f64 out of [0,1): {x}"));
+            return Err(McCliError::GateFailed(format!(
+                "PRNG next_f64 out of [0,1): {x}"
+            )));
         }
     }
     println!("  PRNG next_f64 in [0,1) x1000:          OK");
 
     // (3) Stream allocator: disjoint ranges replay bitwise.
-    let allocator = StreamAllocator::new(16, 8).map_err(|e| format!("allocator: {e}"))?;
+    let allocator = StreamAllocator::new(16, 8)
+        .map_err(|e| McCliError::Runtime(format!("allocator: {e}")))?;
     let range_a = allocator
         .allocate(0, 0)
-        .map_err(|e| format!("allocator: {e}"))?;
+        .map_err(|e| McCliError::Runtime(format!("allocator: {e}")))?;
     let range_b = allocator
         .allocate(0, 1)
-        .map_err(|e| format!("allocator: {e}"))?;
+        .map_err(|e| McCliError::Runtime(format!("allocator: {e}")))?;
     if range_a.base() == range_b.base() {
-        return Err("allocator returned aliased ranges".into());
+        return Err(McCliError::GateFailed(
+            "allocator returned aliased ranges".into(),
+        ));
     }
-    let mut stream_a =
-        SplitMix64::from_range(7, &range_a).map_err(|e| format!("rng: {e}"))?;
-    let mut stream_a2 =
-        SplitMix64::from_range(7, &range_a).map_err(|e| format!("rng: {e}"))?;
+    let mut stream_a = SplitMix64::from_range(7, &range_a)
+        .map_err(|e| McCliError::Runtime(format!("rng: {e}")))?;
+    let mut stream_a2 = SplitMix64::from_range(7, &range_a)
+        .map_err(|e| McCliError::Runtime(format!("rng: {e}")))?;
     for _ in 0..16 {
-        let w1 = stream_a.next_word().map_err(|e| format!("rng: {e}"))?;
-        let w2 = stream_a2.next_word().map_err(|e| format!("rng: {e}"))?;
+        let w1 = stream_a
+            .next_word()
+            .map_err(|e| McCliError::Runtime(format!("rng: {e}")))?;
+        let w2 = stream_a2
+            .next_word()
+            .map_err(|e| McCliError::Runtime(format!("rng: {e}")))?;
         if w1 != w2 {
-            return Err("stream replay diverged".into());
+            return Err(McCliError::GateFailed("stream replay diverged".into()));
         }
     }
     println!("  Stream allocator disjoint + replay:    OK");
 
     // (4) Geometry: slab contains/locate round-trip.
-    let geo = Geometry::slab_x(10.0).map_err(|e| format!("geometry: {e}"))?;
+    let geo = Geometry::slab_x(10.0)
+        .map_err(|e| McCliError::Runtime(format!("geometry: {e}")))?;
     let inside = Point::new(5.0, 0.0, 0.0);
     let outside = Point::new(11.0, 0.0, 0.0);
     if geo.locate(&inside) != Some(0) {
-        return Err("slab locate(inside) != Some(0)".into());
+        return Err(McCliError::GateFailed(
+            "slab locate(inside) != Some(0)".into(),
+        ));
     }
     if geo.locate(&outside).is_some() {
-        return Err("slab locate(outside) != None".into());
+        return Err(McCliError::GateFailed(
+            "slab locate(outside) != None".into(),
+        ));
     }
     println!("  Geometry slab locate round-trip:       OK");
 
     // (5) Direction normalization.
-    let dir = Direction::new(3.0, 0.0, 4.0).map_err(|e| format!("direction: {e}"))?;
+    let dir = Direction::new(3.0, 0.0, 4.0)
+        .map_err(|e| McCliError::Runtime(format!("direction: {e}")))?;
     let norm = (dir.u * dir.u + dir.v * dir.v + dir.w * dir.w).sqrt();
     if (norm - 1.0).abs() > 1e-12 {
-        return Err(format!("direction not normalized: |d| = {norm}"));
+        return Err(McCliError::GateFailed(format!(
+            "direction not normalized: |d| = {norm}"
+        )));
     }
     println!("  Direction normalization:               OK");
 
@@ -1028,24 +1256,36 @@ fn run_self_test() -> Result<(), String> {
 
 // - tier 1/2/3 deck runners and gpu parity section                                   - //
 
-fn append_csv_line(path: &str, header: &str, line: &str) -> Result<(), String> {
+fn append_csv_line(path: &str, header: &str, line: &str) -> Result<(), McCliError> {
     use std::io::Write as _;
     let p = std::path::Path::new(path);
     if let Some(parent) = p.parent()
         && !parent.as_os_str().is_empty()
     {
-        std::fs::create_dir_all(parent).map_err(|e| format!("mkdir csv: {e}"))?;
+        std::fs::create_dir_all(parent).map_err(|source| McCliError::Io {
+            context: format!("mkdir csv {}", parent.display()),
+            source,
+        })?;
     }
     let write_hdr = !p.exists();
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(p)
-        .map_err(|e| format!("open {path}: {e}"))?;
+        .map_err(|source| McCliError::Io {
+            context: format!("open {path}"),
+            source,
+        })?;
     if write_hdr {
-        writeln!(f, "{header}").map_err(|e| format!("write hdr: {e}"))?;
+        writeln!(f, "{header}").map_err(|source| McCliError::Io {
+            context: format!("write hdr {path}"),
+            source,
+        })?;
     }
-    writeln!(f, "{line}").map_err(|e| format!("write csv: {e}"))
+    writeln!(f, "{line}").map_err(|source| McCliError::Io {
+        context: format!("write csv {path}"),
+        source,
+    })
 }
 
 struct LoadedDeck {
@@ -1075,12 +1315,10 @@ fn load_deck(
     bundle_path: Option<&str>,
     histories: u64,
     seed: u64,
-) -> Result<LoadedDeck, String> {
+) -> Result<LoadedDeck, McCliError> {
     let loaded_bundle = if let Some(bp) = bundle_path {
         use atome_continuous_mc::data::bundle::{BundleReader, Hdf5BundleReader};
-        let b = Hdf5BundleReader
-            .open(std::path::Path::new(bp))
-            .map_err(|e| format!("open bundle {bp}: {e}"))?;
+        let b = Hdf5BundleReader.open(std::path::Path::new(bp))?;
         Some(b)
     } else {
         None
@@ -1136,7 +1374,7 @@ fn load_deck(
             is_toy_xs: m.is_toy_xs,
         });
     }
-    Err(format!("unknown deck '{deck_id}'"))
+    Err(McCliError::Deck(DeckError::UnknownDeck(deck_id.to_owned())))
 }
 
 struct DeckRunMetrics {
@@ -1161,7 +1399,7 @@ fn execute_deck_once(
     threads: usize,
     order: &str,
     physics: &str,
-) -> Result<DeckRunMetrics, String> {
+) -> Result<DeckRunMetrics, McCliError> {
     let mut loaded = load_deck(deck, bundle, histories, seed)?;
     loaded.ctx.config.inactive_batches = u32::try_from(inactive).unwrap_or(0);
     loaded.ctx.config.active_batches =
@@ -1173,7 +1411,8 @@ fn execute_deck_once(
 
     let t0 = std::time::Instant::now();
     if let Some(fission) = &loaded.fission {
-        let cfg = EigenvalueConfig::new(0.05, 1, 2).map_err(|e| format!("eig: {e}"))?;
+        let cfg = EigenvalueConfig::new(0.05, 1, 2)
+            .map_err(|e| McCliError::Runtime(format!("eig: {e}")))?;
         let mut ctrl = EigenvalueController::default().with_threads(threads);
         let ect = EigenvalueContext {
             transport: &loaded.ctx,
@@ -1182,7 +1421,7 @@ fn execute_deck_once(
         };
         let _ = ctrl
             .drive_to_termination(&ect, batches)
-            .map_err(|e| format!("cpu eig: {e}"))?;
+            .map_err(|e| McCliError::Runtime(format!("cpu eig: {e}")))?;
         let wall_s = t0.elapsed().as_secs_f64().max(1.0e-9);
         let skip = usize::try_from(inactive)
             .unwrap_or(0)
@@ -1208,7 +1447,7 @@ fn execute_deck_once(
     }
     let sum = cpu
         .run_fixed_source(&loaded.ctx)
-        .map_err(|e| format!("cpu fixed: {e}"))?;
+        .map_err(|e| McCliError::Runtime(format!("cpu fixed: {e}")))?;
     let wall_s = t0.elapsed().as_secs_f64().max(1.0e-9);
     Ok(DeckRunMetrics {
         k_mean: sum.leakage_fraction,
@@ -1228,7 +1467,7 @@ fn execute_deck_gpu(
     inactive: u64,
     order: &str,
     physics: &str,
-) -> Result<DeckRunMetrics, String> {
+) -> Result<DeckRunMetrics, McCliError> {
     use atome_continuous_mc::gpu::device::GpuTransportEngine;
     use atome_continuous_mc::gpu::queues::{DispatchOrder, EventRunOptions};
     use atome_continuous_mc::transport::fusion::{
@@ -1237,10 +1476,11 @@ fn execute_deck_gpu(
     use atome_continuous_mc::transport::history::PhysicsMode;
     use atome_mc_cuda::driver::{CudaRuntime, PtxDiskCache};
 
-    let rt = CudaRuntime::try_init(0).map_err(|e| format!("cuda init: {e}"))?;
+    let rt = CudaRuntime::try_init(0)
+        .map_err(|e| McCliError::Runtime(format!("cuda init: {e}")))?;
     let cache = PtxDiskCache::from_env_or_temp("atome_cont_mc_cli");
     let max_h = usize::try_from(loaded.ctx.config.histories_per_batch)
-        .map_err(|_| "histories overflow usize".to_owned())?;
+        .map_err(|_| McCliError::Usage("histories overflow usize".to_owned()))?;
     let dispatch = if order == "energy" {
         DispatchOrder::ByEnergy
     } else {
@@ -1256,9 +1496,10 @@ fn execute_deck_gpu(
         PhysicsMode::IsoMvp
     };
     let mut engine = GpuTransportEngine::new(rt, &cache, max_h, 3)
-        .map_err(|e| format!("gpu engine: {e}"))?;
+        .map_err(|e| McCliError::Runtime(format!("gpu engine: {e}")))?;
     if let Some(fission) = &loaded.fission {
-        let cfg = EigenvalueConfig::new(0.05, 1, 2).map_err(|e| format!("eig: {e}"))?;
+        let cfg = EigenvalueConfig::new(0.05, 1, 2)
+            .map_err(|e| McCliError::Runtime(format!("eig: {e}")))?;
         let r = engine
             .run_eigenvalue(
                 &loaded.ctx,
@@ -1272,7 +1513,7 @@ fn execute_deck_gpu(
                 &opts,
                 pmode,
             )
-            .map_err(|e| format!("gpu eig: {e}"))?;
+            .map_err(|e| McCliError::Runtime(format!("gpu eig: {e}")))?;
         return Ok(DeckRunMetrics {
             k_mean: r.k_mean,
             se_pcm: r.se_pcm,
@@ -1320,7 +1561,7 @@ fn execute_deck_gpu(
             &opts,
             pmode,
         )
-        .map_err(|e| format!("gpu fixed: {e}"))?;
+        .map_err(|e| McCliError::Runtime(format!("gpu fixed: {e}")))?;
     Ok(DeckRunMetrics {
         k_mean: r.summary.leakage_fraction,
         se_pcm: 0.0,
@@ -1339,8 +1580,10 @@ fn execute_deck_gpu(
     _inactive: u64,
     _order: &str,
     _physics: &str,
-) -> Result<DeckRunMetrics, String> {
-    Err("GPU backend requires building with --features cuda".into())
+) -> Result<DeckRunMetrics, McCliError> {
+    Err(McCliError::Usage(
+        "GPU backend requires building with --features cuda".into(),
+    ))
 }
 
 #[allow(clippy::too_many_arguments, reason = "flat CLI runner parameters")]
@@ -1356,7 +1599,7 @@ fn run_deck_cmd(
     order: &str,
     physics: &str,
     out_csv: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), McCliError> {
     let m = execute_deck_once(
         deck, bundle, backend, histories, batches, inactive, seed, threads, order,
         physics,
@@ -1406,7 +1649,7 @@ fn run_bench_scaling_cmd(
     seed: u64,
     order: &str,
     out_csv: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), McCliError> {
     let orders: &[&str] = if order == "both" {
         &["stable", "energy"]
     } else {
@@ -1449,7 +1692,7 @@ fn run_parity_gpu_cmd(
     batches: u32,
     seed: u64,
     out_csv: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), McCliError> {
     use atome_continuous_mc::gpu::device::GpuTransportEngine;
     use atome_continuous_mc::gpu::queues::{DispatchOrder, EventRunOptions};
     use atome_continuous_mc::transport::history::PhysicsMode;
@@ -1469,15 +1712,16 @@ fn run_parity_gpu_cmd(
         };
         ord(a).abs_diff(ord(b))
     };
-    let table = toy::absorber_table().map_err(|e| format!("table: {e}"))?;
+    let table = toy::absorber_table()?;
     let ctx = TransportContext {
         geometry: Geometry::slab_x(toy::TOY_SLAB_THICKNESS)
-            .map_err(|e| format!("geo: {e}"))?,
+            .map_err(|e| McCliError::Runtime(format!("geo: {e}")))?,
         materials: vec![toy::slab_material()],
         tables: vec![table],
         source: SourceDist::Beam {
             position: Point::new(BIRTH_X, 0.0, 0.0),
-            direction: Direction::new(1.0, 0.0, 0.0).map_err(|e| format!("dir: {e}"))?,
+            direction: Direction::new(1.0, 0.0, 0.0)
+                .map_err(|e| McCliError::Runtime(format!("dir: {e}")))?,
             energy: toy::TOY_SOURCE_ENERGY,
         },
         config: RunConfig {
@@ -1507,12 +1751,14 @@ fn run_parity_gpu_cmd(
     ];
     let (cpu_s, _) = atome_continuous_mc::gpu::queues::CanonicalCpuReference
         .run_fixed_source(&ctx, &tallies)
-        .map_err(|e| format!("cpu: {e}"))?;
-    let rt = CudaRuntime::try_init(0).map_err(|e| format!("cuda init: {e}"))?;
+        .map_err(|e| McCliError::Runtime(format!("cpu: {e}")))?;
+    let rt = CudaRuntime::try_init(0)
+        .map_err(|e| McCliError::Runtime(format!("cuda init: {e}")))?;
     let cache = PtxDiskCache::from_env_or_temp("atome_cont_mc_parity");
-    let cap = usize::try_from(histories).map_err(|_| "histories overflow".to_owned())?;
+    let cap = usize::try_from(histories)
+        .map_err(|_| McCliError::Usage("histories overflow".to_owned()))?;
     let mut gpu = GpuTransportEngine::new(rt, &cache, cap, tallies.len())
-        .map_err(|e| format!("gpu init: {e}"))?;
+        .map_err(|e| McCliError::Runtime(format!("gpu init: {e}")))?;
     let gs = gpu
         .run_fixed_source(
             &ctx,
@@ -1526,7 +1772,7 @@ fn run_parity_gpu_cmd(
             },
             PhysicsMode::IsoMvp,
         )
-        .map_err(|e| format!("gpu stable: {e}"))?;
+        .map_err(|e| McCliError::Runtime(format!("gpu stable: {e}")))?;
     let ge = gpu
         .run_fixed_source(
             &ctx,
@@ -1540,7 +1786,7 @@ fn run_parity_gpu_cmd(
             },
             PhysicsMode::IsoMvp,
         )
-        .map_err(|e| format!("gpu energy: {e}"))?;
+        .map_err(|e| McCliError::Runtime(format!("gpu energy: {e}")))?;
     let mut max_ulp = ulp(cpu_s.leakage_fraction, gs.summary.leakage_fraction);
     let mut sort_ulp = ulp(gs.summary.leakage_fraction, ge.summary.leakage_fraction);
     for ((ct, st), et) in cpu_s
@@ -1561,9 +1807,9 @@ fn run_parity_gpu_cmd(
         append_csv_line(csv, hdr, &row)?;
     }
     if !pass {
-        return Err(format!(
+        return Err(McCliError::GateFailed(format!(
             "parity-gpu failed: max_ulp={max_ulp} sort_ulp={sort_ulp}"
-        ));
+        )));
     }
     Ok(())
 }
@@ -1574,44 +1820,50 @@ fn run_parity_gpu_cmd(
     _batches: u32,
     _seed: u64,
     _out_csv: Option<&str>,
-) -> Result<(), String> {
-    Err("parity-gpu requires building with --features cuda".into())
+) -> Result<(), McCliError> {
+    Err(McCliError::Usage(
+        "parity-gpu requires building with --features cuda".into(),
+    ))
+}
+
+fn usage_text() -> String {
+    format!(
+        "atome-mc {} - CPU reference Monte Carlo\n\
+usage:\n\
+  atome-mc demo slab [--histories N] [--seed S] [--threads T]\n\
+      run the toy absorber slab demo (analytic benchmark)\n\
+  atome-mc demo eigenvalue [--histories N] [--seed S] [--threads T]\n\
+      run the one-group infinite-medium eigenvalue demo (analytic k_inf)\n\
+  atome-mc demo delta [--histories N] [--seed S] [--threads T]\n\
+      compare analog surface tracking vs. Woodcock delta-tracking (2-region slab)\n\
+  atome-mc demo jezebel [--histories N] [--seed S] [--threads T]\n\
+      run Tier 1 Jezebel sphere geometry [toy-xs offline baseline]\n\
+  atome-mc run --deck <id> [--bundle PATH] [--backend cpu|gpu] [--out-csv PATH]\n\
+  atome-mc bench-scaling --deck <id> [--counts N1,N2] [--order stable|energy|both]\n\
+  atome-mc parity-gpu [--histories N] [--batches B] [--seed S] [--out-csv PATH]\n\
+  atome-mc decks\n\
+      list the registered benchmark decks\n\
+  atome-mc --deck <name> --info\n\
+      show metadata for a registered deck\n\
+  atome-mc --self-test\n\
+      run kernel smoke checks (PRNG, geometry, tracking)\n\
+  atome-mc --help\n\
+      show this usage\n\
+logging flags (written to stderr):\n\
+  --log-level <level>   trace|debug|info|warn|error|off (env: ATOME_LOG, RUST_LOG)\n\
+  --log-format <fmt>    text|json (default: text)\n\
+  -q, --quiet           shortcut for --log-level error\n\
+  --log-no-time         omit timestamps from log lines",
+        env!("CARGO_PKG_VERSION")
+    )
 }
 
 fn print_usage() {
-    println!(
-        "atome-mc {} - CPU reference Monte Carlo",
-        env!("CARGO_PKG_VERSION")
-    );
-    println!("usage:");
-    println!("  atome-mc demo slab [--histories N] [--seed S] [--threads T]");
-    println!("      run the toy absorber slab demo (analytic benchmark)");
-    println!("  atome-mc demo eigenvalue [--histories N] [--seed S] [--threads T]");
-    println!("      run the one-group infinite-medium eigenvalue demo (analytic k_inf)");
-    println!("  atome-mc demo delta [--histories N] [--seed S] [--threads T]");
-    println!(
-        "      compare analog surface tracking vs. Woodcock delta-tracking \
-         (2-region slab)"
-    );
-    println!("  atome-mc demo jezebel [--histories N] [--seed S] [--threads T]");
-    println!("      run Tier 1 Jezebel sphere geometry [toy-xs offline baseline]");
-    println!(
-        "  atome-mc run --deck <id> [--bundle PATH] [--backend cpu|gpu] [--out-csv PATH]"
-    );
-    println!(
-        "  atome-mc bench-scaling --deck <id> [--counts N1,N2] [--order stable|energy|both]"
-    );
-    println!(
-        "  atome-mc parity-gpu [--histories N] [--batches B] [--seed S] [--out-csv PATH]"
-    );
-    println!("  atome-mc decks");
-    println!("      list the registered benchmark decks");
-    println!("  atome-mc --deck <name> --info");
-    println!("      show metadata for a registered deck");
-    println!("  atome-mc --self-test");
-    println!("      run kernel smoke checks (PRNG, geometry, tracking)");
-    println!("  atome-mc --help");
-    println!("      show this usage");
+    println!("{}", usage_text());
+}
+
+fn print_usage_stderr() {
+    eprintln!("{}", usage_text());
 }
 
 fn print_decks() {
@@ -1623,7 +1875,7 @@ fn print_decks() {
 
 // - main section                                                                     - //
 
-fn dispatch(cmd: Command) -> Result<(), String> {
+fn dispatch(cmd: Command) -> Result<(), McCliError> {
     match cmd {
         Command::Help => {
             print_usage();
@@ -1711,19 +1963,35 @@ fn dispatch(cmd: Command) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match parse_args(&args) {
-        Ok(cmd) => match dispatch(cmd) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(err) => {
-                eprintln!("error: {err}");
-                ExitCode::FAILURE
-            }
-        },
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let (log_cfg, args) = match extract_log_flags(&raw_args) {
+        Ok(parsed) => parsed,
         Err(err) => {
             eprintln!("error: {err}");
-            print_usage();
-            ExitCode::FAILURE
+            print_usage_stderr();
+            return err.exit_code();
+        }
+    };
+    if let Err(err) = init_logging(&log_cfg) {
+        eprintln!("error: {err}");
+        return err.exit_code();
+    }
+    match parse_args(&args) {
+        Ok(cmd) => {
+            tracing::debug!(command = ?cmd, "dispatching atome-continuous-mc command");
+            match dispatch(cmd) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    tracing::error!(error = %err, "command failed");
+                    eprintln!("error: {err}");
+                    err.exit_code()
+                }
+            }
+        }
+        Err(err) => {
+            eprintln!("error: {err}");
+            print_usage_stderr();
+            err.exit_code()
         }
     }
 }
@@ -1739,19 +2007,19 @@ mod tests {
     }
 
     #[test]
-    fn no_args_is_help() -> Result<(), String> {
+    fn no_args_is_help() -> Result<(), McCliError> {
         assert_eq!(parse_args(&[])?, Command::Help);
         Ok(())
     }
 
     #[test]
-    fn decks_command_parses() -> Result<(), String> {
+    fn decks_command_parses() -> Result<(), McCliError> {
         assert_eq!(parse_args(&args(&["decks"]))?, Command::Decks);
         Ok(())
     }
 
     #[test]
-    fn demo_defaults() -> Result<(), String> {
+    fn demo_defaults() -> Result<(), McCliError> {
         assert_eq!(
             parse_args(&args(&["demo", "slab"]))?,
             Command::DemoSlab {
@@ -1780,7 +2048,7 @@ mod tests {
     }
 
     #[test]
-    fn demo_with_flags() -> Result<(), String> {
+    fn demo_with_flags() -> Result<(), McCliError> {
         assert_eq!(
             parse_args(&args(&[
                 "demo",
@@ -1843,13 +2111,13 @@ mod tests {
     }
 
     #[test]
-    fn self_test_command_parses() -> Result<(), String> {
+    fn self_test_command_parses() -> Result<(), McCliError> {
         assert_eq!(parse_args(&args(&["--self-test"]))?, Command::SelfTest);
         Ok(())
     }
 
     #[test]
-    fn deck_info_command_parses() -> Result<(), String> {
+    fn deck_info_command_parses() -> Result<(), McCliError> {
         assert_eq!(
             parse_args(&args(&["--deck", "icbep-jezebel", "--info"]))?,
             Command::DeckInfo {
@@ -1875,7 +2143,7 @@ mod tests {
     }
 
     #[test]
-    fn deck_info_known_deck_succeeds() -> Result<(), String> {
+    fn deck_info_known_deck_succeeds() -> Result<(), McCliError> {
         for id in [
             "icbep-jezebel",
             "icbep-godiva",
@@ -1888,12 +2156,12 @@ mod tests {
     }
 
     #[test]
-    fn self_test_passes() -> Result<(), String> {
+    fn self_test_passes() -> Result<(), McCliError> {
         run_self_test()
     }
 
     #[test]
-    fn demo_eigenvalue_parses() -> Result<(), String> {
+    fn demo_eigenvalue_parses() -> Result<(), McCliError> {
         assert_eq!(
             parse_args(&args(&["demo", "eigenvalue"]))?,
             Command::DemoEigenvalue {
@@ -1923,22 +2191,22 @@ mod tests {
     }
 
     #[test]
-    fn demo_eigenvalue_runs() -> Result<(), String> {
+    fn demo_eigenvalue_runs() -> Result<(), McCliError> {
         run_demo_eigenvalue(DEFAULT_HISTORIES, DEFAULT_SEED, 1)
     }
 
     #[test]
-    fn demo_delta_runs() -> Result<(), String> {
+    fn demo_delta_runs() -> Result<(), McCliError> {
         run_demo_delta(1_000, DEFAULT_SEED, 1)
     }
 
     #[test]
-    fn demo_jezebel_runs() -> Result<(), String> {
+    fn demo_jezebel_runs() -> Result<(), McCliError> {
         run_demo_jezebel(2_000, DEFAULT_SEED, 1)
     }
 
     #[test]
-    fn run_bench_and_parity_parse_and_validate() -> Result<(), String> {
+    fn run_bench_and_parity_parse_and_validate() -> Result<(), McCliError> {
         assert!(parse_args(&args(&["run"])).is_err());
         assert!(
             parse_args(&args(&["run", "--deck", "spx-cmp", "--backend", "tpu"])).is_err()

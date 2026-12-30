@@ -211,7 +211,9 @@ impl<'a> GpuCmfdSweeper<'a> {
             }
         };
         if self.profile_syncs {
-            let _ = self.stream.synchronize();
+            self.stream.synchronize().map_err(|e| {
+                CudaError::Device(format!("cmfd profile sync h2d: {e:?}"))
+            })?;
         }
         self.h2d_ns = self.h2d_ns.saturating_add(
             u64::try_from(t_h2d.elapsed().as_nanos()).unwrap_or(u64::MAX),
@@ -241,7 +243,9 @@ impl<'a> GpuCmfdSweeper<'a> {
                 self.pcg_iters = self.pcg_iters.saturating_add(iters);
             }
             if self.profile_syncs {
-                let _ = self.stream.synchronize();
+                self.stream.synchronize().map_err(|e| {
+                    CudaError::Device(format!("cmfd profile sync fine_pcg: {e:?}"))
+                })?;
             }
             self.fine_pcg_ns = self.fine_pcg_ns.saturating_add(
                 u64::try_from(t_fine.elapsed().as_nanos()).unwrap_or(u64::MAX),

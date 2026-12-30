@@ -11,7 +11,6 @@
 //! size the kernel does not accept (Creusot `C30`, `atome_kernel::launch`). Its `launch_2d`
 //! holds the crate's single unchecked call into the driver for these launches.
 
-#[cfg(feature = "cuda")]
 use crate::CudaError;
 use atome_kernel::launch::{
     BLOCK_RULE_ANY, BLOCK_RULE_EXACT_256, BLOCK_RULE_POW2_LE_256,
@@ -312,7 +311,7 @@ fn strip_c_comments(src: &str) -> String {
 
 /// Finds the end offset (exclusive, after the closing `}`) of the brace-delimited block starting
 /// at `open_brace`.
-fn matching_brace_end(s: &str, open_brace: usize) -> Result<usize, String> {
+fn matching_brace_end(s: &str, open_brace: usize) -> Result<usize, CudaError> {
     let mut depth = 0_i32;
     for (off, ch) in s[open_brace..].char_indices() {
         match ch {
@@ -326,7 +325,9 @@ fn matching_brace_end(s: &str, open_brace: usize) -> Result<usize, String> {
             _ => {}
         }
     }
-    Err("unterminated brace block in CUDA source".to_owned())
+    Err(CudaError::InvalidInput(
+        "unterminated brace block in CUDA source".to_owned(),
+    ))
 }
 
 /// Finds the next occurrence of `first` followed by one or more ASCII whitespace bytes and
@@ -369,7 +370,7 @@ fn find_void_keyword(s: &str) -> Option<usize> {
 
 /// Extracts `(name, body)` for every `__device__ __forceinline__ <ret> name(...) { ... }` helper
 /// in comment-stripped `src` (resilient to whitespace/newlines and leading `[[nodiscard]]`).
-fn device_helper_bodies(stripped: &str) -> Result<Vec<(String, String)>, String> {
+fn device_helper_bodies(stripped: &str) -> Result<Vec<(String, String)>, CudaError> {
     let mut out = Vec::new();
     let mut rest = stripped;
     while let Some((_, after_kw)) = find_token_pair(rest, "__device__", "__forceinline__")
@@ -383,7 +384,9 @@ fn device_helper_bodies(stripped: &str) -> Result<Vec<(String, String)>, String>
         };
         let header = after[..open_paren].trim();
         let Some(name) = header.split_whitespace().last() else {
-            return Err(format!("malformed __device__ helper header: {header:?}"));
+            return Err(CudaError::InvalidInput(format!(
+                "malformed __device__ helper header: {header:?}"
+            )));
         };
         let Some(open) = after[open_paren..].find('{').map(|o| open_paren + o) else {
             break;
@@ -422,16 +425,16 @@ fn expand_helpers_transitive(body: &str, helpers: &[(String, String)]) -> String
 ///
 /// Fails closed: any kernel using `__shared__` or `__syncthreads` without a recognized reduction
 /// pattern returns `Err` instead of silently downgrading to `BlockRule::Any`.
-fn infer_block_rule(name: &str, expanded: &str) -> Result<BlockRule, String> {
+fn infer_block_rule(name: &str, expanded: &str) -> Result<BlockRule, CudaError> {
     let compact: String = expanded.chars().filter(|c| !c.is_whitespace()).collect();
     let uses_sync_or_shmem = expanded.contains("__syncthreads")
         || expanded.contains("__shared__")
         || expanded.contains("atome_subchannel_dyn_shmem");
     if compact.contains("for(ints=128;") || compact.contains("for(atome::int32_ts=128;") {
         if !compact.contains("[256];") {
-            return Err(format!(
+            return Err(CudaError::InvalidInput(format!(
                 "kernel {name}: 128-stride tree reduction missing [256] shared buffer"
-            ));
+            )));
         }
         return Ok(BlockRule::Exact(256));
     }
@@ -439,9 +442,9 @@ fn infer_block_rule(name: &str, expanded: &str) -> Result<BlockRule, String> {
         || compact.contains("for(atome::int32_ts=bdim>>1;")
     {
         if !compact.contains("[256];") {
-            return Err(format!(
+            return Err(CudaError::InvalidInput(format!(
                 "kernel {name}: pow2 tree reduction missing [256] shared buffer"
-            ));
+            )));
         }
         return Ok(BlockRule::Pow2AtMost(256));
     }
@@ -452,9 +455,9 @@ fn infer_block_rule(name: &str, expanded: &str) -> Result<BlockRule, String> {
         return Ok(BlockRule::Exact(256));
     }
     if uses_sync_or_shmem {
-        return Err(format!(
+        return Err(CudaError::InvalidInput(format!(
             "kernel {name}: uses __shared__/__syncthreads without a recognized block-size reduction rule (fail closed)"
-        ));
+        )));
     }
     Ok(BlockRule::Any)
 }
@@ -470,9 +473,9 @@ pub type ParsedKernelSig = (String, Vec<ParamKind>, BlockRule, GridRule);
 /// closed instead of silently downgrading to [`BlockRule::Any`].
 ///
 /// # Errors
-/// Returns a message naming the kernel on malformed declarations, unsupported parameter types,
-/// or unrecognized shared-memory/barrier block rules.
-pub fn parse_cu_signatures(src: &str) -> Result<Vec<ParsedKernelSig>, String> {
+/// Returns [`CudaError::InvalidInput`] naming the kernel on malformed declarations, unsupported
+/// parameter types, or unrecognized shared-memory/barrier block rules.
+pub fn parse_cu_signatures(src: &str) -> Result<Vec<ParsedKernelSig>, CudaError> {
     let stripped = strip_c_comments(src);
     let helpers = device_helper_bodies(&stripped)?;
     let mut out = Vec::new();
@@ -482,19 +485,27 @@ pub fn parse_cu_signatures(src: &str) -> Result<Vec<ParsedKernelSig>, String> {
         let mut after = rest[after_mark..].trim_start();
         if let Some(lb) = after.strip_prefix("__launch_bounds__") {
             let lb = lb.trim_start();
-            let close_lb = lb
-                .find(')')
-                .ok_or("kernel __launch_bounds__ missing closing parenthesis")?;
+            let close_lb = lb.find(')').ok_or_else(|| {
+                CudaError::InvalidInput(
+                    "kernel __launch_bounds__ missing closing parenthesis".to_owned(),
+                )
+            })?;
             after = lb[close_lb + 1..].trim_start();
         }
         let after = after
             .strip_prefix("void")
-            .ok_or("expected `void` after `extern \"C\" __global__`")?
+            .ok_or_else(|| {
+                CudaError::InvalidInput(
+                    "expected `void` after `extern \"C\" __global__`".to_owned(),
+                )
+            })?
             .trim_start();
-        let open = after.find('(').ok_or("kernel without parameter list")?;
-        let close = after
-            .find(')')
-            .ok_or("kernel without closing parenthesis")?;
+        let open = after.find('(').ok_or_else(|| {
+            CudaError::InvalidInput("kernel without parameter list".to_owned())
+        })?;
+        let close = after.find(')').ok_or_else(|| {
+            CudaError::InvalidInput("kernel without closing parenthesis".to_owned())
+        })?;
         let name = after[..open].trim().to_owned();
         let mut kinds = Vec::new();
         for decl in after[open + 1..close].split(',') {
@@ -502,15 +513,14 @@ pub fn parse_cu_signatures(src: &str) -> Result<Vec<ParsedKernelSig>, String> {
                 continue;
             }
             let ty = c_param_type(decl);
-            kinds.push(
-                kind_of_c_type(&ty)
-                    .ok_or_else(|| format!("kernel {name}: unsupported type {ty:?}"))?,
-            );
+            kinds.push(kind_of_c_type(&ty).ok_or_else(|| {
+                CudaError::InvalidInput(format!("kernel {name}: unsupported type {ty:?}"))
+            })?);
         }
-        let body_start = after[close..]
-            .find('{')
-            .map(|o| close + o)
-            .ok_or_else(|| format!("kernel {name}: missing body `{{`"))?;
+        let body_start =
+            after[close..].find('{').map(|o| close + o).ok_or_else(|| {
+                CudaError::InvalidInput(format!("kernel {name}: missing body `{{`"))
+            })?;
         let body_end = matching_brace_end(after, body_start)?;
         let direct_body = &after[body_start..body_end];
         let expanded = expand_helpers_transitive(direct_body, &helpers);
@@ -809,12 +819,35 @@ impl<'a> CheckedLaunch<'a> {
         // buffer events, and for lane-batched pointer tables `GpuBatchedResidentCmfd::drop`
         // synchronizes the owning stream before any lane slice can be released.
         unsafe { self.args.launch(cfg) }.map_err(|e| {
-            CudaError::Device(format!("kernel {} launch: {e:?}", self.sig.name))
+            CudaError::Device(format!(
+                "kernel {} launch failed (grid=({},{},{}), block=({},{},{}), \
+                 shared_mem_bytes={}): {e:?}; hint: set ATOME_CUDA_SYNC_CHECK=1 \
+                 for synchronous localization",
+                self.sig.name,
+                cfg.grid_dim.0,
+                cfg.grid_dim.1,
+                cfg.grid_dim.2,
+                cfg.block_dim.0,
+                cfg.block_dim.1,
+                cfg.block_dim.2,
+                cfg.shared_mem_bytes,
+            ))
         })?;
         // ---------------------------------- UNSAFE ---------------------------------- //
         if sync_check_enabled() {
             self.stream.synchronize().map_err(|e| {
-                CudaError::Device(format!("kernel {} sync: {e:?}", self.sig.name))
+                CudaError::Device(format!(
+                    "kernel {} sync failed (grid=({},{},{}), block=({},{},{}), \
+                     shared_mem_bytes={}): {e:?}",
+                    self.sig.name,
+                    cfg.grid_dim.0,
+                    cfg.grid_dim.1,
+                    cfg.grid_dim.2,
+                    cfg.block_dim.0,
+                    cfg.block_dim.1,
+                    cfg.block_dim.2,
+                    cfg.shared_mem_bytes,
+                ))
             })?;
         }
         Ok(())
@@ -897,7 +930,10 @@ mod tests {
             }
         "#;
         let err = parse_cu_signatures(bad).unwrap_err();
-        assert!(err.contains("fail closed"), "unexpected error: {err}");
+        assert!(
+            err.to_string().contains("fail closed"),
+            "unexpected error: {err}"
+        );
 
         // Braces inside comments must not break body parsing.
         let commented = r#"

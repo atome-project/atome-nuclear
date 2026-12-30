@@ -185,6 +185,9 @@ impl CudaRuntime {
             cuda_version,
             total_vram_bytes,
         };
+        if let Some(msg) = info.ecc_warning() {
+            tracing::warn!(ordinal, arch = %info.arch.sm_tag(), "{msg}");
+        }
         Ok(Self { ctx, info })
     }
 

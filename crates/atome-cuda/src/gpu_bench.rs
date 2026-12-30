@@ -841,22 +841,22 @@ where
     }
     stream
         .synchronize()
-        .map_err(|e| CudaError::InvalidInput(format!("bench warmup sync: {e:?}")))?;
+        .map_err(|e| CudaError::Device(format!("bench warmup sync: {e:?}")))?;
     let mut out = Vec::with_capacity(iters);
     for _ in 0..iters {
         let ev_start = stream
             .record_event(Some(cudarc::driver::sys::CUevent_flags::CU_EVENT_DEFAULT))
-            .map_err(|e| CudaError::InvalidInput(format!("bench record start: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench record start: {e:?}")))?;
         f()?;
         let ev_end = stream
             .record_event(Some(cudarc::driver::sys::CUevent_flags::CU_EVENT_DEFAULT))
-            .map_err(|e| CudaError::InvalidInput(format!("bench record end: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench record end: {e:?}")))?;
         ev_end
             .synchronize()
-            .map_err(|e| CudaError::InvalidInput(format!("bench sync end: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench sync end: {e:?}")))?;
         let ms = ev_start
             .elapsed_ms(&ev_end)
-            .map_err(|e| CudaError::InvalidInput(format!("bench elapsed_ms: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench elapsed_ms: {e:?}")))?;
         out.push(f64::from(ms));
     }
     Ok(out)

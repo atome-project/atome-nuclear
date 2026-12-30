@@ -35,6 +35,9 @@ cuda = ["dep:atome-mc-cuda", "atome-mc-cuda/cuda"]
 atome-mc-kernel = { version = "0.1.0", path = "../../../atome-mc/crates/atome-mc-kernel" }
 atome-mc-cuda = { version = "0.2.0", path = "../../../atome-mc/crates/atome-mc-cuda", optional = true }
 sha2 = "0.10"
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
 
 
 # - lints section                                                                      - #
