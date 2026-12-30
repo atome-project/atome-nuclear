@@ -33,7 +33,7 @@ jobs:
           path: atome-mc
       - name: Install system HDF5 and C++20 compiler (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config g++ clang
+        run: sudo apt-get update && sudo apt-get install -y libhdf5-dev hdf5-tools pkg-config g++ clang
       - name: Install pinned clang-format 23.1.0 (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -140,16 +140,25 @@ jobs:
       ATOME_REQUIRE_CXX: "1"
     steps:
       - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - name: Install clang++ (C++20)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
       - name: Verify MoxKCoeffs.v freshness (standalone SHA-256 check)
+        working-directory: atome-nuclear
         run: make export-mox-k-check
       - name: Verify opgraph Flocq export freshness
+        working-directory: atome-nuclear
         run: make export-opgraph-flocq-check
       - name: Clippy & symbolic ExprDag op-graph equivalence on live CUDA kernels
+        working-directory: atome-nuclear
         run: make opgraph
 
   hygiene:
@@ -246,7 +255,7 @@ jobs:
         with:
           repository: atome-project/atome-mc
           path: atome-mc
-      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev hdf5-tools pkg-config
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: llvm-tools-preview

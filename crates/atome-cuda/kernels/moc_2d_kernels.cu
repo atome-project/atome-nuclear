@@ -74,7 +74,9 @@ extern "C" __global__ __launch_bounds__(128) void moc_sweep_ray_batch_f64(
     const atome::f64     weight = ray_weights[r];
     atome::f64           psi    = psi_in[r];
 
-    for (atome::int32_t k = start; k < end; ++k) {
+    const atome::int32_t n_ray_segs = end - start;
+    for (atome::int32_t j = 0; j < n_ray_segs; ++j) {
+        const atome::int32_t k       = start + j;
         const atome::int32_t fsr     = seg_fsr_ids[k];
         const atome::f64     seg_len = seg_lengths[k];
         const atome::f64     sig_t   = fsr_sig_t[fsr];

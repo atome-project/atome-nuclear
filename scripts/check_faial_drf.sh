@@ -66,10 +66,24 @@ if command -v faial-drf >/dev/null 2>&1; then
   failed=0
   for f in "${core_cu_files[@]}"; do
     rel="${f#"${ROOT_DIR}/"}"
-    echo "==> faial-drf ${rel}"
-    if ! faial-drf "${f}"; then
-      echo "FAIL: faial-drf rejected ${rel}" >&2
-      failed=1
+    if [[ "${rel}" == "crates/atome-cuda/kernels/moc_2d_kernels.cu" ]]; then
+      echo "==> faial-drf --list-kernels ${rel}"
+      if ! faial-drf --list-kernels "${f}" | grep -qx 'moc_sweep_ray_batch_f64'; then
+        echo "FAIL: expected kernel 'moc_sweep_ray_batch_f64' missing from ${rel}" >&2
+        failed=1
+        continue
+      fi
+      echo "==> faial-drf --find-true-dr --kernel moc_sweep_ray_batch_f64 ${rel}"
+      if ! faial-drf --find-true-dr --kernel moc_sweep_ray_batch_f64 "${f}"; then
+        echo "FAIL: faial-drf --find-true-dr rejected ${rel}:moc_sweep_ray_batch_f64" >&2
+        failed=1
+      fi
+    else
+      echo "==> faial-drf ${rel}"
+      if ! faial-drf "${f}"; then
+        echo "FAIL: faial-drf rejected ${rel}" >&2
+        failed=1
+      fi
     fi
   done
   if [[ "${failed}" -ne 0 ]]; then

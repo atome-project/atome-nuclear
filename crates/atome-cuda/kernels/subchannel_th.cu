@@ -393,29 +393,35 @@ dev_ross_stoute_h_gap_fast(const atome::f64        t_fo_k,
 [[nodiscard]] __device__ __forceinline__ atome::f64
 dev_warp_reduce_sum(atome::f64 v)
 {
+#if !(defined(__clang__) && defined(__CUDACC__))
     v += __shfl_down_sync(k_full_warp_mask, v, 16U);
     v += __shfl_down_sync(k_full_warp_mask, v, 8U);
     v += __shfl_down_sync(k_full_warp_mask, v, 4U);
     v += __shfl_down_sync(k_full_warp_mask, v, 2U);
     v += __shfl_down_sync(k_full_warp_mask, v, 1U);
+#endif
     return v;
 }
 
 [[nodiscard]] __device__ __forceinline__ atome::f64
 dev_warp_reduce_max(atome::f64 v)
 {
+#if !(defined(__clang__) && defined(__CUDACC__))
     v = fmax(v, __shfl_down_sync(k_full_warp_mask, v, 16U));
     v = fmax(v, __shfl_down_sync(k_full_warp_mask, v, 8U));
     v = fmax(v, __shfl_down_sync(k_full_warp_mask, v, 4U));
     v = fmax(v, __shfl_down_sync(k_full_warp_mask, v, 2U));
     v = fmax(v, __shfl_down_sync(k_full_warp_mask, v, 1U));
+#endif
     return v;
 }
 
 [[nodiscard]] __device__ __forceinline__ atome::f32
 dev_warp_reduce_max_f32(atome::f32 v)
 {
-#ifdef __CUDACC__
+#if defined(__clang__) && defined(__CUDACC__)
+    return v;
+#elif defined(__CUDACC__)
     v = fmaxf(v, __shfl_down_sync(k_full_warp_mask, v, 16U));
     v = fmaxf(v, __shfl_down_sync(k_full_warp_mask, v, 8U));
     v = fmaxf(v, __shfl_down_sync(k_full_warp_mask, v, 4U));

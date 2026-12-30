@@ -218,14 +218,12 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
     const atome::f64* a_vals = zone_vals + val_off;
 
     // Zone-fastest indexing: adjacent warp lanes z, z+1 access adjacent f64s.
-    const auto w_idx =
-        [n_ll, nz_ll, z](const atome::int64_t r,
-                         const atome::int64_t c) -> atome::int64_t {
-        return (r * n_ll + c) * nz_ll + z;
-    };
-    const auto b_idx = [nz_ll, z](const atome::int64_t r) -> atome::int64_t {
-        return r * nz_ll + z;
-    };
+#define CRAM16_W_IDX(r, c)                                                    \
+    (((static_cast<atome::int64_t>(r) * n_ll                                  \
+       + static_cast<atome::int64_t>(c))                                      \
+      * nz_ll)                                                                \
+     + z)
+#define CRAM16_B_IDX(r) ((static_cast<atome::int64_t>(r) * nz_ll) + z)
 
     for (atome::int32_t i = 0; i < n_rows; ++i) {
         state[i] = init_z[i];
@@ -248,12 +246,12 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
                 for (atome::int32_t k = s; k < e; ++k) {
                     const atome::int32_t c = col_idx[k];
                     const atome::f64     v = h_s * a_vals[k];
-                    work_re[w_idx(r, c)] += v;
+                    work_re[CRAM16_W_IDX(r, c)] += v;
                 }
-                const atome::int64_t d_idx = w_idx(r, r);
+                const atome::int64_t d_idx = CRAM16_W_IDX(r, r);
                 work_re[d_idx] -= theta_re;
                 work_im[d_idx] -= theta_im;
-                const atome::int64_t br_idx = b_idx(r);
+                const atome::int64_t br_idx = CRAM16_B_IDX(r);
                 rhs_re[br_idx]              = state[r];
                 rhs_im[br_idx]              = 0.0;
             }
@@ -261,11 +259,11 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
             // Complex Gaussian elimination with partial pivoting (coalesced).
             for (atome::int32_t k = 0; k < n_rows; ++k) {
                 atome::int32_t       piv = k;
-                const atome::int64_t kk0 = w_idx(k, k);
+                const atome::int64_t kk0 = CRAM16_W_IDX(k, k);
                 atome::f64 best = atome::cram16::dev_cmag_safe(work_re[kk0],
                                                                work_im[kk0]);
                 for (atome::int32_t r = k + 1; r < n_rows; ++r) {
-                    const atome::int64_t rk  = w_idx(r, k);
+                    const atome::int64_t rk  = CRAM16_W_IDX(r, k);
                     const atome::f64     mag = atome::cram16::dev_cmag_safe(
                         work_re[rk], work_im[rk]);
                     if (mag > best) {
@@ -275,8 +273,8 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
                 }
                 if (piv != k) {
                     for (atome::int32_t c = k; c < n_rows; ++c) {
-                        const atome::int64_t idx_k = w_idx(k, c);
-                        const atome::int64_t idx_p = w_idx(piv, c);
+                        const atome::int64_t idx_k = CRAM16_W_IDX(k, c);
+                        const atome::int64_t idx_p = CRAM16_W_IDX(piv, c);
                         const atome::f64     tr    = work_re[idx_k];
                         const atome::f64     ti    = work_im[idx_k];
                         work_re[idx_k]             = work_re[idx_p];
@@ -284,8 +282,8 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
                         work_re[idx_p]             = tr;
                         work_im[idx_p]             = ti;
                     }
-                    const atome::int64_t bk = b_idx(k);
-                    const atome::int64_t bp = b_idx(piv);
+                    const atome::int64_t bk = CRAM16_B_IDX(k);
+                    const atome::int64_t bp = CRAM16_B_IDX(piv);
                     const atome::f64     br = rhs_re[bk];
                     const atome::f64     bi = rhs_im[bk];
                     rhs_re[bk]              = rhs_re[bp];
@@ -294,7 +292,7 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
                     rhs_im[bp]              = bi;
                 }
 
-                const atome::int64_t kk = w_idx(k, k);
+                const atome::int64_t kk = CRAM16_W_IDX(k, k);
                 const atome::f64     dr = work_re[kk];
                 const atome::f64     di = work_im[kk];
                 if (!atome::cram16::cram16_isfinite(dr)
@@ -306,11 +304,11 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
                     return;
                 }
 
-                const atome::int64_t bk    = b_idx(k);
+                const atome::int64_t bk    = CRAM16_B_IDX(k);
                 const atome::f64     bk_re = rhs_re[bk];
                 const atome::f64     bk_im = rhs_im[bk];
                 for (atome::int32_t r = k + 1; r < n_rows; ++r) {
-                    const atome::int64_t rk = w_idx(r, k);
+                    const atome::int64_t rk = CRAM16_W_IDX(r, k);
                     const atome::f64     ar = work_re[rk];
                     const atome::f64     ai = work_im[rk];
                     if (ar == 0.0 && ai == 0.0) {
@@ -328,14 +326,14 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
                     work_re[rk] = 0.0;
                     work_im[rk] = 0.0;
                     for (atome::int32_t c = k + 1; c < n_rows; ++c) {
-                        const atome::int64_t rc = w_idx(r, c);
-                        const atome::int64_t kc = w_idx(k, c);
+                        const atome::int64_t rc = CRAM16_W_IDX(r, c);
+                        const atome::int64_t kc = CRAM16_W_IDX(k, c);
                         const atome::f64     kr = work_re[kc];
                         const atome::f64     ki = work_im[kc];
                         work_re[rc] -= (f_re * kr - f_im * ki);
                         work_im[rc] -= (f_re * ki + f_im * kr);
                     }
-                    const atome::int64_t br = b_idx(r);
+                    const atome::int64_t br = CRAM16_B_IDX(r);
                     rhs_re[br] -= (f_re * bk_re - f_im * bk_im);
                     rhs_im[br] -= (f_re * bk_im + f_im * bk_re);
                 }
@@ -343,12 +341,12 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
 
             // Back substitution in place into (rhs_re, rhs_im).
             for (atome::int32_t r = n_rows - 1; r >= 0; --r) {
-                const atome::int64_t br = b_idx(r);
+                const atome::int64_t br = CRAM16_B_IDX(r);
                 atome::f64           sr = rhs_re[br];
                 atome::f64           si = rhs_im[br];
                 for (atome::int32_t c = r + 1; c < n_rows; ++c) {
-                    const atome::int64_t rc  = w_idx(r, c);
-                    const atome::int64_t bc  = b_idx(c);
+                    const atome::int64_t rc  = CRAM16_W_IDX(r, c);
+                    const atome::int64_t bc  = CRAM16_B_IDX(c);
                     const atome::f64     ar  = work_re[rc];
                     const atome::f64     ai  = work_im[rc];
                     const atome::f64     xcr = rhs_re[bc];
@@ -356,7 +354,7 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
                     sr -= (ar * xcr - ai * xci);
                     si -= (ar * xci + ai * xcr);
                 }
-                const atome::int64_t rr = w_idx(r, r);
+                const atome::int64_t rr = CRAM16_W_IDX(r, r);
                 const atome::f64     dr = work_re[rr];
                 const atome::f64     di = work_im[rr];
                 atome::f64           qr = 0.0;
@@ -374,7 +372,7 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
             const atome::f64 a_re = atome::cram16::k_alpha_ipf_re[pole];
             const atome::f64 a_im = atome::cram16::k_alpha_ipf_im[pole];
             for (atome::int32_t i = 0; i < n_rows; ++i) {
-                const atome::int64_t bi = b_idx(i);
+                const atome::int64_t bi = CRAM16_B_IDX(i);
                 state[i] += 2.0 * (a_re * rhs_re[bi] - a_im * rhs_im[bi]);
             }
         }
@@ -390,4 +388,6 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
             }
         }
     }
+#undef CRAM16_W_IDX
+#undef CRAM16_B_IDX
 }

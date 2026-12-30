@@ -74,10 +74,10 @@ constexpr atome::f64 k_scalar_status_breakdown = -1.0;
 [[nodiscard]] __device__ __forceinline__ atome::f64
 sp3_ldcg(const atome::f64* ptr)
 {
-#if defined(__NVCC__) || defined(__CUDACC_RTC__)
-    return __ldcg(ptr);
-#else
+#if defined(__clang__) && defined(__CUDACC__)
     return *ptr;
+#else
+    return __ldcg(ptr);
 #endif
 }
 
@@ -85,11 +85,13 @@ sp3_ldcg(const atome::f64* ptr)
 [[nodiscard]] __device__ __forceinline__ atome::f64
 sp3_warp_reduce_sum(atome::f64 v)
 {
+#if !(defined(__clang__) && defined(__CUDACC__))
     v += __shfl_down_sync(k_full_warp_mask, v, 16U);
     v += __shfl_down_sync(k_full_warp_mask, v, 8U);
     v += __shfl_down_sync(k_full_warp_mask, v, 4U);
     v += __shfl_down_sync(k_full_warp_mask, v, 2U);
     v += __shfl_down_sync(k_full_warp_mask, v, 1U);
+#endif
     return v;
 }
 
