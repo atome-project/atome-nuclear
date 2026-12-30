@@ -63,33 +63,62 @@ check_static_hygiene() {
 
 if command -v faial-drf >/dev/null 2>&1; then
   check_static_hygiene
+  per_kernel_timeout="${FAIAL_KERNEL_TIMEOUT:-25}"
   failed=0
+  passed_cnt=0
+  timeout_cnt=0
+  fail_cnt=0
   for f in "${core_cu_files[@]}"; do
     rel="${f#"${ROOT_DIR}/"}"
+    echo "==> faial-drf --list-kernels ${rel}"
+    listed=()
+    while IFS= read -r k; do
+      if [[ -n "${k}" ]]; then
+        listed+=("${k}")
+      fi
+    done < <(faial-drf --list-kernels "${f}")
+    if [[ "${#listed[@]}" -eq 0 ]]; then
+      echo "FAIL: faial-drf --list-kernels returned empty for ${rel}" >&2
+      failed=1
+      fail_cnt=$((fail_cnt + 1))
+      continue
+    fi
     if [[ "${rel}" == "crates/atome-cuda/kernels/moc_2d_kernels.cu" ]]; then
-      echo "==> faial-drf --list-kernels ${rel}"
-      if ! faial-drf --list-kernels "${f}" | grep -qx 'moc_sweep_ray_batch_f64'; then
+      if ! printf '%s\n' "${listed[@]}" | grep -qx 'moc_sweep_ray_batch_f64'; then
         echo "FAIL: expected kernel 'moc_sweep_ray_batch_f64' missing from ${rel}" >&2
         failed=1
+        fail_cnt=$((fail_cnt + 1))
         continue
       fi
-      echo "==> faial-drf --find-true-dr --kernel moc_sweep_ray_batch_f64 ${rel}"
-      if ! faial-drf --find-true-dr --kernel moc_sweep_ray_batch_f64 "${f}"; then
-        echo "FAIL: faial-drf --find-true-dr rejected ${rel}:moc_sweep_ray_batch_f64" >&2
-        failed=1
-      fi
-    else
-      echo "==> faial-drf ${rel}"
-      if ! faial-drf "${f}"; then
-        echo "FAIL: faial-drf rejected ${rel}" >&2
-        failed=1
-      fi
     fi
+    for k in "${listed[@]}"; do
+      rc=0
+      if [[ "${rel}" == "crates/atome-cuda/kernels/moc_2d_kernels.cu" && "${k}" == "moc_sweep_ray_batch_f64" ]]; then
+        echo "==> faial-drf --find-true-dr --kernel ${k} ${rel} (timeout=${per_kernel_timeout}s)"
+        timeout "${per_kernel_timeout}" faial-drf --find-true-dr --kernel "${k}" "${f}" || rc=$?
+      else
+        echo "==> faial-drf --kernel ${k} ${rel} (timeout=${per_kernel_timeout}s)"
+        timeout "${per_kernel_timeout}" faial-drf --kernel "${k}" "${f}" || rc=$?
+      fi
+      if [[ "${rc}" -eq 0 ]]; then
+        echo "SUMMARY PASS    ${rel}:${k}"
+        passed_cnt=$((passed_cnt + 1))
+      elif [[ "${rc}" -eq 124 ]]; then
+        echo "SUMMARY TIMEOUT ${rel}:${k} (>${per_kernel_timeout}s)" >&2
+        timeout_cnt=$((timeout_cnt + 1))
+        failed=1
+      else
+        echo "SUMMARY FAIL    ${rel}:${k} (rc=${rc})" >&2
+        fail_cnt=$((fail_cnt + 1))
+        failed=1
+      fi
+    done
   done
+  echo "SUMMARY TOTAL: pass=${passed_cnt} timeout=${timeout_cnt} fail=${fail_cnt}"
   if [[ "${failed}" -ne 0 ]]; then
     exit 1
   fi
-  echo "PASS: faial-drf verified ${#core_cu_files[@]} core .cu file(s); static hygiene verified ${#all_cu_files[@]}/${#all_cu_files[@]}."
+  echo "PASS: faial-drf verified ${passed_cnt} kernel(s) across ${#core_cu_files[@]} core .cu file(s); static hygiene verified ${#all_cu_files[@]}/${#all_cu_files[@]}."
   exit 0
 fi
 

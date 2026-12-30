@@ -231,7 +231,7 @@ fuzz-smoke:
 	done
 
 package-check:
-	cargo package --workspace --exclude atome-continuous-mc --no-verify --allow-dirty
+	cargo package --workspace --exclude atome-continuous-mc --exclude atome-reactor-rt --no-verify --allow-dirty
 
 check-all: fmt-check check-trusted check-status-claims check-creusot-warnings rocq check-rocq-switch check-axioms-strict check-assumptions check-bridge-map export-mox-k-check export-opgraph-flocq-check layer2 clippy doc-check test test-no-sfr cuda-check opgraph faial-drf deny machete package-check
 

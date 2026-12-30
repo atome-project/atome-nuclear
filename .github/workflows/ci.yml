@@ -117,7 +117,7 @@ jobs:
           EOF
       - working-directory: atome-nuclear
         run: |
-          make creusot
+          cargo creusot --replay -j 2 -p atome-nuclear-kernel || cargo creusot -j 2 -p atome-nuclear-kernel
           make check-creusot-warnings
           make layer2
 
