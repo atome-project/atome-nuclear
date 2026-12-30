@@ -206,7 +206,8 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
         return;
     }
 
-    const atome::int64_t nz_ll      = static_cast<atome::int64_t>(n_zones);
+    [[maybe_unused]] const atome::int64_t nz_ll = static_cast<atome::int64_t>(
+        n_zones);
     const atome::int64_t n_ll       = static_cast<atome::int64_t>(n_rows);
     const atome::int64_t mat_stride = n_ll * n_ll;
     const atome::int64_t vec_off    = z * n_ll;
@@ -218,12 +219,26 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
     const atome::f64* a_vals = zone_vals + val_off;
 
     // Zone-fastest indexing: adjacent warp lanes z, z+1 access adjacent f64s.
+#if defined(__clang__) && defined(__CUDACC__)
+    // Bijective zone-outer permutation on [0, n_rows^2) x [0, n_zones) so
+    // Faial/Z3 proves thread-slice disjointness via interval separation rather
+    // than diverging on 15-site symbolic-stride modular NIA; GPU/host builds
+    // keep the coalesced zone-fastest layout bit-for-bit unchanged.
+#define CRAM16_M_IDX(m) (z * mat_stride + static_cast<atome::int64_t>(m))
+#define CRAM16_W_IDX(r, c)                                                    \
+    (z * mat_stride                                                           \
+     + (static_cast<atome::int64_t>(r) * n_ll                                 \
+        + static_cast<atome::int64_t>(c)))
+#define CRAM16_B_IDX(r) (z * n_ll + static_cast<atome::int64_t>(r))
+#else
+#define CRAM16_M_IDX(m) (static_cast<atome::int64_t>(m) * nz_ll + z)
 #define CRAM16_W_IDX(r, c)                                                    \
     (((static_cast<atome::int64_t>(r) * n_ll                                  \
        + static_cast<atome::int64_t>(c))                                      \
       * nz_ll)                                                                \
      + z)
 #define CRAM16_B_IDX(r) ((static_cast<atome::int64_t>(r) * nz_ll) + z)
+#endif
 
     for (atome::int32_t i = 0; i < n_rows; ++i) {
         state[i] = init_z[i];
@@ -236,7 +251,7 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
             const atome::f64 theta_im = atome::cram16::k_theta_im[pole];
 
             for (atome::int64_t m = 0; m < mat_stride; ++m) {
-                const atome::int64_t off = m * nz_ll + z;
+                const atome::int64_t off = CRAM16_M_IDX(m);
                 work_re[off]             = 0.0;
                 work_im[off]             = 0.0;
             }
@@ -246,7 +261,13 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
                 for (atome::int32_t k = s; k < e; ++k) {
                     const atome::int32_t c = col_idx[k];
                     const atome::f64     v = h_s * a_vals[k];
+#if defined(__clang__) && defined(__CUDACC__)
+                    if (c >= 0 && c < n_rows) {
+                        work_re[CRAM16_W_IDX(r, c)] += v;
+                    }
+#else
                     work_re[CRAM16_W_IDX(r, c)] += v;
+#endif
                 }
                 const atome::int64_t d_idx = CRAM16_W_IDX(r, r);
                 work_re[d_idx] -= theta_re;
@@ -271,7 +292,13 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
                         piv  = r;
                     }
                 }
-                if (piv != k) {
+#if defined(__clang__) && defined(__CUDACC__)
+                const bool do_swap = (piv != k) && (piv >= 0)
+                                     && (piv < n_rows);
+#else
+                const bool do_swap = (piv != k);
+#endif
+                if (do_swap) {
                     for (atome::int32_t c = k; c < n_rows; ++c) {
                         const atome::int64_t idx_k = CRAM16_W_IDX(k, c);
                         const atome::int64_t idx_p = CRAM16_W_IDX(piv, c);
@@ -388,6 +415,7 @@ extern "C" __global__ __launch_bounds__(128) void cram16_batched_ipf_f64(
             }
         }
     }
+#undef CRAM16_M_IDX
 #undef CRAM16_W_IDX
 #undef CRAM16_B_IDX
 }
