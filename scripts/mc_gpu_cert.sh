@@ -133,7 +133,7 @@ for cu in "${KERNELS[@]}"; do
 done
 
 echo "=== [2/5] Live-GPU tests & parity-gpu ==="
-(cd "${MC_DIR}" && ATOME_REQUIRE_GPU=1 cargo test -p atome-mc-cuda --features cuda --release --locked) \
+(cd "${MC_DIR}" && ATOME_REQUIRE_GPU=1 cargo test -p atome-mc-cuda --features cuda --release) \
   2>&1 | tee "${OUT_DIR}/logs/stage2_mc_cuda_tests.log"
 rec "stage2" "atome_mc_cuda_tests" "PASS" "ATOME_REQUIRE_GPU=1"
 
@@ -225,7 +225,7 @@ rec "stage4" "tier123_decks" "PASS" "${#DECKS[@]}_decks"
 
 echo "=== [5a/5] atome-mc-cuda substrate microbench (mc_cuda_bench) ==="
 (cd "${MC_DIR}" && RUSTFLAGS="-C target-cpu=native ${RUSTFLAGS:-}" \
-  cargo bench -p atome-mc-cuda --bench mc_cuda_bench --locked) \
+  cargo bench -p atome-mc-cuda --bench mc_cuda_bench) \
   2>&1 | tee "${OUT_DIR}/mc_cuda_bench.log"
 rec "stage5" "mc_cuda_bench" "PASS" "mc_cuda_bench.log"
 
