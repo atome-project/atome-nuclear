@@ -1505,12 +1505,8 @@ fn run_parity_gpu_cmd(
             kind: EstimatorKind::Collision,
         },
     ];
-    let mut cpu = CpuTransport::new();
-    for t in &tallies {
-        cpu.register_tally(t).map_err(|e| format!("reg: {e}"))?;
-    }
-    let cpu_s = cpu
-        .run_fixed_source(&ctx)
+    let (cpu_s, _) = atome_continuous_mc::gpu::queues::CanonicalCpuReference
+        .run_fixed_source(&ctx, &tallies)
         .map_err(|e| format!("cpu: {e}"))?;
     let rt = CudaRuntime::try_init(0).map_err(|e| format!("cuda init: {e}"))?;
     let cache = PtxDiskCache::from_env_or_temp("atome_cont_mc_parity");

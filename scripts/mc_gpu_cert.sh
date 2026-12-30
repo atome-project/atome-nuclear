@@ -190,6 +190,7 @@ DECKS=(
   fusion-dt-lipb fusion-dt-ceramic
 )
 rm -f "${OUT_DIR}/tier123_gpu.csv"
+SCALING_BUNDLE_FLAG=(${BUNDLE_FLAG[@]+"${BUNDLE_FLAG[@]}"})
 for deck in "${DECKS[@]}"; do
   deck_log="${OUT_DIR}/logs/stage4_${deck}.log"
   if [[ -n "${BUNDLE}" ]]; then
@@ -204,6 +205,9 @@ for deck in "${DECKS[@]}"; do
       rec "stage4" "deck_${deck}" "PASS_BUNDLE" "${deck}_bundle"
     elif grep -Eqi 'nuclide|missing|not found|absent|bundle' "${deck_log}"; then
       echo "WARN: deck '${deck}' failed against bundle (likely missing nuclide); retrying with toy XS" | tee -a "${deck_log}"
+      if [[ "${deck}" == "spx-cmp-het" ]]; then
+        SCALING_BUNDLE_FLAG=()
+      fi
       "${BIN}" run --deck "${deck}" --backend gpu \
         --histories 10000 --batches 12 --inactive 2 --seed 42 \
         --physics ce --order energy --out-csv "${OUT_DIR}/tier123_gpu.csv" \
@@ -230,7 +234,7 @@ echo "=== [5a/5] atome-mc-cuda substrate microbench (mc_cuda_bench) ==="
 rec "stage5" "mc_cuda_bench" "PASS" "mc_cuda_bench.log"
 
 echo "=== [5b/5] Scaling sweep & energy-sort ablation ==="
-"${BIN}" bench-scaling --deck spx-cmp-het "${BUNDLE_FLAG[@]}" --backend gpu \
+"${BIN}" bench-scaling --deck spx-cmp-het ${SCALING_BUNDLE_FLAG[@]+"${SCALING_BUNDLE_FLAG[@]}"} --backend gpu \
   --counts "${COUNTS}" --batches 8 --inactive 2 --seed 42 --order both \
   --out-csv "${OUT_DIR}/scaling_ablation.csv" \
   2>&1 | tee "${OUT_DIR}/logs/stage5_scaling.log"
@@ -238,7 +242,7 @@ rec "stage5" "scaling_ablation" "PASS" "${COUNTS}"
 
 if command -v ncu >/dev/null 2>&1; then
   ncu --csv --page raw --set basic \
-    "${BIN}" run --deck spx-cmp-het "${BUNDLE_FLAG[@]}" --backend gpu \
+    "${BIN}" run --deck spx-cmp-het ${SCALING_BUNDLE_FLAG[@]+"${SCALING_BUNDLE_FLAG[@]}"} --backend gpu \
     --histories 10000 --batches 2 --inactive 0 --seed 42 --physics ce --order energy \
     > "${OUT_DIR}/ncu_mc_roofline.csv" 2>&1 || true
   rec "stage5" "ncu_roofline" "PASS" "ncu_mc_roofline.csv"

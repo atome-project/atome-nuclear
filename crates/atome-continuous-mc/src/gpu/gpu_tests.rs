@@ -753,7 +753,7 @@ fn gpu_collision_matches_cpu_bit_exact() -> Result<(), McError> {
 fn gpu_persistent_fixed_source_slab_matches_cpu_parity() -> Result<(), McError> {
     use crate::data::toy;
     use crate::gpu::device::GpuTransportEngine;
-    use crate::gpu::queues::EventRunOptions;
+    use crate::gpu::queues::{CanonicalCpuReference, EventRunOptions};
     use crate::transport::history::{
         CpuTransport, PhysicsMode, RunConfig, TransportContext,
     };
@@ -801,6 +801,10 @@ fn gpu_persistent_fixed_source_slab_matches_cpu_parity() -> Result<(), McError> 
             kind: EstimatorKind::Collision,
         },
     ];
+    let (canon_sum, _) = CanonicalCpuReference
+        .run_fixed_source(&ctx, &tallies)
+        .map_err(|e| McError::Launch(format!("canon cpu run: {e}")))?;
+
     let mut cpu = CpuTransport::new();
     for t in &tallies {
         cpu.register_tally(t)
@@ -824,18 +828,35 @@ fn gpu_persistent_fixed_source_slab_matches_cpu_parity() -> Result<(), McError> 
         )
         .map_err(|e| McError::Launch(format!("gpu run: {e}")))?;
 
+    assert_eq!(gpu_run.summary.histories, canon_sum.histories);
+    assert_eq!(gpu_run.summary.leaked, canon_sum.leaked);
+    assert_eq!(gpu_run.summary.absorbed, canon_sum.absorbed);
+    let max_ulp =
+        f64_ulp_diff(gpu_run.summary.leakage_fraction, canon_sum.leakage_fraction);
+    log_ulp("persistent_slab", "leakage_fraction_canon", max_ulp);
+    assert!(max_ulp <= 2, "leakage_fraction canon max_ulp={max_ulp}");
+    assert_eq!(gpu_run.summary.tallies.len(), canon_sum.tallies.len());
+    for (gt, ct) in gpu_run.summary.tallies.iter().zip(&canon_sum.tallies) {
+        let u = f64_ulp_diff(gt.mean, ct.mean);
+        log_ulp("persistent_slab", &format!("{:?}_mean_canon", gt.kind), u);
+        assert!(u <= 2, "tally {:?} mean canon max_ulp={u}", gt.kind);
+    }
+
     assert_eq!(gpu_run.summary.histories, cpu_sum.histories);
     assert_eq!(gpu_run.summary.leaked, cpu_sum.leaked);
     assert_eq!(gpu_run.summary.absorbed, cpu_sum.absorbed);
-    let max_ulp =
+    let ser_leak_ulp =
         f64_ulp_diff(gpu_run.summary.leakage_fraction, cpu_sum.leakage_fraction);
-    log_ulp("persistent_slab", "leakage_fraction", max_ulp);
-    assert!(max_ulp <= 2, "leakage_fraction max_ulp={max_ulp}");
+    log_ulp("persistent_slab", "leakage_fraction_serial", ser_leak_ulp);
+    assert_eq!(
+        ser_leak_ulp, 0,
+        "leakage_fraction serial max_ulp={ser_leak_ulp}"
+    );
     assert_eq!(gpu_run.summary.tallies.len(), cpu_sum.tallies.len());
     for (gt, ct) in gpu_run.summary.tallies.iter().zip(&cpu_sum.tallies) {
         let u = f64_ulp_diff(gt.mean, ct.mean);
-        log_ulp("persistent_slab", &format!("{:?}_mean", gt.kind), u);
-        assert!(u <= 2, "tally {:?} mean max_ulp={u}", gt.kind);
+        log_ulp("persistent_slab", &format!("{:?}_mean_serial", gt.kind), u);
+        assert!(u <= 32, "tally {:?} mean serial max_ulp={u}", gt.kind);
     }
     Ok(())
 }
