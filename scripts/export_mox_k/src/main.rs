@@ -85,7 +85,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut hex = String::with_capacity(64);
     for b in digest {
-        write!(hex, "{b:02x}").expect("write hex byte");
+        let _ = write!(hex, "{b:02x}");
     }
     hex
 }
@@ -143,54 +143,50 @@ fn eval_clenshaw(c: &[f64; DEG_P1], u: f64) -> f64 {
 
 /// Renders the generated `rocq/theories/MoxKCoeffs.v` module containing exact dyadic
 /// `(m, e)` pairs, the SHA-256 digest header, and structural length lemmas.
-fn render_mox_k_v(coeffs: &[[f64; DEG_P1]; N_PANELS], digest: &str) -> String {
+fn render_mox_k_v(
+    coeffs: &[[f64; DEG_P1]; N_PANELS],
+    digest: &str,
+) -> Result<String, core::fmt::Error> {
     let mut out = String::new();
-    writeln!(out, "(* SPDX-License-Identifier: MIT *)").unwrap();
-    writeln!(out, "(* GENERATED FILE -- do not edit by hand. *)").unwrap();
+    writeln!(out, "(* SPDX-License-Identifier: MIT *)")?;
+    writeln!(out, "(* GENERATED FILE -- do not edit by hand. *)")?;
     writeln!(
         out,
         "(* Source : Carbajo (2001) fresh-MOX Chebyshev table (scripts/export_mox_k) *)"
-    )
-    .unwrap();
+    )?;
     writeln!(
         out,
         "(* State  : x_stoich = 0.02, p_porosity = 0.05, bu_gwd_thm = 0.0 *)"
-    )
-    .unwrap();
+    )?;
     writeln!(
         out,
         "(* Domain : [298.15, 3100.0] K, 64 uniform panels, degree 9 (10 coeffs/panel) *)"
-    )
-    .unwrap();
-    writeln!(out, "(* SHA256 (640 x f64 LE bytes): {digest} *)").unwrap();
+    )?;
+    writeln!(out, "(* SHA256 (640 x f64 LE bytes): {digest} *)")?;
     writeln!(
         out,
         "(* Regenerate via: cargo run --manifest-path scripts/export_mox_k/Cargo.toml *)"
-    )
-    .unwrap();
-    writeln!(out).unwrap();
-    writeln!(out, "From Stdlib Require Import Utf8 ZArith List.").unwrap();
-    writeln!(out, "Import ListNotations.").unwrap();
-    writeln!(out, "Open Scope Z_scope.").unwrap();
-    writeln!(out).unwrap();
+    )?;
+    writeln!(out)?;
+    writeln!(out, "From Stdlib Require Import Utf8 ZArith List.")?;
+    writeln!(out, "Import ListNotations.")?;
+    writeln!(out, "Open Scope Z_scope.")?;
+    writeln!(out)?;
     writeln!(
         out,
         "(* - constants section                                                      - *)"
-    )
-    .unwrap();
-    writeln!(out).unwrap();
+    )?;
+    writeln!(out)?;
     writeln!(
         out,
         "(* Exact IEEE-754 binary64 encoding: (m, e) represents m * 2^e bit-for-bit. *)"
-    )
-    .unwrap();
+    )?;
     writeln!(
         out,
         "Definition mox_k_panels_dyadic : list (list (Z * Z)) := ["
-    )
-    .unwrap();
+    )?;
     for (p, row) in coeffs.iter().enumerate() {
-        write!(out, "  [ ").unwrap();
+        write!(out, "  [ ")?;
         for (k, &v) in row.iter().enumerate() {
             let (m, e) = f64_to_exact_dyadic(v);
             verify_roundtrip(v, m, e);
@@ -205,44 +201,39 @@ fn render_mox_k_v(coeffs: &[[f64; DEG_P1]; N_PANELS], digest: &str) -> String {
             } else {
                 format!("{e}")
             };
-            write!(out, "({ms}, {es}){sep}").unwrap();
+            write!(out, "({ms}, {es}){sep}")?;
         }
         let end = if p + 1 == N_PANELS { " ]" } else { " ];" };
-        writeln!(out, "{end}").unwrap();
+        writeln!(out, "{end}")?;
     }
-    writeln!(out, "].").unwrap();
-    writeln!(out).unwrap();
+    writeln!(out, "].")?;
+    writeln!(out)?;
     writeln!(
         out,
         "(* - lemmas section                                                         - *)"
-    )
-    .unwrap();
-    writeln!(out).unwrap();
+    )?;
+    writeln!(out)?;
     writeln!(
         out,
         "(* Structural check: table contains exactly 64 uniform temperature panels. *)"
-    )
-    .unwrap();
+    )?;
     writeln!(
         out,
         "Lemma mox_k_coeffs_panel_count : length mox_k_panels_dyadic = 64%nat."
-    )
-    .unwrap();
-    writeln!(out, "Proof. reflexivity. Qed.").unwrap();
-    writeln!(out).unwrap();
+    )?;
+    writeln!(out, "Proof. reflexivity. Qed.")?;
+    writeln!(out)?;
     writeln!(
         out,
         "(* Structural check: every panel contains degree-9 + 1 = 10 coefficients. *)"
-    )
-    .unwrap();
-    writeln!(out, "Lemma mox_k_coeffs_all_len10 :").unwrap();
+    )?;
+    writeln!(out, "Lemma mox_k_coeffs_all_len10 :")?;
     writeln!(
         out,
         "  Forall (λ row, length row = 10%nat) mox_k_panels_dyadic."
-    )
-    .unwrap();
-    writeln!(out, "Proof. repeat constructor. Qed.").unwrap();
-    out
+    )?;
+    writeln!(out, "Proof. repeat constructor. Qed.")?;
+    Ok(out)
 }
 
 // - main section                                                                     - //
@@ -278,7 +269,13 @@ fn main() -> ExitCode {
         }
     }
     let digest = sha256_hex(&raw_bytes);
-    let expected = render_mox_k_v(&coeffs, &digest);
+    let expected = match render_mox_k_v(&coeffs, &digest) {
+        Ok(text) => text,
+        Err(err) => {
+            eprintln!("FAIL: cannot format MoxKCoeffs.v: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     let out_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../rocq/theories/MoxKCoeffs.v");
@@ -306,7 +303,10 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    fs::write(&out_path, expected).expect("write MoxKCoeffs.v");
+    if let Err(err) = fs::write(&out_path, expected) {
+        eprintln!("FAIL: cannot write {}: {err}", out_path.display());
+        return ExitCode::FAILURE;
+    }
     println!(
         "Wrote {} (64 panels x 10 coeffs, sha256={digest})",
         out_path.display()

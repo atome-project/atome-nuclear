@@ -6,7 +6,10 @@
 //! with zero commutativity, associativity, or FMA folding so every C++20 `.cu`
 //! kernel matches its Rust mirror DAG character-for-character.
 
-#![allow(clippy::neg_cmp_op_on_partial_ord)]
+#![allow(
+    clippy::neg_cmp_op_on_partial_ord,
+    reason = "symbolic opgraph mirrors must preserve exact C++ comparison tokens"
+)]
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -378,7 +381,10 @@ impl DagArena {
         let mut remap = vec![UNVISITED; self.nodes.len()];
         let mut next_local = 0_u32;
 
-        #[allow(clippy::too_many_arguments)]
+        #[allow(
+            clippy::too_many_arguments,
+            reason = "DAG emitter helper mirrors explicit node edge fields"
+        )]
         fn emit(
             nodes: &[Node],
             input_labels: &[Arc<str>],
@@ -528,7 +534,10 @@ impl DagArena {
             lid
         }
 
-        #[allow(clippy::too_many_arguments)]
+        #[allow(
+            clippy::too_many_arguments,
+            reason = "unary op emitter helper carries trace metadata"
+        )]
         fn emit_unary(
             name: &str,
             nodes: &[Node],
@@ -545,7 +554,10 @@ impl DagArena {
             lid
         }
 
-        #[allow(clippy::too_many_arguments)]
+        #[allow(
+            clippy::too_many_arguments,
+            reason = "binary op emitter helper carries operand and trace metadata"
+        )]
         fn emit_binary(
             name: &str,
             nodes: &[Node],
@@ -659,7 +671,11 @@ impl Real64 {
 
     /// Truncates concrete non-negative finite value to `u32` (matches C++ cast).
     pub fn to_u32(self) -> u32 {
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "exact mirror of CUDA double-to-uint32 conversion"
+        )]
         {
             self.val as u32
         }
@@ -678,7 +694,10 @@ impl PartialEq for Real64 {
         r
     }
 
-    #[allow(clippy::partialeq_ne_impl)]
+    #[allow(
+        clippy::partialeq_ne_impl,
+        reason = "must record '!' branch token explicitly to match C++ operator!="
+    )]
     fn ne(&self, other: &Self) -> bool {
         let r = self.val != other.val;
         with_arena_mut(|a| a.record_branch('!', r));
@@ -693,7 +712,10 @@ impl PartialEq<f64> for Real64 {
         r
     }
 
-    #[allow(clippy::partialeq_ne_impl)]
+    #[allow(
+        clippy::partialeq_ne_impl,
+        reason = "must record '!' branch token explicitly to match C++ operator!="
+    )]
     fn ne(&self, other: &f64) -> bool {
         let r = self.val != *other;
         with_arena_mut(|a| a.record_branch('!', r));
@@ -708,7 +730,10 @@ impl PartialEq<Real64> for f64 {
         r
     }
 
-    #[allow(clippy::partialeq_ne_impl)]
+    #[allow(
+        clippy::partialeq_ne_impl,
+        reason = "must record '!' branch token explicitly to match C++ operator!="
+    )]
     fn ne(&self, other: &Real64) -> bool {
         let r = *self != other.val;
         with_arena_mut(|a| a.record_branch('!', r));
@@ -965,7 +990,10 @@ fn clamp_unit(x: Real64) -> Real64 {
 // - kernel mirrors section                                                           - //
 
 /// Exact Rust mirror of `crates/atome-mc-cuda/kernels/xs_lookup.cu::xs_lookup`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact xs_lookup CUDA kernel parameter list"
+)]
 pub fn xs_lookup_mirror(
     queue_in: &[u32],
     bank_energy: &[Real64],
@@ -1063,7 +1091,10 @@ pub fn xs_lookup_mirror(
 }
 
 /// Exact Rust mirror of `crates/atome-mc-cuda/kernels/xs_lookup.cu::xs_lookup_hashed`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact xs_lookup_hashed CUDA kernel parameter list"
+)]
 pub fn xs_lookup_hashed_mirror(
     queue_in: &[u32],
     bank_energy: &[Real64],
@@ -1196,7 +1227,10 @@ pub fn xs_lookup_hashed_mirror(
 }
 
 /// Exact Rust mirror of `crates/atome-mc-cuda/kernels/advance_track.cu::advance_track`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact advance_track CUDA kernel parameter list"
+)]
 pub fn advance_track_mirror(
     queue_in: &[u32],
     mut bx: Vec<Real64>,
@@ -1322,7 +1356,10 @@ pub fn advance_track_mirror(
 }
 
 /// Exact Rust mirror of `crates/atome-mc-cuda/kernels/surface_cross.cu::surface_cross`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact surface_cross CUDA kernel parameter list"
+)]
 pub fn surface_cross_mirror(
     queue_in: &[u32],
     mut bx: Vec<Real64>,
@@ -1427,7 +1464,10 @@ pub fn surface_cross_mirror(
 }
 
 /// Exact Rust mirror of `crates/atome-mc-cuda/kernels/collision.cu::collision`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact collision CUDA kernel parameter list"
+)]
 pub fn collision_mirror(
     queue_in: &[u32],
     mut bu: Vec<Real64>,

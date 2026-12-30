@@ -235,8 +235,8 @@ pub const WILKS_95_95_MIN_SAMPLES: usize = 59;
 /// **Planned reuse (MC-1b):** once the `atome-kernel` dependency
 /// activates, delegate to the Creusot-verified `atome_kernel::wilks`
 /// module (contract C20: `WILKS_95_95_SIZES = [59, 93, 124]`,
-/// order-1..3 and two-sided bounds) per TODO Track 1, keeping this
-/// zero-dep formula as the offline fallback.
+/// order-1..3 and two-sided bounds), keeping this zero-dep formula
+/// as the offline fallback.
 ///
 /// ```
 /// use atome_continuous_mc::transport::tally::wilks_upper_bound;

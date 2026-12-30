@@ -54,6 +54,8 @@ pub struct SubchannelConfig {
     pub pin_cfg: PinSolverConfig,
     /// Whether to solve all explicit radial pins (`271` MOX / `91` RB) per axial plane.
     pub solve_all_pins: bool,
+    /// Multiplicative sensitivity scale on liquid-sodium wall heat-transfer coefficient (`1.0`).
+    pub h_conv_scale: f64,
 }
 
 impl Default for SubchannelConfig {
@@ -67,6 +69,7 @@ impl Default for SubchannelConfig {
             max_layer_iters: 2048,
             pin_cfg: PinSolverConfig::default(),
             solve_all_pins: true,
+            h_conv_scale: 1.0,
         }
     }
 }
@@ -756,6 +759,7 @@ fn eval_pin_layer_h_conv(
     p_ref: Pascal,
     t_na_pin: &[f64],
     rho_na_sub: &[f64],
+    h_conv_scale: f64,
 ) -> Result<Vec<f64>, ThError> {
     let n_pins = spec.graph.n_pins;
     let n_axial = spec.dz_m.len();
@@ -776,7 +780,7 @@ fn eval_pin_layer_h_conv(
             k_na,
             spec.graph.bundle.d_h_m,
         )?;
-        *h_slot = h_c;
+        *h_slot = h_c * h_conv_scale;
     }
     Ok(h_conv_layer)
 }
@@ -827,8 +831,15 @@ fn gather_pin_coolant_and_solve_pins(
         });
     }
 
-    let h_conv_layer =
-        eval_pin_layer_h_conv(spec, eos, mdot_sa_kg_s, p_ref, &t_na_pin, rho_na_sub)?;
+    let h_conv_layer = eval_pin_layer_h_conv(
+        spec,
+        eos,
+        mdot_sa_kg_s,
+        p_ref,
+        &t_na_pin,
+        rho_na_sub,
+        cfg.h_conv_scale,
+    )?;
     let h_conv_prev_layer = match prev_step {
         Some((prev_sol, _, _)) => Some(eval_pin_layer_h_conv(
             spec,
@@ -837,6 +848,7 @@ fn gather_pin_coolant_and_solve_pins(
             p_ref,
             &prev_sol.t_na_pin_k,
             &prev_sol.rho_na_sub_kg_m3,
+            cfg.h_conv_scale,
         )?),
         None => None,
     };
@@ -1283,6 +1295,12 @@ fn solve_subchannel_assembly_impl(
     prev_step: Option<(&SubchannelAssemblySolution, Option<&[f64]>, f64)>,
     cfg: &SubchannelConfig,
 ) -> Result<SubchannelAssemblySolution, ThError> {
+    if !cfg.h_conv_scale.is_finite() || cfg.h_conv_scale <= 0.0 {
+        return Err(ThError::InvalidInput(format!(
+            "invalid h_conv_scale={}",
+            cfg.h_conv_scale
+        )));
+    }
     validate_assembly_spec(spec)?;
     let n_sub = spec.graph.n_sub;
     let n_pins = spec.graph.n_pins;

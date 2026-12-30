@@ -63,8 +63,7 @@ fn build_harness() -> PathBuf {
     BIN.get_or_init(|| {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let kernels = root.join("../kernels");
-        let core_kernels =
-            root.join("../../../../atome-mc/crates/atome-mc-cuda/kernels");
+        let core_kernels = root.join("../../../../atome-mc/crates/atome-mc-cuda/kernels");
         assert!(
             kernels.is_dir(),
             "nuclear CUDA kernels not found at {}",

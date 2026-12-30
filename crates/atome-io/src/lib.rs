@@ -1403,9 +1403,9 @@ pub fn load_openmc_tally(
         let (k_combined, k_std, raw_opt) = read_single_openmc_raw(path, tally_id)?;
         let tally_opt = match raw_opt {
             None => None,
-            Some((n_real_u, n_bins, n_scores, raw)) => {
-                Some(finalize_openmc_tally(n_real_u, n_bins, n_scores, &raw, tally_id)?)
-            }
+            Some((n_real_u, n_bins, n_scores, raw)) => Some(finalize_openmc_tally(
+                n_real_u, n_bins, n_scores, &raw, tally_id,
+            )?),
         };
         return Ok((k_combined, k_std, tally_opt));
     }

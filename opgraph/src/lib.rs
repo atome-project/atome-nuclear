@@ -372,7 +372,10 @@ impl DagArena {
         }
         let mut remap = vec![UNVISITED; self.nodes.len()];
         let mut next_local = 0_u32;
-        #[allow(clippy::too_many_arguments)]
+        #[allow(
+            clippy::too_many_arguments,
+            reason = "DAG emitter helper mirrors explicit node edge fields"
+        )]
         fn emit(
             nodes: &[Node],
             input_labels: &[Arc<str>],
@@ -1105,7 +1108,10 @@ fn cmag_safe(re: Real64, im: Real64) -> Real64 {
 
 /// Exact symbolic mirror of `cram16_batched_ipf_f64` from `cram16_batched.cu`
 /// (single substep, single cycle).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact cram16_batched_ipf CUDA kernel parameter list"
+)]
 pub fn cram16_batched_ipf_mirror(
     n_zones: usize,
     n_rows: usize,
@@ -1627,7 +1633,10 @@ fn diag_acc_to_f64(acc: i64) -> f64 {
 
 /// Rust mirror of `atg_ozaki_gemm_batched_s8_f64` (and tiled MMA variant) from
 /// `atg_int8_kernels.cu`, returning `(c_out, max_acc_out)`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact atg_ozaki_gemm CUDA kernel parameter list"
+)]
 pub fn atg_ozaki_gemm_mirror(
     batch: usize,
     m: usize,
@@ -1776,7 +1785,10 @@ pub fn sp3_extract_diag_inv_f64_mirror(
 }
 
 /// Rust mirror of `sp3_group_scatter_rhs_f64` from `sp3_bsr_kernels.cu`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact sp3_group_scatter_rhs_f64 CUDA kernel parameter list"
+)]
 pub fn sp3_group_scatter_rhs_f64_mirror(
     n_cells: usize,
     n_groups: usize,
@@ -1993,7 +2005,10 @@ fn sp3_guard_running(scalars: &[Real64], n_threads: usize) -> bool {
 }
 
 /// Exact symbolic mirror of `sp3_pcg_init_res_precond_f64_f64`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact sp3_pcg_init_res_precond_f64_f64 CUDA kernel params"
+)]
 pub fn sp3_pcg_init_res_precond_f64_f64_mirror(
     n_cells: usize,
     cold_start: bool,
@@ -2104,7 +2119,10 @@ pub fn sp3_pcg_init_scalars_tol_f64_mirror(
 }
 
 /// Exact symbolic mirror of `sp3_bsr2x2_spmv_and_dot_dev_f64`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact sp3_bsr2x2_spmv_and_dot_dev_f64 CUDA kernel params"
+)]
 pub fn sp3_bsr2x2_spmv_and_dot_dev_f64_mirror(
     n_cells: usize,
     grid: usize,
@@ -2172,7 +2190,10 @@ pub fn sp3_pcg_finalize_alpha_f64_mirror(
 
 /// Exact symbolic mirror of `sp3_bsr2x2_spmv_dot_alpha_f64` (canonical ascending last-block
 /// reduction matching any permuted CTA arrival order).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact sp3_bsr2x2_spmv_dot_alpha_f64 CUDA kernel params"
+)]
 pub fn sp3_bsr2x2_spmv_dot_alpha_f64_mirror(
     n_cells: usize,
     grid: usize,
@@ -2212,7 +2233,10 @@ pub fn sp3_bsr2x2_spmv_dot_alpha_f64_mirror(
 
 /// Exact symbolic mirror of `sp3_compact_spmv_dot_alpha_f64` (used per enabled lane by
 /// `sp3_compact_spmv_dot_alpha_lanes_f64`).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact sp3_compact_spmv_dot_alpha_f64 CUDA kernel params"
+)]
 pub fn sp3_compact_spmv_dot_alpha_f64_mirror(
     n_cells: usize,
     grid: usize,
@@ -2277,7 +2301,10 @@ pub fn sp3_compact_spmv_dot_alpha_f64_mirror(
 }
 
 /// Exact symbolic mirror of `sp3_pcg_xr_precond_dots_beta_f64_f64`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "matches exact sp3_pcg_xr_precond_dots_beta_f64_f64 CUDA params"
+)]
 pub fn sp3_pcg_xr_precond_dots_beta_f64_f64_mirror(
     n_cells: usize,
     grid: usize,
