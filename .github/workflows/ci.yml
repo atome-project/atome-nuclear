@@ -7,8 +7,13 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   rust-and-proofs:
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

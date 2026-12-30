@@ -7,7 +7,8 @@
 //! The embedded kernel source (`CMFD_RESIDENT_KERNEL_SRC`) is compiled as C++20 with
 //! `-ffp-contract=off` (the device module is compiled with `--fmad=false`) and a small CUDA shim:
 //! thread-independent kernels run serially over `(block, thread)`, kernels with `__syncthreads`
-//! run on a 256-thread pool with a `std::barrier` per block. The kernel dispatcher is generated
+//! run on a persistent single-threaded fiber pool on macOS (`_setjmp`/`_longjmp`) and a
+//! persistent `std::barrier<>` thread pool on other targets. The kernel dispatcher is generated
 //! from [`atome_cuda::KERNEL_SIGS`], so a signature drift breaks the build of the emulator.
 //!
 //! Checked bit for bit: the restriction kernels against the CPU restriction captured from real
@@ -30,6 +31,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::Command;
+#[cfg(not(target_os = "macos"))]
+use std::sync::Mutex;
 use std::sync::OnceLock;
 
 use atome_cuda::{
@@ -60,9 +63,24 @@ use atome_neutronics::{
 // - tests section                                                                    - //
 
 const SHIM: &str = r#"
+#if defined(__APPLE__)
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE 1
+#endif
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 600
+#endif
+#include <setjmp.h>
+#include <ucontext.h>
+#endif
+
 #include <math.h>
+#include <algorithm>
 #include <atomic>
+#if !defined(__APPLE__)
 #include <barrier>
+#include <thread>
+#endif
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -70,29 +88,181 @@ const SHIM: &str = r#"
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <sstream>
 #include <string>
-#include <thread>
+#include <unordered_map>
 #include <vector>
 
 struct Dim3 { unsigned x, y, z; };
-thread_local Dim3 threadIdx;
-thread_local Dim3 blockIdx;
 static Dim3 blockDim;
 static Dim3 gridDim;
-static std::barrier<>* g_bar = nullptr;
-static std::barrier<>* g_warp0_bar = nullptr;
 static double g_shfl_buf[32];
 double atome_subchannel_dyn_shmem[16384];
 
-#define __global__
-#define __restrict__
-#define __shared__ static
-#define __constant__ static const
-#define __launch_bounds__(...)
+#if defined(__APPLE__)
+static Dim3 threadIdx;
+static Dim3 blockIdx;
+
+enum class FiberState : uint8_t { Runnable, WaitCta, WaitWarp0, Done };
+struct JmpBuf { jmp_buf env; };
+
+struct FiberPool {
+    static constexpr size_t kStackBytes = 131072;
+    unsigned block;
+    unsigned warp0_n;
+    std::vector<ucontext_t> uctxs;
+    std::vector<JmpBuf> envs;
+    std::vector<std::vector<char>> stacks;
+    std::vector<FiberState> states;
+    jmp_buf main_env{};
+    jmp_buf init_env{};
+    unsigned cur_tid = 0;
+    void (*fn_ptr)(void*) = nullptr;
+    void* fn_ctx = nullptr;
+
+    explicit FiberPool(unsigned b);
+
+    FiberPool(const FiberPool&) = delete;
+    FiberPool& operator=(const FiberPool&) = delete;
+
+    void run(unsigned grid, unsigned grid_y, void (*fn)(void*), void* ctx);
+};
+
+static FiberPool* g_pool = nullptr;
+
+static void fiber_trampoline() {
+    FiberPool* const p = g_pool;
+    const unsigned tid = p->cur_tid;
+    if (_setjmp(p->envs[tid].env) == 0) {
+        _longjmp(p->init_env, 1);
+    }
+    for (;;) {
+        p->fn_ptr(p->fn_ctx);
+        p->states[tid] = FiberState::Done;
+        if (_setjmp(p->envs[tid].env) == 0) {
+            _longjmp(p->main_env, 1);
+        }
+    }
+}
+
+__attribute__((noinline)) static void fiber_init_one(FiberPool* p, unsigned t) {
+    p->cur_tid = t;
+    getcontext(&p->uctxs[t]);
+    p->uctxs[t].uc_stack.ss_sp = p->stacks[t].data();
+    p->uctxs[t].uc_stack.ss_size = p->stacks[t].size();
+    p->uctxs[t].uc_link = nullptr;
+    makecontext(&p->uctxs[t], fiber_trampoline, 0);
+    if (_setjmp(p->init_env) == 0) {
+        setcontext(&p->uctxs[t]);
+    }
+}
+
+__attribute__((noinline)) static void fiber_resume_one(FiberPool* p, unsigned t) {
+    p->cur_tid = t;
+    threadIdx = {t, 0, 0};
+    if (_setjmp(p->main_env) == 0) {
+        _longjmp(p->envs[t].env, 1);
+    }
+}
+
+__attribute__((noinline)) static void fiber_yield(FiberState st) {
+    FiberPool* const p = g_pool;
+    const unsigned tid = p->cur_tid;
+    p->states[tid] = st;
+    if (_setjmp(p->envs[tid].env) == 0) {
+        _longjmp(p->main_env, 1);
+    }
+}
+
+FiberPool::FiberPool(unsigned b)
+    : block(b),
+      warp0_n(b < 32u ? b : 32u),
+      uctxs(b),
+      envs(b),
+      stacks(b),
+      states(b, FiberState::Done) {
+    g_pool = this;
+    for (unsigned t = 0; t < b; ++t) {
+        stacks[t].resize(kStackBytes);
+        fiber_init_one(this, t);
+    }
+    g_pool = nullptr;
+}
+
+void FiberPool::run(unsigned grid, unsigned grid_y, void (*fn)(void*), void* ctx) {
+    gridDim = {grid, grid_y, 1};
+    blockDim = {block, 1, 1};
+    fn_ptr = fn;
+    fn_ctx = ctx;
+    g_pool = this;
+    for (unsigned by = 0; by < grid_y; ++by) {
+        for (unsigned b = 0; b < grid; ++b) {
+            blockIdx = {b, by, 0};
+            std::fill(states.begin(), states.end(), FiberState::Runnable);
+            for (;;) {
+                unsigned progressed = 0;
+                for (unsigned t = 0; t < block; ++t) {
+                    if (states[t] == FiberState::Runnable) {
+                        fiber_resume_one(this, t);
+                        ++progressed;
+                    }
+                }
+                unsigned wait_cta = 0;
+                unsigned wait_warp0 = 0;
+                unsigned done_count = 0;
+                for (unsigned t = 0; t < block; ++t) {
+                    switch (states[t]) {
+                        case FiberState::Runnable: break;
+                        case FiberState::WaitCta: ++wait_cta; break;
+                        case FiberState::WaitWarp0: ++wait_warp0; break;
+                        case FiberState::Done: ++done_count; break;
+                    }
+                }
+                if (done_count == block) break;
+                if (wait_warp0 == warp0_n) {
+                    for (unsigned t = 0; t < block; ++t) {
+                        if (states[t] == FiberState::WaitWarp0) states[t] = FiberState::Runnable;
+                    }
+                    continue;
+                }
+                if (wait_cta > 0 && wait_cta + done_count == block) {
+                    for (unsigned t = 0; t < block; ++t) {
+                        if (states[t] == FiberState::WaitCta) states[t] = FiberState::Runnable;
+                    }
+                    continue;
+                }
+                if (progressed == 0) {
+                    fprintf(stderr, "fiber deadlock: block=%u done=%u wait_cta=%u wait_warp0=%u\n",
+                            block, done_count, wait_cta, wait_warp0);
+                    std::abort();
+                }
+            }
+        }
+    }
+    fn_ptr = nullptr;
+    fn_ctx = nullptr;
+    g_pool = nullptr;
+}
+
+#define __syncthreads() (fiber_yield(FiberState::WaitCta))
+
+// Warp-0 shuffle emulation (all reduction kernels invoke __shfl_down_sync inside `if (tid < 32)`).
+static inline double __shfl_down_sync(unsigned /*mask*/, double val, unsigned delta) {
+    unsigned lane = threadIdx.x & 31u;
+    g_shfl_buf[lane] = val;
+    fiber_yield(FiberState::WaitWarp0);
+    double out = (lane + delta < 32u) ? g_shfl_buf[lane + delta] : val;
+    fiber_yield(FiberState::WaitWarp0);
+    return out;
+}
+#else
+thread_local Dim3 threadIdx;
+thread_local Dim3 blockIdx;
+static std::barrier<>* g_bar = nullptr;
+static std::barrier<>* g_warp0_bar = nullptr;
+
 #define __syncthreads() (g_bar->arrive_and_wait())
-#define __device__
-#define __forceinline__ inline
 
 // Warp-0 shuffle emulation (all reduction kernels invoke __shfl_down_sync inside `if (tid < 32)`).
 static inline double __shfl_down_sync(unsigned /*mask*/, double val, unsigned delta) {
@@ -103,6 +273,15 @@ static inline double __shfl_down_sync(unsigned /*mask*/, double val, unsigned de
     g_warp0_bar->arrive_and_wait();
     return out;
 }
+#endif
+
+#define __global__
+#define __restrict__
+#define __shared__ static
+#define __constant__ static const
+#define __launch_bounds__(...)
+#define __device__
+#define __forceinline__ inline
 
 // Blocks run one after another, so the last block to take a ticket is the last block launched.
 static inline void __threadfence() { std::atomic_thread_fence(std::memory_order_seq_cst); }
@@ -129,46 +308,84 @@ template <class F> static void launch_serial(unsigned grid, unsigned grid_y, uns
     }
 }
 
-// One OS thread per CUDA thread of a block, reused across blocks; __syncthreads is a barrier.
+#if defined(__APPLE__)
 template <class F> static void launch_pool(unsigned grid, unsigned grid_y, unsigned block, F f) {
-    gridDim = {grid, grid_y, 1};
-    blockDim = {block, 1, 1};
-    std::barrier<> bar(static_cast<std::ptrdiff_t>(block));
-    std::barrier<> warp0_bar(static_cast<std::ptrdiff_t>(block < 32u ? block : 32u));
-    std::barrier<> start(static_cast<std::ptrdiff_t>(block) + 1);
-    std::barrier<> done(static_cast<std::ptrdiff_t>(block) + 1);
-    g_bar = &bar;
-    g_warp0_bar = &warp0_bar;
+    static std::unordered_map<unsigned, std::unique_ptr<FiberPool>> pools;
+    auto& pool = pools[block];
+    if (!pool) pool = std::make_unique<FiberPool>(block);
+    pool->run(grid, grid_y, [](void* raw) { (*static_cast<F*>(raw))(); }, &f);
+}
+#else
+// Persistent thread pool keyed by block size using libstdc++'s futex-backed std::barrier.
+struct CtaPool {
+    unsigned block;
+    std::barrier<> bar;
+    std::barrier<> warp0_bar;
+    std::barrier<> start;
+    std::barrier<> done;
     unsigned cur = 0;
     unsigned cur_y = 0;
     bool quit = false;
+    std::function<void()> fn;
     std::vector<std::thread> ts;
-    for (unsigned t = 0; t < block; ++t) {
-        ts.emplace_back([&, t] {
-            threadIdx = {t, 0, 0};
-            for (;;) {
-                start.arrive_and_wait();
-                if (quit) return;
-                blockIdx = {cur, cur_y, 0};
-                f();
-                done.arrive_and_wait();
-            }
-        });
-    }
-    for (unsigned by = 0; by < grid_y; ++by) {
-        for (unsigned b = 0; b < grid; ++b) {
-            cur = b;
-            cur_y = by;
-            start.arrive_and_wait();
-            done.arrive_and_wait();
+
+    explicit CtaPool(unsigned b)
+        : block(b),
+          bar(static_cast<std::ptrdiff_t>(b)),
+          warp0_bar(static_cast<std::ptrdiff_t>(b < 32u ? b : 32u)),
+          start(static_cast<std::ptrdiff_t>(b) + 1),
+          done(static_cast<std::ptrdiff_t>(b) + 1) {
+        ts.reserve(b);
+        for (unsigned t = 0; t < b; ++t) {
+            ts.emplace_back([this, t] {
+                threadIdx = {t, 0, 0};
+                for (;;) {
+                    start.arrive_and_wait();
+                    if (quit) return;
+                    blockIdx = {cur, cur_y, 0};
+                    fn();
+                    done.arrive_and_wait();
+                }
+            });
         }
     }
-    quit = true;
-    start.arrive_and_wait();
-    for (auto& th : ts) th.join();
-    g_bar = nullptr;
-    g_warp0_bar = nullptr;
+
+    ~CtaPool() {
+        quit = true;
+        start.arrive_and_wait();
+        for (auto& th : ts) th.join();
+    }
+
+    CtaPool(const CtaPool&) = delete;
+    CtaPool& operator=(const CtaPool&) = delete;
+
+    template <class F> void run(unsigned grid, unsigned grid_y, F f) {
+        gridDim = {grid, grid_y, 1};
+        blockDim = {block, 1, 1};
+        g_bar = &bar;
+        g_warp0_bar = &warp0_bar;
+        fn = std::move(f);
+        for (unsigned by = 0; by < grid_y; ++by) {
+            for (unsigned b = 0; b < grid; ++b) {
+                cur = b;
+                cur_y = by;
+                start.arrive_and_wait();
+                done.arrive_and_wait();
+            }
+        }
+        fn = nullptr;
+        g_bar = nullptr;
+        g_warp0_bar = nullptr;
+    }
+};
+
+template <class F> static void launch_pool(unsigned grid, unsigned grid_y, unsigned block, F f) {
+    static std::unordered_map<unsigned, std::unique_ptr<CtaPool>> pools;
+    auto& pool = pools[block];
+    if (!pool) pool = std::make_unique<CtaPool>(block);
+    pool->run(grid, grid_y, std::move(f));
 }
+#endif
 
 struct Arg { int32_t i = 0; long long l = 0; double d = 0.0; void* p = nullptr; };
 struct Buf {
@@ -442,6 +659,7 @@ fn emulator() -> Option<&'static Emu> {
             "-std=c++20",
             "-O2",
             "-ffp-contract=off",
+            "-Wno-deprecated-declarations",
             "-pthread",
             "-x",
             "c++",
@@ -615,6 +833,13 @@ impl Script {
     }
 
     fn run(self, emu: &Emu) -> HashMap<String, Vec<f64>> {
+        #[cfg(not(target_os = "macos"))]
+        let _guard = {
+            static EMU_RUN_LOCK: Mutex<()> = Mutex::new(());
+            EMU_RUN_LOCK
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
         let sp = emu.dir.join(format!("{}.script", self.name));
         std::fs::write(&sp, self.lines.join("\n") + "\n").unwrap();
         let out = Command::new(&emu.exe).arg(&sp).output().unwrap();
