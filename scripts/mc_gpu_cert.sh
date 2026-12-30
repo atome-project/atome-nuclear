@@ -241,7 +241,8 @@ echo "=== [5b/5] Scaling sweep & energy-sort ablation ==="
 rec "stage5" "scaling_ablation" "PASS" "${COUNTS}"
 
 if command -v ncu >/dev/null 2>&1; then
-  ncu --csv --page raw --set basic \
+  echo "=== [5c/5] Nsight Compute roofline (30 launches) ==="
+  ncu --csv --page raw --set basic --launch-skip 10 --launch-count 30 \
     "${BIN}" run --deck spx-cmp-het ${SCALING_BUNDLE_FLAG[@]+"${SCALING_BUNDLE_FLAG[@]}"} --backend gpu \
     --histories 10000 --batches 2 --inactive 0 --seed 42 --physics ce --order energy \
     > "${OUT_DIR}/ncu_mc_roofline.csv" 2>&1 || true

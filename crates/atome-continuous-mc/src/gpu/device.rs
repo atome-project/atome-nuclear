@@ -52,6 +52,10 @@ pub const GPU_HASH_MIN_GRID_LEN: usize = 128;
 /// Number of equal-lethargy hash bins built for GPU `xs_lookup_hashed`.
 pub const GPU_HASH_BINS: u32 = 8_192;
 
+/// Fail-closed upper bound on event rounds per GPU batch to catch error hangs.
+#[cfg(feature = "cuda")]
+const MAX_BATCH_ROUNDS: u64 = 131_072;
+
 // - pure rust geometry and nuclear data encoders section                             - //
 
 /// Flattened CSG geometry representation matching `geom_distance_csg` and
@@ -1106,9 +1110,18 @@ impl GpuTransportEngine {
             .launch_1d(seed_grid, DEFAULT_BLOCK_DIM)
             .map_err(mc_err)?;
 
+            let mut batch_rounds = 0_u64;
             let mut n_active = n_hist_u32;
             let mut active_a = true;
             while n_active > 0 {
+                if batch_rounds >= MAX_BATCH_ROUNDS {
+                    self.check_status(n_hist, "fixed_source_round_cap")?;
+                    return Err(McTransportError::History(format!(
+                        "GPU batch exceeded {MAX_BATCH_ROUNDS} rounds \
+                         with {n_active} active"
+                    )));
+                }
+                batch_rounds = batch_rounds.saturating_add(1);
                 if sort_energy && n_active >= DEFAULT_BLOCK_DIM {
                     self.sort_active_queue_by_energy(
                         active_a,
@@ -1661,9 +1674,18 @@ impl GpuTransportEngine {
                 .memset_zeros(&self.stream, &mut d_fission_f64)
                 .map_err(mc_err)?;
 
+            let mut batch_rounds = 0_u64;
             let mut n_active = n_hist_u32;
             let mut active_a = true;
             while n_active > 0 {
+                if batch_rounds >= MAX_BATCH_ROUNDS {
+                    self.check_status(n_hist, "eigenvalue_round_cap")?;
+                    return Err(McTransportError::History(format!(
+                        "GPU batch exceeded {MAX_BATCH_ROUNDS} rounds \
+                         with {n_active} active"
+                    )));
+                }
+                batch_rounds = batch_rounds.saturating_add(1);
                 if sort_energy && n_active >= DEFAULT_BLOCK_DIM {
                     self.sort_active_queue_by_energy(
                         active_a,

@@ -634,6 +634,9 @@ extern "C" __global__ __launch_bounds__(256, 2) void advance_track_and_tally(
     atome_mc::uint32_t       cur_mat = bank_material[lane];
     atome_mc::f64            st_loc  = sigma_t;
 
+    // Default to terminated so any early error exit leaves the lane inactive.
+    out_route[lane] = atome_mc::k_route_terminated;
+
     if (!atome_mc::mc_isfinite(sigma_t) || sigma_t < 0.0) {
         status[lane] = atome_mc::k_err_invalid_xs;
         return;
