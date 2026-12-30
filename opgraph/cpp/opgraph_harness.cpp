@@ -8,16 +8,32 @@
 // runs the unmodified CUDA kernel under host-side CTA emulation, and emits
 // canonical `OUT`, `META`, or `MUT` lines consumed by `opgraph_equiv.rs`.
 
+#if defined(__APPLE__)
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE 1
+#endif
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 600
+#endif
+#include <setjmp.h>
+#include <ucontext.h>
+#endif
+
 #include "expr_dag.h"
 
 #include <algorithm>
 #include <atomic>
+#if defined(__APPLE__)
+#include <cstdio>
+#include <cstdlib>
+#else
 #include <barrier>
+#include <thread>
+#endif
 #include <cstdint>
 #include <iostream>
 #include <numeric>
 #include <string>
-#include <thread>
 #include <vector>
 
 
@@ -47,6 +63,87 @@ struct Dim3 {
 };
 
 // Host-emulated CUDA built-in indices and synchronization primitives.
+#if defined(__APPLE__)
+static Dim3       threadIdx{0, 0, 0};
+static Dim3       blockIdx{0, 0, 0};
+static Dim3       blockDim{1, 1, 1};
+static Dim3       gridDim{1, 1, 1};
+static atome::f64 g_shfl_buf[32];  // Staging slot for warp shfl.
+
+enum class FiberState : std::uint8_t { Runnable, WaitCta, WaitWarp0, Done };
+struct JmpBuf {
+    jmp_buf env;
+};
+
+struct FiberPoolState {
+    unsigned                       block{0};
+    unsigned                       warp0_n{0};
+    std::vector<ucontext_t>        uctxs{};
+    std::vector<JmpBuf>            envs{};
+    std::vector<std::vector<char>> stacks{};
+    std::vector<FiberState>        states{};
+    jmp_buf                        main_env{};
+    jmp_buf                        init_env{};
+    unsigned                       cur_tid{0};
+    void*                          ctx{nullptr};
+    void (*fn)(void*){nullptr};
+};
+
+static FiberPoolState* g_fiber_pool = nullptr;
+
+__attribute__((noinline)) static void fiber_yield(const FiberState st)
+{
+    FiberPoolState* const p   = g_fiber_pool;
+    const unsigned        tid = p->cur_tid;
+    p->states[tid]            = st;
+    if (_setjmp(p->envs[tid].env) == 0) {
+        _longjmp(p->main_env, 1);
+    }
+}
+
+static void fiber_trampoline()
+{
+    FiberPoolState* const p   = g_fiber_pool;
+    const unsigned        tid = p->cur_tid;
+    if (_setjmp(p->envs[tid].env) == 0) {
+        _longjmp(p->init_env, 1);
+    }
+    for (;;) {
+        p->fn(p->ctx);
+        p->states[tid] = FiberState::Done;
+        if (_setjmp(p->envs[tid].env) == 0) {
+            _longjmp(p->main_env, 1);
+        }
+    }
+}
+
+__attribute__((noinline)) static void fiber_init_one(FiberPoolState* const p,
+                                                     const unsigned        t)
+{
+    p->cur_tid = t;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    getcontext(&p->uctxs[t]);
+    p->uctxs[t].uc_stack.ss_sp   = p->stacks[t].data();
+    p->uctxs[t].uc_stack.ss_size = p->stacks[t].size();
+    p->uctxs[t].uc_link          = nullptr;
+    makecontext(&p->uctxs[t], fiber_trampoline, 0);
+    if (_setjmp(p->init_env) == 0) {
+        setcontext(&p->uctxs[t]);
+    }
+#pragma clang diagnostic pop
+}
+
+__attribute__((noinline)) static void fiber_resume_one(FiberPoolState* const p,
+                                                       const unsigned        t)
+{
+    p->cur_tid = t;
+    threadIdx  = {t, 0U, 0U};
+    if (_setjmp(p->main_env) == 0) {
+        _longjmp(p->envs[t].env, 1);
+    }
+}
+#else
 thread_local Dim3      threadIdx{0, 0, 0};
 thread_local Dim3      blockIdx{0, 0, 0};
 static Dim3            blockDim{1, 1, 1};
@@ -54,6 +151,7 @@ static Dim3            gridDim{1, 1, 1};
 static std::barrier<>* g_bar       = nullptr;  // Full-CTA `__syncthreads`.
 static std::barrier<>* g_warp0_bar = nullptr;  // Warp-0 shuffle barrier.
 static atome::f64      g_shfl_buf[32];         // Staging slot for warp shfl.
+#endif
 
 
 // - device helpers section                                                - //
@@ -64,7 +162,11 @@ static atome::f64      g_shfl_buf[32];         // Staging slot for warp shfl.
 #define __shared__ static
 #define __constant__ static const
 #define __launch_bounds__(...)
+#if defined(__APPLE__)
+#define __syncthreads() (fiber_yield(FiberState::WaitCta))
+#else
 #define __syncthreads() (g_bar->arrive_and_wait())
+#endif
 #define __device__
 #define __forceinline__ inline
 #define volatile
@@ -76,10 +178,17 @@ __shfl_down_sync(unsigned /*mask*/, atome::f64 val, unsigned delta)
 {
     const unsigned lane = threadIdx.x & 31U;
     g_shfl_buf[lane]    = val;
+#if defined(__APPLE__)
+    fiber_yield(FiberState::WaitWarp0);
+    const atome::f64 out = (lane + delta < 32U) ? g_shfl_buf[lane + delta]
+                                                : val;
+    fiber_yield(FiberState::WaitWarp0);
+#else
     g_warp0_bar->arrive_and_wait();
     const atome::f64 out = (lane + delta < 32U) ? g_shfl_buf[lane + delta]
                                                 : val;
     g_warp0_bar->arrive_and_wait();
+#endif
     return out;
 }
 
@@ -154,6 +263,108 @@ static void launch_serial_2d(const unsigned gx,
     }
 }
 
+#if defined(__APPLE__)
+// Single-threaded persistent fiber pool reusing 128 KiB stacks across all
+// permuted schedules on macOS, avoiding libc++ std::barrier<> spin-livelock.
+class CtaPool {
+  public:
+    static constexpr unsigned    kMaxBlock   = 256U;
+    static constexpr std::size_t kStackBytes = 131072U;
+
+    explicit CtaPool(const unsigned block)
+    {
+        state_.block   = block;
+        state_.warp0_n = block < 32U ? block : 32U;
+        state_.uctxs.resize(block);
+        state_.envs.resize(block);
+        state_.stacks.resize(block);
+        state_.states.assign(block, FiberState::Done);
+        g_fiber_pool = &state_;
+        for (unsigned t = 0U; t < block; ++t) {
+            state_.stacks[t].resize(kStackBytes);
+            fiber_init_one(&state_, t);
+        }
+        g_fiber_pool = nullptr;
+    }
+
+    CtaPool(const CtaPool&)            = delete;
+    CtaPool& operator=(const CtaPool&) = delete;
+
+    template <class F>
+    void run_2d(const std::vector<std::pair<unsigned, unsigned>>& sched,
+                const unsigned                                    gx,
+                const unsigned                                    gy,
+                F&                                                f)
+    {
+        gridDim      = {gx, gy, 1U};
+        blockDim     = {state_.block, 1U, 1U};
+        state_.ctx   = static_cast<void*>(&f);
+        state_.fn    = [](void* p) { (*static_cast<F*>(p))(); };
+        g_fiber_pool = &state_;
+        for (const auto& [bx, by] : sched) {
+            blockIdx = {bx, by, 0U};
+            std::fill(state_.states.begin(),
+                      state_.states.end(),
+                      FiberState::Runnable);
+            for (;;) {
+                unsigned progressed = 0U;
+                for (unsigned t = 0U; t < state_.block; ++t) {
+                    if (state_.states[t] == FiberState::Runnable) {
+                        fiber_resume_one(&state_, t);
+                        ++progressed;
+                    }
+                }
+                unsigned wait_cta   = 0U;
+                unsigned wait_warp0 = 0U;
+                unsigned done_count = 0U;
+                for (unsigned t = 0U; t < state_.block; ++t) {
+                    switch (state_.states[t]) {
+                    case FiberState::Runnable: break;
+                    case FiberState::WaitCta: ++wait_cta; break;
+                    case FiberState::WaitWarp0: ++wait_warp0; break;
+                    case FiberState::Done: ++done_count; break;
+                    }
+                }
+                if (done_count == state_.block) {
+                    break;
+                }
+                if (wait_warp0 == state_.warp0_n) {
+                    for (unsigned t = 0U; t < state_.block; ++t) {
+                        if (state_.states[t] == FiberState::WaitWarp0) {
+                            state_.states[t] = FiberState::Runnable;
+                        }
+                    }
+                    continue;
+                }
+                if (wait_cta > 0U && wait_cta + done_count == state_.block) {
+                    for (unsigned t = 0U; t < state_.block; ++t) {
+                        if (state_.states[t] == FiberState::WaitCta) {
+                            state_.states[t] = FiberState::Runnable;
+                        }
+                    }
+                    continue;
+                }
+                if (progressed == 0U) {
+                    std::fprintf(stderr,
+                                 "fiber deadlock: block=%u done=%u "
+                                 "wait_cta=%u wait_warp0=%u\n",
+                                 state_.block,
+                                 done_count,
+                                 wait_cta,
+                                 wait_warp0);
+                    std::abort();
+                }
+            }
+        }
+        state_.fn    = nullptr;
+        state_.ctx   = nullptr;
+        g_fiber_pool = nullptr;
+    }
+
+  private:
+    FiberPoolState state_{};
+};
+#else
 // Persistent 256-thread CTA worker pool reusing host OS threads across all
 // permuted schedules within a subcommand (eliminates repeated thread
 // create/join overhead across 24–40 schedule permutations while keeping strict
@@ -231,6 +442,7 @@ class CtaPool {
     void (*fn_)(void*){nullptr};
     std::vector<std::thread> ts_{};
 };
+#endif
 
 // Runs a persistent pool of `block` worker threads across 2D CTAs `(bx, by)`
 // ordered by `schedule`. Start/done barriers isolate each CTA while honoring
