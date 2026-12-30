@@ -2714,28 +2714,27 @@ extern "C" __global__
 
     const atome::int64_t gdim = gridDim.x;
     for (atome::int32_t kl = 0; kl < tile_len; ++kl) {
-        if (!active[kl]) {
-            continue;
-        }
-        atome::f64 r_bb = 0.0;
-        atome::f64 r_rr = 0.0;
-        atome::f64 r_rz = 0.0;
-        atome::sp3::sp3_block_reduce_sum3_256(local_bb[kl],
-                                              local_rr[kl],
-                                              local_rz[kl],
-                                              s_bb,
-                                              s_rr,
-                                              s_rz,
-                                              r_bb,
-                                              r_rr,
-                                              r_rz);
-        if (tid == 0) {
-            atome::f64* dst = partials
-                              + static_cast<atome::int64_t>(tile_base + kl)
-                                    * part_stride;
-            dst[blockIdx.x] = r_bb;
-            dst[gdim + blockIdx.x]     = r_rr;
-            dst[2 * gdim + blockIdx.x] = r_rz;
+        if (active[kl]) {
+            atome::f64 r_bb = 0.0;
+            atome::f64 r_rr = 0.0;
+            atome::f64 r_rz = 0.0;
+            atome::sp3::sp3_block_reduce_sum3_256(local_bb[kl],
+                                                  local_rr[kl],
+                                                  local_rz[kl],
+                                                  s_bb,
+                                                  s_rr,
+                                                  s_rz,
+                                                  r_bb,
+                                                  r_rr,
+                                                  r_rz);
+            if (tid == 0) {
+                atome::f64* dst = partials
+                                  + static_cast<atome::int64_t>(tile_base + kl)
+                                        * part_stride;
+                dst[blockIdx.x] = r_bb;
+                dst[gdim + blockIdx.x]     = r_rr;
+                dst[2 * gdim + blockIdx.x] = r_rz;
+            }
         }
         __syncthreads();
     }
@@ -2981,43 +2980,42 @@ extern "C" __global__
 
     const atome::int32_t n_blocks = static_cast<atome::int32_t>(gridDim.x);
     for (atome::int32_t kl = 0; kl < tile_len; ++kl) {
-        if (!run[kl]) {
-            continue;
-        }
-        const atome::int32_t l = tile_base + kl;
-        atome::f64*      bp = partials
-                              + static_cast<atome::int64_t>(l) * part_stride;
-        atome::f64*      sc = scalars + static_cast<atome::int64_t>(l) * 8;
-        atome::int32_t*  tk = tickets + l;
-        const atome::f64 r  = atome::sp3::sp3_block_reduce_sum_256(
-            local_dot[kl], sdata);
-        if (tid == 0) {
-            bp[blockIdx.x] = r;
-            __threadfence();
-            s_last = (atomicAdd(tk, 1) == n_blocks - 1) ? 1 : 0;
-        }
-        __syncthreads();
-        if (s_last != 0) {
-            __threadfence();
-            atome::f64 local_sum = 0.0;
-            for (atome::int32_t i = tid; i < n_blocks;
-                 i += atome::sp3::k_block_size) {
-                local_sum += atome::sp3::sp3_ldcg(bp + i);
-            }
-            const atome::f64 pap = atome::sp3::sp3_block_reduce_sum_256(
-                local_sum, sdata);
+        if (run[kl]) {
+            const atome::int32_t l = tile_base + kl;
+            atome::f64* bp = partials
+                             + static_cast<atome::int64_t>(l) * part_stride;
+            atome::f64* sc = scalars + static_cast<atome::int64_t>(l) * 8;
+            atome::int32_t*  tk = tickets + l;
+            const atome::f64 r  = atome::sp3::sp3_block_reduce_sum_256(
+                local_dot[kl], sdata);
             if (tid == 0) {
-                sc[atome::sp3::k_scalar_pap] = pap;
-                if (atome::sp3::sp3_isfinite(pap) && pap > 0.0) {
-                    sc[atome::sp3::k_scalar_alpha] =
-                        sc[atome::sp3::k_scalar_rz_cur] / pap;
-                    sc[atome::sp3::k_scalar_active_iters] += 1.0;
-                } else {
-                    sc[atome::sp3::k_scalar_alpha] = 0.0;
-                    sc[atome::sp3::k_scalar_done_flag] =
-                        atome::sp3::k_scalar_status_breakdown;
+                bp[blockIdx.x] = r;
+                __threadfence();
+                s_last = (atomicAdd(tk, 1) == n_blocks - 1) ? 1 : 0;
+            }
+            __syncthreads();
+            if (s_last != 0) {
+                __threadfence();
+                atome::f64 local_sum = 0.0;
+                for (atome::int32_t i = tid; i < n_blocks;
+                     i += atome::sp3::k_block_size) {
+                    local_sum += atome::sp3::sp3_ldcg(bp + i);
                 }
-                *tk = 0;
+                const atome::f64 pap = atome::sp3::sp3_block_reduce_sum_256(
+                    local_sum, sdata);
+                if (tid == 0) {
+                    sc[atome::sp3::k_scalar_pap] = pap;
+                    if (atome::sp3::sp3_isfinite(pap) && pap > 0.0) {
+                        sc[atome::sp3::k_scalar_alpha] =
+                            sc[atome::sp3::k_scalar_rz_cur] / pap;
+                        sc[atome::sp3::k_scalar_active_iters] += 1.0;
+                    } else {
+                        sc[atome::sp3::k_scalar_alpha] = 0.0;
+                        sc[atome::sp3::k_scalar_done_flag] =
+                            atome::sp3::k_scalar_status_breakdown;
+                    }
+                    *tk = 0;
+                }
             }
         }
         __syncthreads();
@@ -3228,61 +3226,61 @@ extern "C" __global__
 
     const atome::int32_t n_blocks = static_cast<atome::int32_t>(gridDim.x);
     for (atome::int32_t kl = 0; kl < tile_len; ++kl) {
-        if (!run[kl]) {
-            continue;
-        }
-        const atome::int32_t l = tile_base + kl;
-        atome::f64*     bp   = partials
-                               + static_cast<atome::int64_t>(l) * part_stride;
-        atome::f64*     sc   = scalars + static_cast<atome::int64_t>(l) * 8;
-        atome::int32_t* tk   = tickets + l;
-        atome::f64      r_rr = 0.0;
-        atome::f64      r_rz = 0.0;
-        atome::sp3::sp3_block_reduce_sum2_256(
-            local_rr[kl], local_rz[kl], s_rr, s_rz, r_rr, r_rz);
-        if (tid == 0) {
-            bp[blockIdx.x]                                         = r_rr;
-            bp[static_cast<atome::int64_t>(n_blocks) + blockIdx.x] = r_rz;
-            __threadfence();
-            s_last = (atomicAdd(tk, 1) == n_blocks - 1) ? 1 : 0;
-        }
-        __syncthreads();
-        if (s_last != 0) {
-            __threadfence();
-            atome::f64 sum_rr = 0.0;
-            atome::f64 sum_rz = 0.0;
-            for (atome::int32_t i = tid; i < n_blocks;
-                 i += atome::sp3::k_block_size) {
-                sum_rr += atome::sp3::sp3_ldcg(bp + i);
-                sum_rz += atome::sp3::sp3_ldcg(
-                    bp + static_cast<atome::int64_t>(n_blocks) + i);
-            }
-            atome::f64 rr     = 0.0;
-            atome::f64 rz_new = 0.0;
+        if (run[kl]) {
+            const atome::int32_t l = tile_base + kl;
+            atome::f64* bp = partials
+                             + static_cast<atome::int64_t>(l) * part_stride;
+            atome::f64* sc = scalars + static_cast<atome::int64_t>(l) * 8;
+            atome::int32_t* tk   = tickets + l;
+            atome::f64      r_rr = 0.0;
+            atome::f64      r_rz = 0.0;
             atome::sp3::sp3_block_reduce_sum2_256(
-                sum_rr, sum_rz, s_rr, s_rz, rr, rz_new);
+                local_rr[kl], local_rz[kl], s_rr, s_rz, r_rr, r_rz);
             if (tid == 0) {
-                const atome::f64 rz_prev = sc[atome::sp3::k_scalar_rz_cur];
-                const atome::f64 tsq = sc[atome::sp3::k_scalar_rz_prev_tol];
-                sc[atome::sp3::k_scalar_rr] = rr;
-                if (!atome::sp3::sp3_isfinite(rr)
-                    || !atome::sp3::sp3_isfinite(rz_new)) {
-                    sc[atome::sp3::k_scalar_beta] = 0.0;
-                    sc[atome::sp3::k_scalar_done_flag] =
-                        atome::sp3::k_scalar_status_breakdown;
-                } else if (rr <= tsq) {
-                    sc[atome::sp3::k_scalar_beta] = 0.0;
-                    sc[atome::sp3::k_scalar_done_flag] =
-                        atome::sp3::k_scalar_status_converged;
-                } else if (rz_prev == 0.0 || rz_new == 0.0) {
-                    sc[atome::sp3::k_scalar_beta] = 0.0;
-                    sc[atome::sp3::k_scalar_done_flag] =
-                        atome::sp3::k_scalar_status_breakdown;
-                } else {
-                    sc[atome::sp3::k_scalar_beta]   = rz_new / rz_prev;
-                    sc[atome::sp3::k_scalar_rz_cur] = rz_new;
+                bp[blockIdx.x]                                         = r_rr;
+                bp[static_cast<atome::int64_t>(n_blocks) + blockIdx.x] = r_rz;
+                __threadfence();
+                s_last = (atomicAdd(tk, 1) == n_blocks - 1) ? 1 : 0;
+            }
+            __syncthreads();
+            if (s_last != 0) {
+                __threadfence();
+                atome::f64 sum_rr = 0.0;
+                atome::f64 sum_rz = 0.0;
+                for (atome::int32_t i = tid; i < n_blocks;
+                     i += atome::sp3::k_block_size) {
+                    sum_rr += atome::sp3::sp3_ldcg(bp + i);
+                    sum_rz += atome::sp3::sp3_ldcg(
+                        bp + static_cast<atome::int64_t>(n_blocks) + i);
                 }
-                *tk = 0;
+                atome::f64 rr     = 0.0;
+                atome::f64 rz_new = 0.0;
+                atome::sp3::sp3_block_reduce_sum2_256(
+                    sum_rr, sum_rz, s_rr, s_rz, rr, rz_new);
+                if (tid == 0) {
+                    const atome::f64 rz_prev = sc[atome::sp3::k_scalar_rz_cur];
+                    const atome::f64 tsq =
+                        sc[atome::sp3::k_scalar_rz_prev_tol];
+                    sc[atome::sp3::k_scalar_rr] = rr;
+                    if (!atome::sp3::sp3_isfinite(rr)
+                        || !atome::sp3::sp3_isfinite(rz_new)) {
+                        sc[atome::sp3::k_scalar_beta] = 0.0;
+                        sc[atome::sp3::k_scalar_done_flag] =
+                            atome::sp3::k_scalar_status_breakdown;
+                    } else if (rr <= tsq) {
+                        sc[atome::sp3::k_scalar_beta] = 0.0;
+                        sc[atome::sp3::k_scalar_done_flag] =
+                            atome::sp3::k_scalar_status_converged;
+                    } else if (rz_prev == 0.0 || rz_new == 0.0) {
+                        sc[atome::sp3::k_scalar_beta] = 0.0;
+                        sc[atome::sp3::k_scalar_done_flag] =
+                            atome::sp3::k_scalar_status_breakdown;
+                    } else {
+                        sc[atome::sp3::k_scalar_beta]   = rz_new / rz_prev;
+                        sc[atome::sp3::k_scalar_rz_cur] = rz_new;
+                    }
+                    *tk = 0;
+                }
             }
         }
         __syncthreads();
