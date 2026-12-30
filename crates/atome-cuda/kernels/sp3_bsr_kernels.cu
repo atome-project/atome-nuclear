@@ -2824,6 +2824,7 @@ extern "C" __global__
 #endif
         }
     }
+    __syncthreads();
     if (!any_run) {
         return;
     }
@@ -3113,6 +3114,7 @@ extern "C" __global__
 #endif
         }
     }
+    __syncthreads();
     if (!any_run) {
         return;
     }
