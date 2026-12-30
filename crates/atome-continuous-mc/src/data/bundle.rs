@@ -35,12 +35,17 @@
 //! - `/nuclides/<Z>_<A>_<state>/q_fission_ev`: `f64` scalar / 1-element dataset.
 //! - `/nuclides/<Z>_<A>_<state>/T_<kelvin>/temp_k`: `f64` scalar / 1-element.
 //! - `/nuclides/<Z>_<A>_<state>/T_<kelvin>/mt_list`: `i32` 1-D MT numbers.
-//! - `/nuclides/<Z>_<A>_<state>/T_<kelvin>/xs/<MT>`: `f64` 1-D values on the
-//!   union grid; the `xs` member set must equal `mt_list`.
+//! - `/nuclides/<Z>_<A>_<state>/T_<kelvin>/xs/<MT>`: `f64` 1-D values aligned
+//!   to the nuclide-local `energy_grid_ev` when present and matching (Schema
+//!   `3.0.0-ce` emitted by `atome-ndgen build-ce`), or to
+//!   `/meta/union_energy_grid_ev` for pre-unionized bundles; the `xs` member
+//!   set must equal `mt_list`.
 //! - Loaded temperatures are sorted ascending by `kelvin`; duplicate `kelvin`
 //!   values fail closed.
-//! - Any unrecognized group under `/nuclides/<name>` or `T_<kelvin>` (URR
-//!   probability tables, MF=4/5/6 secondary distributions, …) fails closed
+//! - Optional `nubar`, `mf4`/`mf5`/`mf6`, `T_<kelvin>/urr` (accepting either
+//!   monotonic CDFs or normalized PDF band weights from `atome-ndgen PURR`),
+//!   and `/thermal_scattering` groups are supported when present; any other
+//!   unrecognized group under `/nuclides/<name>` or `T_<kelvin>` fails closed
 //!   rather than being silently skipped. Extra scalar metadata under `/meta`
 //!   is tolerated (no physics data).
 //!
@@ -727,16 +732,56 @@ impl Hdf5BundleReader {
                 ys.len()
             )));
         }
-        if xs
-            .windows(2)
-            .any(|w| !w[0].is_finite() || !w[1].is_finite() || w[0] >= w[1])
+        if xs.iter().any(|v| !v.is_finite() || *v < 0.0)
+            || xs.windows(2).any(|w| w[0] > w[1])
             || ys.iter().any(|v| !v.is_finite() || *v <= 0.0)
         {
             return Err(bundle_err(format!(
-                "{label}/nubar/{which}: x must strictly increase and y must be > 0"
+                "{label}/nubar/{which}: x must be finite non-decreasing (>= 0) \
+                 and y must be > 0"
             )));
         }
         Ok(Some((xs, ys)))
+    }
+
+    /// Normalizes one URR probability row into a monotonic CDF ending at `1.0`.
+    /// Accepts either an already-cumulative CDF (`last ≈ 1.0`, non-decreasing)
+    /// or normalized PDF band weights (`sum ≈ 1.0`, as emitted by `atome-ndgen`
+    /// `PURR`). Rejects empty, non-finite, negative, or unnormalized rows.
+    fn normalize_urr_cdf(raw: &[f64], label: &str) -> Result<Vec<f64>, McDataError> {
+        if raw.is_empty() || raw.iter().any(|v| !v.is_finite() || *v < 0.0) {
+            return Err(bundle_err(format!(
+                "{label}/urr: prob row has invalid or negative entry"
+            )));
+        }
+        let is_non_dec = raw.windows(2).all(|w| w[0] <= w[1]);
+        let last = raw.last().copied().unwrap_or(0.0);
+        if is_non_dec && (last - 1.0).abs() <= 1.0e-12 {
+            let mut cdf = raw.to_vec();
+            if let Some(end) = cdf.last_mut() {
+                *end = 1.0;
+            }
+            return Ok(cdf);
+        }
+        let sum: f64 = raw.iter().sum();
+        if (sum - 1.0).abs() <= 1.0e-6 {
+            let mut cdf = Vec::with_capacity(raw.len());
+            let mut acc = 0.0_f64;
+            let mut prev = 0.0_f64;
+            for &p in raw {
+                acc += p / sum;
+                let clamped = acc.max(prev).min(1.0);
+                cdf.push(clamped);
+                prev = clamped;
+            }
+            if let Some(end) = cdf.last_mut() {
+                *end = 1.0;
+            }
+            return Ok(cdf);
+        }
+        Err(bundle_err(format!(
+            "{label}/urr: prob row is neither CDF nor normalized PDF (sum={sum})"
+        )))
     }
 
     /// Reads optional `T_<K>/urr` probability tables emitted by `ce_writer.ml`.
@@ -799,13 +844,8 @@ impl Hdf5BundleReader {
                 )));
             }
             let base = i * n_bins;
-            let mut probs = prob_flat[base..base + n_bins].to_vec();
+            let probs = Self::normalize_urr_cdf(&prob_flat[base..base + n_bins], label)?;
             let tot = tot_flat[base..base + n_bins].to_vec();
-            if let Some(last) = probs.last_mut()
-                && (*last - 1.0).abs() <= 1.0e-12
-            {
-                *last = 1.0;
-            }
             let pt = crate::data::schema::ProbabilityTable {
                 window: (lo, hi),
                 probabilities: probs,
@@ -815,6 +855,68 @@ impl Hdf5BundleReader {
             tables.push(pt);
         }
         Ok(tables)
+    }
+
+    /// Reads the optional nuclide-local `/nuclides/<name>/energy_grid_ev`
+    /// dataset emitted by `atome-ndgen build-ce`, failing closed if empty.
+    fn read_local_grid(
+        group: &hdf5_metno::Group,
+        name: &str,
+    ) -> Result<Vec<f64>, McDataError> {
+        let lg_ds = group
+            .dataset("energy_grid_ev")
+            .map_err(|e| bundle_err(format!("nuclides/{name}/energy_grid_ev: {e}")))?;
+        let lg: Vec<f64> =
+            Self::read_1d_vec(&lg_ds, &format!("nuclides/{name}/energy_grid_ev"))?;
+        if lg.is_empty() {
+            return Err(bundle_err(format!(
+                "nuclides/{name}/energy_grid_ev is empty"
+            )));
+        }
+        Ok(lg)
+    }
+
+    /// Loads, sorts ascending by Kelvin, and verifies unique temperature
+    /// tables for one nuclide group.
+    fn read_nuclide_temperatures(
+        group: &hdf5_metno::Group,
+        name: &str,
+        members: &[String],
+        temp_count: usize,
+        grid: &[f64],
+        local_grid: Option<&[f64]>,
+    ) -> Result<Vec<TemperatureTable>, McDataError> {
+        let mut temperatures = Vec::with_capacity(temp_count);
+        for member in members {
+            if !member.starts_with("T_") {
+                continue;
+            }
+            let temp_group = group
+                .group(member)
+                .map_err(|e| bundle_err(format!("nuclides/{name}/{member}: {e}")))?;
+            let label = format!("nuclides/{name}/{member}");
+            temperatures.push(Self::read_temperature(
+                &temp_group,
+                &label,
+                grid,
+                local_grid,
+            )?);
+        }
+        if temperatures.is_empty() {
+            return Err(bundle_err(format!("nuclide {name} has no temperatures")));
+        }
+        // HDF5 member_names() is lexicographic (e.g. T_1000 before T_300);
+        // sort ascending by Kelvin and fail closed on duplicate temperatures.
+        temperatures.sort_by(|a, b| a.kelvin.total_cmp(&b.kelvin));
+        for pair in temperatures.windows(2) {
+            if pair[0].kelvin >= pair[1].kelvin {
+                return Err(bundle_err(format!(
+                    "nuclide {name} has duplicate temperature {} K",
+                    pair[0].kelvin
+                )));
+            }
+        }
+        Ok(temperatures)
     }
 
     /// Reads one nuclide group (`/nuclides/<Z>_<A>_<state>`), validating ZAI,
@@ -829,6 +931,7 @@ impl Hdf5BundleReader {
             .member_names()
             .map_err(|e| bundle_err(format!("nuclide {name} members: {e}")))?;
         let mut temp_count = 0_usize;
+        let mut has_local_grid = false;
         let mut has_q_fission = false;
         let mut has_nubar = false;
         let mut has_mf4 = false;
@@ -839,7 +942,9 @@ impl Hdf5BundleReader {
                 member.as_str(),
                 "awr" | "zai" | "energy_grid_ev" | "union_grid_idx" | "q_fission_ev"
             );
-            if member == "q_fission_ev" {
+            if member == "energy_grid_ev" {
+                has_local_grid = true;
+            } else if member == "q_fission_ev" {
                 has_q_fission = true;
             } else if member == "nubar" {
                 has_nubar = true;
@@ -903,31 +1008,19 @@ impl Hdf5BundleReader {
         } else {
             (None, None)
         };
-        let mut temperatures = Vec::with_capacity(temp_count);
-        for member in &members {
-            if !member.starts_with("T_") {
-                continue;
-            }
-            let temp_group = group
-                .group(member)
-                .map_err(|e| bundle_err(format!("nuclides/{name}/{member}: {e}")))?;
-            let label = format!("nuclides/{name}/{member}");
-            temperatures.push(Self::read_temperature(&temp_group, &label, grid)?);
-        }
-        if temperatures.is_empty() {
-            return Err(bundle_err(format!("nuclide {name} has no temperatures")));
-        }
-        // HDF5 member_names() is lexicographic (e.g. T_1000 before T_300);
-        // sort ascending by Kelvin and fail closed on duplicate temperatures.
-        temperatures.sort_by(|a, b| a.kelvin.total_cmp(&b.kelvin));
-        for pair in temperatures.windows(2) {
-            if pair[0].kelvin >= pair[1].kelvin {
-                return Err(bundle_err(format!(
-                    "nuclide {name} has duplicate temperature {} K",
-                    pair[0].kelvin
-                )));
-            }
-        }
+        let local_grid = if has_local_grid {
+            Some(Self::read_local_grid(group, name)?)
+        } else {
+            None
+        };
+        let temperatures = Self::read_nuclide_temperatures(
+            group,
+            name,
+            &members,
+            temp_count,
+            grid,
+            local_grid.as_deref(),
+        )?;
         Ok(NuclideCe {
             name: nuclide_name,
             awr,
@@ -1013,11 +1106,14 @@ impl Hdf5BundleReader {
     }
 
     /// Reads one temperature group into a validated [`TemperatureTable`],
-    /// failing closed on any unsupported data group.
+    /// failing closed on any unsupported data group. Uses `local_grid` when
+    /// present and matching `xs/<MT>` length (as written by `atome-ndgen`),
+    /// otherwise `union_grid` for pre-unionized bundles.
     fn read_temperature(
         group: &hdf5_metno::Group,
         label: &str,
-        grid: &[f64],
+        union_grid: &[f64],
+        local_grid: Option<&[f64]>,
     ) -> Result<TemperatureTable, McDataError> {
         for member in group
             .member_names()
@@ -1090,8 +1186,15 @@ impl Hdf5BundleReader {
                 secondary: None,
             });
         }
-        let probability_tables = Self::read_urr_tables(group, label, grid)?;
-        TemperatureTable::new(kelvin, grid.to_vec(), reactions, probability_tables)
+        let first_len = reactions.first().map_or(0, |r| r.values.len());
+        let active_grid = match local_grid {
+            Some(lg) if first_len == lg.len() => lg,
+            _ if first_len == union_grid.len() => union_grid,
+            Some(lg) => lg,
+            None => union_grid,
+        };
+        let probability_tables = Self::read_urr_tables(group, label, active_grid)?;
+        TemperatureTable::new(kelvin, active_grid.to_vec(), reactions, probability_tables)
     }
 }
 
@@ -1821,11 +1924,11 @@ mod tests {
                 .create_group("total")
                 .map_err(|e| bundle_err(format!("nubar/total: {e}")))?;
             tot.new_dataset_builder()
-                .with_data(&[1.0_f64, 10.0_f64])
+                .with_data(&[1.0_f64, 650.0, 650.0, 1000.0])
                 .create("x")
                 .map_err(|e| bundle_err(format!("nubar x: {e}")))?;
             tot.new_dataset_builder()
-                .with_data(&[2.4_f64, 3.8_f64])
+                .with_data(&[2.4_f64, 2.88, 2.86, 3.8])
                 .create("y")
                 .map_err(|e| bundle_err(format!("nubar y: {e}")))?;
             let _ = nuc
@@ -1863,8 +1966,196 @@ mod tests {
         let nuc = &bundle.nuclides[0];
         assert!(nuc.has_mf4 && nuc.has_mf5 && !nuc.has_mf6);
         assert_eq!(nuc.q_fission_ev, Some(1.8e8));
-        assert!(approx(nuc.eval_nubar(5.5).unwrap_or(0.0), 3.1));
+        assert!(approx(nuc.eval_nubar(650.0).unwrap_or(0.0), 2.88));
+        assert!(nuc.eval_nubar(825.0).is_some_and(|v| v > 2.86 && v < 3.8));
         assert_eq!(nuc.temperatures[0].probability_tables.len(), 2);
+        Ok(())
+    }
+
+    fn add_test_nuclide(
+        nucs: &hdf5_metno::Group,
+        group_name: &str,
+        zai: i32,
+        awr: f64,
+        local_grid: Option<&[f64]>,
+        xs_vals: (&[f64], &[f64], &[f64]),
+        with_urr: bool,
+    ) -> Result<(), McDataError> {
+        let nuc = nucs
+            .create_group(group_name)
+            .map_err(|e| bundle_err(format!("{group_name}: {e}")))?;
+        nuc.new_dataset::<i32>()
+            .create("zai")
+            .map_err(|e| bundle_err(format!("{group_name} zai: {e}")))?
+            .write_scalar(&zai)
+            .map_err(|e| bundle_err(format!("{group_name} zai w: {e}")))?;
+        nuc.new_dataset_builder()
+            .with_data(&[awr])
+            .create("awr")
+            .map_err(|e| bundle_err(format!("{group_name} awr: {e}")))?;
+        if let Some(lg) = local_grid {
+            nuc.new_dataset_builder()
+                .with_data(lg)
+                .create("energy_grid_ev")
+                .map_err(|e| bundle_err(format!("{group_name} local grid: {e}")))?;
+        }
+        let tg = nuc
+            .create_group("T_300")
+            .map_err(|e| bundle_err(format!("{group_name} T_300: {e}")))?;
+        tg.new_dataset_builder()
+            .with_data(&[300.0_f64])
+            .create("temp_k")
+            .map_err(|e| bundle_err(format!("{group_name} temp_k: {e}")))?;
+        tg.new_dataset_builder()
+            .with_data(&[1_i32, 2_i32, 102_i32])
+            .create("mt_list")
+            .map_err(|e| bundle_err(format!("{group_name} mt_list: {e}")))?;
+        let xs = tg
+            .create_group("xs")
+            .map_err(|e| bundle_err(format!("{group_name} xs: {e}")))?;
+        for (mt, vals) in [("1", xs_vals.0), ("2", xs_vals.1), ("102", xs_vals.2)] {
+            xs.new_dataset_builder()
+                .with_data(vals)
+                .create(mt)
+                .map_err(|e| bundle_err(format!("{group_name} xs/{mt}: {e}")))?;
+        }
+        if with_urr {
+            let urr = tg
+                .create_group("urr")
+                .map_err(|e| bundle_err(format!("{group_name} urr: {e}")))?;
+            urr.new_dataset::<i32>()
+                .create("n_bins")
+                .map_err(|e| bundle_err(format!("urr n_bins: {e}")))?
+                .write_scalar(&2_i32)
+                .map_err(|e| bundle_err(format!("urr n_bins w: {e}")))?;
+            urr.new_dataset_builder()
+                .with_data(&[2.0_f64, 5.0, 10.0])
+                .create("e_grid_ev")
+                .map_err(|e| bundle_err(format!("urr e_grid_ev: {e}")))?;
+            urr.new_dataset_builder()
+                .with_data(&[0.5_f64, 1.0, 0.5, 1.0, 0.5, 1.0])
+                .create("prob")
+                .map_err(|e| bundle_err(format!("urr prob: {e}")))?;
+            urr.new_dataset_builder()
+                .with_data(&[3.0_f64, 7.0, 2.5, 6.5, 2.0, 6.0])
+                .create("tot")
+                .map_err(|e| bundle_err(format!("urr tot: {e}")))?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn loads_nuclide_local_energy_grid_distinct_from_union_grid()
+    -> Result<(), McDataError> {
+        let dir = TempDir::new("local-grid-roundtrip")?;
+        let path = dir.path().join("bundle.h5");
+        {
+            let file = hdf5_metno::File::create(&path)
+                .map_err(|e| bundle_err(format!("create local-grid h5: {e}")))?;
+            let meta = file
+                .create_group("meta")
+                .map_err(|e| bundle_err(format!("create meta: {e}")))?;
+            let s = FixedAscii::<SCHEMA_VERSION_STORAGE_BYTES>::from_ascii(
+                SCHEMA_VERSION.as_bytes(),
+            )
+            .map_err(|e| bundle_err(format!("schema ascii: {e}")))?;
+            meta.new_dataset_builder()
+                .with_data(&[s])
+                .create("schema_version")
+                .map_err(|e| bundle_err(format!("schema_version: {e}")))?;
+            meta.new_dataset_builder()
+                .with_data(&[1.0_f64, 2.0, 5.0, 10.0, 20.0])
+                .create("union_energy_grid_ev")
+                .map_err(|e| bundle_err(format!("union grid: {e}")))?;
+            let nucs = file
+                .create_group("nuclides")
+                .map_err(|e| bundle_err(format!("nuclides: {e}")))?;
+            add_test_nuclide(
+                &nucs,
+                "92_238_0",
+                922_380,
+                237.0,
+                Some(&[2.0_f64, 5.0, 10.0]),
+                (&[6.0, 5.0, 4.0], &[5.0, 4.0, 3.5], &[1.0, 1.0, 0.5]),
+                true,
+            )?;
+            add_test_nuclide(
+                &nucs,
+                "11_23_0",
+                110_230,
+                22.792,
+                None,
+                (
+                    &[3.0, 3.0, 2.8, 2.5, 2.2],
+                    &[2.9, 2.9, 2.7, 2.4, 2.1],
+                    &[0.1, 0.1, 0.1, 0.1, 0.1],
+                ),
+                false,
+            )?;
+        }
+        let _ = write_sidecar(&path)?;
+        let bundle = Hdf5BundleReader.open(&path)?;
+        assert_eq!(bundle.nuclides.len(), 2);
+        let u238 = bundle
+            .nuclides
+            .iter()
+            .find(|n| n.name == "U-238")
+            .ok_or_else(|| bundle_err("missing U-238".into()))?;
+        let na23 = bundle
+            .nuclides
+            .iter()
+            .find(|n| n.name == "Na-23")
+            .ok_or_else(|| bundle_err("missing Na-23".into()))?;
+        assert_eq!(u238.temperatures[0].grid, vec![2.0, 5.0, 10.0]);
+        assert_eq!(u238.temperatures[0].probability_tables.len(), 2);
+        assert_eq!(na23.temperatures[0].grid, vec![1.0, 2.0, 5.0, 10.0, 20.0]);
+        let merged = crate::data::xs::union_grid(&[
+            u238.temperatures[0].clone(),
+            na23.temperatures[0].clone(),
+        ])?;
+        assert_eq!(merged, vec![1.0, 2.0, 5.0, 10.0, 20.0]);
+        Ok(())
+    }
+
+    #[test]
+    fn loads_urr_pdf_band_probabilities_as_cdf() -> Result<(), McDataError> {
+        // 20 alternating 25/512 and 26/512 PDF weights matching atome-ndgen PURR.
+        let pdf: [f64; 20] = [
+            25.0 / 512.0,
+            26.0 / 512.0,
+            25.0 / 512.0,
+            26.0 / 512.0,
+            26.0 / 512.0,
+            25.0 / 512.0,
+            26.0 / 512.0,
+            25.0 / 512.0,
+            26.0 / 512.0,
+            26.0 / 512.0,
+            25.0 / 512.0,
+            26.0 / 512.0,
+            25.0 / 512.0,
+            26.0 / 512.0,
+            26.0 / 512.0,
+            25.0 / 512.0,
+            26.0 / 512.0,
+            25.0 / 512.0,
+            26.0 / 512.0,
+            26.0 / 512.0,
+        ];
+        let cdf = Hdf5BundleReader::normalize_urr_cdf(&pdf, "test")?;
+        assert_eq!(cdf.len(), 20);
+        assert!(cdf.windows(2).all(|w| w[0] <= w[1]));
+        assert_eq!(cdf.last().copied(), Some(1.0));
+        // Unnormalized and negative rows must fail closed.
+        assert!(
+            Hdf5BundleReader::normalize_urr_cdf(&[0.2, 0.2, 0.2], "bad-sum").is_err()
+        );
+        assert!(
+            Hdf5BundleReader::normalize_urr_cdf(&[-0.1, 0.6, 0.5], "negative").is_err()
+        );
+        // Existing monotonic CDF stays preserved with final entry clamped to 1.0.
+        let existing = Hdf5BundleReader::normalize_urr_cdf(&[0.25, 0.75, 1.0], "cdf")?;
+        assert_eq!(existing, vec![0.25, 0.75, 1.0]);
         Ok(())
     }
 }
