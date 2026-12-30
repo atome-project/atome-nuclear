@@ -549,6 +549,22 @@ __device__ __forceinline__ void dev_subchannel_axial_march_block_f64(
     const atome::int32_t tid  = static_cast<atome::int32_t>(threadIdx.x);
     const atome::int32_t bdim = static_cast<atome::int32_t>(blockDim.x);
 
+#if defined(__clang__) && defined(__CUDACC__)
+    __shared__ atome::f64 s_h_bot[k_max_sub_shmem];
+    __shared__ atome::f64 s_h_cur[k_max_sub_shmem];
+    __shared__ atome::f64 s_h_nxt[k_max_sub_shmem];
+    __shared__ atome::f64 s_t_cur[k_max_sub_shmem];
+    __shared__ atome::f64 s_cp_cur[k_max_sub_shmem];
+    __shared__ atome::f64 s_q_sub[k_max_sub_shmem];
+    __shared__ atome::f64 s_red[256];
+    __shared__ atome::f64 s_red2[256];
+    __shared__ atome::f64 s_err[2];
+    __shared__ atome::f32 s_h_f32[k_max_sub_shmem];
+    __shared__ atome::f32 s_h_nxt_f32[k_max_sub_shmem];
+    __shared__ atome::f32 s_t_f32[k_max_sub_shmem];
+    __shared__ atome::f32 s_red_f32[256];
+    __shared__ atome::f32 s_err_f32[2];
+#else
     // Dynamic shared memory sized on host to 6 * n_sub * sizeof(atome::f64).
     atome::f64* s_h_bot  = atome_subchannel_dyn_shmem;
     atome::f64* s_h_cur  = s_h_bot + n_sub;
@@ -582,6 +598,7 @@ __device__ __forceinline__ void dev_subchannel_axial_march_block_f64(
     [[maybe_unused]] atome::f32* s_t_f32     = s_union.f32_ws.t_f32;
     [[maybe_unused]] atome::f32* s_red_f32   = s_union.f32_ws.red_f32;
     [[maybe_unused]] atome::f32* s_err_f32   = s_union.f32_ws.err_f32;
+#endif
 
     const atome::int64_t sa_sub_base = static_cast<atome::int64_t>(sa) * n_sub;
     const atome::f64     t_in        = t_in_sa_k[sa];

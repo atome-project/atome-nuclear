@@ -1930,10 +1930,10 @@ extern "C" __global__ __launch_bounds__(256) void sp3_copy_lanes_f64(
     if (i >= n) {
         return;
     }
-    const atome::f64* src = reinterpret_cast<const atome::f64*>(src_ptrs[lane])
-                            + src_off;
-    atome::f64*       dst = reinterpret_cast<atome::f64*>(dst_ptrs[lane]);
-    dst[i]                = src[i];
+    const atome::f64* src = reinterpret_cast<const atome::f64*>(
+        src_ptrs[lane]);
+    atome::f64* dst = reinterpret_cast<atome::f64*>(dst_ptrs[lane]);
+    dst[i]          = src[src_off + i];
 }
 
 /*@
@@ -2402,6 +2402,13 @@ constexpr atome::int32_t k_shared_base_tile = 4;
 
 }  // namespace atome::sp3
 
+#if defined(__clang__) && defined(__CUDACC__)
+#define ATOME_SB_PTR(T, arr, ptrs, kl)                                        \
+    reinterpret_cast<T>((ptrs)[tile_base + (kl)])
+#else
+#define ATOME_SB_PTR(T, arr, ptrs, kl) ((arr)[(kl)])
+#endif
+
 /*@
   context_everywhere n_cells >= 0 && n_lanes >= 0 && blockDim.x == 256
                      && part_stride >= 3 * gridDim.x;
@@ -2457,17 +2464,19 @@ extern "C" __global__
     const atome::int32_t tile_len = (rem < k_tile) ? rem : k_tile;
     bool                 active[k_tile];
     bool                 any_active = false;
-    const atome::f64*    pert_diag[k_tile];
-    const atome::f64*    pert_off[k_tile];
-    const atome::f32*    pert_inv[k_tile];
-    const atome::f64*    b_l[k_tile];
-    const atome::f64*    x_l[k_tile];
-    atome::f64*          r_l[k_tile];
-    atome::f64*          z_l[k_tile];
-    atome::f64*          p_l[k_tile];
-    atome::f64           local_bb[k_tile];
-    atome::f64           local_rr[k_tile];
-    atome::f64           local_rz[k_tile];
+#if !(defined(__clang__) && defined(__CUDACC__))
+    const atome::f64* pert_diag[k_tile];
+    const atome::f64* pert_off[k_tile];
+    const atome::f32* pert_inv[k_tile];
+    const atome::f64* b_l[k_tile];
+    const atome::f64* x_l[k_tile];
+    atome::f64*       r_l[k_tile];
+    atome::f64*       z_l[k_tile];
+    atome::f64*       p_l[k_tile];
+#endif
+    atome::f64 local_bb[k_tile];
+    atome::f64 local_rr[k_tile];
+    atome::f64 local_rz[k_tile];
 #pragma unroll
     for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
         const bool on = (kl < tile_len) && (lane_on[tile_base + kl] != 0);
@@ -2476,8 +2485,9 @@ extern "C" __global__
         local_rr[kl]  = 0.0;
         local_rz[kl]  = 0.0;
         if (on) {
+            any_active = true;
+#if !(defined(__clang__) && defined(__CUDACC__))
             const atome::int32_t l = tile_base + kl;
-            any_active             = true;
             pert_diag[kl]          = reinterpret_cast<const atome::f64*>(
                 pert_diag_ptrs[l]);
             pert_off[kl] = reinterpret_cast<const atome::f64*>(
@@ -2489,7 +2499,9 @@ extern "C" __global__
             r_l[kl] = reinterpret_cast<atome::f64*>(r_ptrs[l]);
             z_l[kl] = reinterpret_cast<atome::f64*>(z_ptrs[l]);
             p_l[kl] = reinterpret_cast<atome::f64*>(p_ptrs[l]);
+#endif
         } else {
+#if !(defined(__clang__) && defined(__CUDACC__))
             pert_diag[kl] = nullptr;
             pert_off[kl]  = nullptr;
             pert_inv[kl]  = nullptr;
@@ -2498,6 +2510,7 @@ extern "C" __global__
             r_l[kl]       = nullptr;
             z_l[kl]       = nullptr;
             p_l[kl]       = nullptr;
+#endif
         }
     }
     if (!any_active) {
@@ -2542,8 +2555,16 @@ extern "C" __global__
 #pragma unroll
                 for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
                     if (active[kl]) {
-                        acc0[kl] += v0 * x_l[kl][col2];
-                        acc1[kl] += v1 * x_l[kl][col2 + 1];
+                        acc0[kl] += v0
+                                    * ATOME_SB_PTR(const atome::f64*,
+                                                   x_l,
+                                                   x_ptrs,
+                                                   kl)[col2];
+                        acc1[kl] += v1
+                                    * ATOME_SB_PTR(const atome::f64*,
+                                                   x_l,
+                                                   x_ptrs,
+                                                   kl)[col2 + 1];
                     }
                 }
             }
@@ -2554,8 +2575,14 @@ extern "C" __global__
 #pragma unroll
             for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
                 if (active[kl]) {
-                    const atome::f64 x0 = x_l[kl][i2];
-                    const atome::f64 x1 = x_l[kl][i2 + 1];
+                    const atome::f64 x0 = ATOME_SB_PTR(const atome::f64*,
+                                                       x_l,
+                                                       x_ptrs,
+                                                       kl)[i2];
+                    const atome::f64 x1 = ATOME_SB_PTR(const atome::f64*,
+                                                       x_l,
+                                                       x_ptrs,
+                                                       kl)[i2 + 1];
                     acc0[kl] += d0 * x0 + d1 * x1;
                     acc1[kl] += d2 * x0 + d3 * x1;
                 }
@@ -2570,8 +2597,16 @@ extern "C" __global__
 #pragma unroll
                 for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
                     if (active[kl]) {
-                        acc0[kl] += v0 * x_l[kl][col2];
-                        acc1[kl] += v1 * x_l[kl][col2 + 1];
+                        acc0[kl] += v0
+                                    * ATOME_SB_PTR(const atome::f64*,
+                                                   x_l,
+                                                   x_ptrs,
+                                                   kl)[col2];
+                        acc1[kl] += v1
+                                    * ATOME_SB_PTR(const atome::f64*,
+                                                   x_l,
+                                                   x_ptrs,
+                                                   kl)[col2 + 1];
                     }
                 }
             }
@@ -2582,19 +2617,25 @@ extern "C" __global__
 #pragma unroll
             for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
                 if (active[kl]) {
-                    const atome::f64 b0 = b_l[kl][i2];
-                    const atome::f64 b1 = b_l[kl][i2 + 1];
+                    const atome::f64 b0 = ATOME_SB_PTR(const atome::f64*,
+                                                       b_l,
+                                                       b_ptrs,
+                                                       kl)[i2];
+                    const atome::f64 b1 = ATOME_SB_PTR(const atome::f64*,
+                                                       b_l,
+                                                       b_ptrs,
+                                                       kl)[i2 + 1];
                     local_bb[kl] += b0 * b0 + b1 * b1;
                     const atome::f64 r0 = b0 - acc0[kl];
                     const atome::f64 r1 = b1 - acc1[kl];
-                    r_l[kl][i2]         = r0;
-                    r_l[kl][i2 + 1]     = r1;
+                    ATOME_SB_PTR(atome::f64*, r_l, r_ptrs, kl)[i2]     = r0;
+                    ATOME_SB_PTR(atome::f64*, r_l, r_ptrs, kl)[i2 + 1] = r1;
                     const atome::f64 z0 = a00 * r0 + a01 * r1;
                     const atome::f64 z1 = a10 * r0 + a11 * r1;
-                    z_l[kl][i2]         = z0;
-                    z_l[kl][i2 + 1]     = z1;
-                    p_l[kl][i2]         = z0;
-                    p_l[kl][i2 + 1]     = z1;
+                    ATOME_SB_PTR(atome::f64*, z_l, z_ptrs, kl)[i2]     = z0;
+                    ATOME_SB_PTR(atome::f64*, z_l, z_ptrs, kl)[i2 + 1] = z1;
+                    ATOME_SB_PTR(atome::f64*, p_l, p_ptrs, kl)[i2]     = z0;
+                    ATOME_SB_PTR(atome::f64*, p_l, p_ptrs, kl)[i2 + 1] = z1;
                     local_rr[kl] += r0 * r0 + r1 * r1;
                     local_rz[kl] += r0 * z0 + r1 * z1;
                 }
@@ -2609,46 +2650,85 @@ extern "C" __global__
                 if (!active[kl]) {
                     continue;
                 }
-                const atome::f64* po = pert_off[kl]
-                                       + static_cast<atome::int64_t>(po0) * 2;
-                atome::f64        acc0 = 0.0;
-                atome::f64        acc1 = 0.0;
+                const atome::f64* po_base = ATOME_SB_PTR(const atome::f64*,
+                                                         pert_off,
+                                                         pert_off_ptrs,
+                                                         kl);
+                const atome::f64* pd_base = ATOME_SB_PTR(const atome::f64*,
+                                                         pert_diag,
+                                                         pert_diag_ptrs,
+                                                         kl);
+                atome::f64        acc0    = 0.0;
+                atome::f64        acc1    = 0.0;
                 for (atome::int32_t j = 0; j < nlow; ++j) {
                     const atome::int64_t col2 =
                         static_cast<atome::int64_t>(off_cols[s + j]) * 2;
-                    const atome::f64* v = po
-                                          + static_cast<atome::int64_t>(j) * 2;
-                    acc0 += v[0] * x_l[kl][col2];
-                    acc1 += v[1] * x_l[kl][col2 + 1];
+                    const atome::int64_t po_idx =
+                        static_cast<atome::int64_t>(po0 + j) * 2;
+                    acc0 += po_base[po_idx]
+                            * ATOME_SB_PTR(const atome::f64*,
+                                           x_l,
+                                           x_ptrs,
+                                           kl)[col2];
+                    acc1 += po_base[po_idx + 1]
+                            * ATOME_SB_PTR(const atome::f64*,
+                                           x_l,
+                                           x_ptrs,
+                                           kl)[col2 + 1];
                 }
-                const atome::f64* pd = pert_diag[kl] + ps4;
-                const atome::f64  x0 = x_l[kl][i2];
-                const atome::f64  x1 = x_l[kl][i2 + 1];
-                acc0 += pd[0] * x0 + pd[1] * x1;
-                acc1 += pd[2] * x0 + pd[3] * x1;
+                const atome::f64 x0 = ATOME_SB_PTR(const atome::f64*,
+                                                   x_l,
+                                                   x_ptrs,
+                                                   kl)[i2];
+                const atome::f64 x1 = ATOME_SB_PTR(const atome::f64*,
+                                                   x_l,
+                                                   x_ptrs,
+                                                   kl)[i2 + 1];
+                acc0 += pd_base[ps4] * x0 + pd_base[ps4 + 1] * x1;
+                acc1 += pd_base[ps4 + 2] * x0 + pd_base[ps4 + 3] * x1;
                 for (atome::int32_t j = nlow; j < noff; ++j) {
                     const atome::int64_t col2 =
                         static_cast<atome::int64_t>(off_cols[s + j]) * 2;
-                    const atome::f64* v = po
-                                          + static_cast<atome::int64_t>(j) * 2;
-                    acc0 += v[0] * x_l[kl][col2];
-                    acc1 += v[1] * x_l[kl][col2 + 1];
+                    const atome::int64_t po_idx =
+                        static_cast<atome::int64_t>(po0 + j) * 2;
+                    acc0 += po_base[po_idx]
+                            * ATOME_SB_PTR(const atome::f64*,
+                                           x_l,
+                                           x_ptrs,
+                                           kl)[col2];
+                    acc1 += po_base[po_idx + 1]
+                            * ATOME_SB_PTR(const atome::f64*,
+                                           x_l,
+                                           x_ptrs,
+                                           kl)[col2 + 1];
                 }
-                const atome::f64 b0 = b_l[kl][i2];
-                const atome::f64 b1 = b_l[kl][i2 + 1];
+                const atome::f64 b0 = ATOME_SB_PTR(const atome::f64*,
+                                                   b_l,
+                                                   b_ptrs,
+                                                   kl)[i2];
+                const atome::f64 b1 = ATOME_SB_PTR(const atome::f64*,
+                                                   b_l,
+                                                   b_ptrs,
+                                                   kl)[i2 + 1];
                 local_bb[kl] += b0 * b0 + b1 * b1;
-                const atome::f64 r0 = b0 - acc0;
-                const atome::f64 r1 = b1 - acc1;
-                r_l[kl][i2]         = r0;
-                r_l[kl][i2 + 1]     = r1;
-                atome::f64 z0       = 0.0;
-                atome::f64 z1       = 0.0;
+                const atome::f64 r0                                = b0 - acc0;
+                const atome::f64 r1                                = b1 - acc1;
+                ATOME_SB_PTR(atome::f64*, r_l, r_ptrs, kl)[i2]     = r0;
+                ATOME_SB_PTR(atome::f64*, r_l, r_ptrs, kl)[i2 + 1] = r1;
+                atome::f64 z0                                      = 0.0;
+                atome::f64 z1                                      = 0.0;
                 atome::sp3::diag_precond2x2<atome::f32>(
-                    pslot, pert_inv[kl], r0, r1, z0, z1);
-                z_l[kl][i2]     = z0;
-                z_l[kl][i2 + 1] = z1;
-                p_l[kl][i2]     = z0;
-                p_l[kl][i2 + 1] = z1;
+                    pslot,
+                    ATOME_SB_PTR(
+                        const atome::f32*, pert_inv, pert_inv_ptrs, kl),
+                    r0,
+                    r1,
+                    z0,
+                    z1);
+                ATOME_SB_PTR(atome::f64*, z_l, z_ptrs, kl)[i2]     = z0;
+                ATOME_SB_PTR(atome::f64*, z_l, z_ptrs, kl)[i2 + 1] = z1;
+                ATOME_SB_PTR(atome::f64*, p_l, p_ptrs, kl)[i2]     = z0;
+                ATOME_SB_PTR(atome::f64*, p_l, p_ptrs, kl)[i2 + 1] = z1;
                 local_rr[kl] += r0 * r0 + r1 * r1;
                 local_rz[kl] += r0 * z0 + r1 * z1;
             }
@@ -2733,11 +2813,13 @@ extern "C" __global__
     const atome::int32_t tile_len = (rem < k_tile) ? rem : k_tile;
     bool                 run[k_tile];
     bool                 any_run = false;
-    const atome::f64*    pert_diag[k_tile];
-    const atome::f64*    pert_off[k_tile];
-    const atome::f64*    p_l[k_tile];
-    atome::f64*          ap_l[k_tile];
-    atome::f64           local_dot[k_tile];
+#if !(defined(__clang__) && defined(__CUDACC__))
+    const atome::f64* pert_diag[k_tile];
+    const atome::f64* pert_off[k_tile];
+    const atome::f64* p_l[k_tile];
+    atome::f64*       ap_l[k_tile];
+#endif
+    atome::f64 local_dot[k_tile];
 #pragma unroll
     for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
         const atome::int32_t l = tile_base + kl;
@@ -2748,18 +2830,22 @@ extern "C" __global__
         run[kl]                = on;
         local_dot[kl]          = 0.0;
         if (on) {
-            any_run       = true;
+            any_run = true;
+#if !(defined(__clang__) && defined(__CUDACC__))
             pert_diag[kl] = reinterpret_cast<const atome::f64*>(
                 pert_diag_ptrs[l]);
             pert_off[kl] = reinterpret_cast<const atome::f64*>(
                 pert_off_ptrs[l]);
             p_l[kl]  = reinterpret_cast<const atome::f64*>(p_ptrs[l]);
             ap_l[kl] = reinterpret_cast<atome::f64*>(ap_ptrs[l]);
+#endif
         } else {
+#if !(defined(__clang__) && defined(__CUDACC__))
             pert_diag[kl] = nullptr;
             pert_off[kl]  = nullptr;
             p_l[kl]       = nullptr;
             ap_l[kl]      = nullptr;
+#endif
         }
     }
     if (!any_run) {
@@ -2803,8 +2889,16 @@ extern "C" __global__
 #pragma unroll
                 for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
                     if (run[kl]) {
-                        acc0[kl] += v0 * p_l[kl][col2];
-                        acc1[kl] += v1 * p_l[kl][col2 + 1];
+                        acc0[kl] += v0
+                                    * ATOME_SB_PTR(const atome::f64*,
+                                                   p_l,
+                                                   p_ptrs,
+                                                   kl)[col2];
+                        acc1[kl] += v1
+                                    * ATOME_SB_PTR(const atome::f64*,
+                                                   p_l,
+                                                   p_ptrs,
+                                                   kl)[col2 + 1];
                     }
                 }
             }
@@ -2815,8 +2909,14 @@ extern "C" __global__
 #pragma unroll
             for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
                 if (run[kl]) {
-                    const atome::f64 x0 = p_l[kl][i2];
-                    const atome::f64 x1 = p_l[kl][i2 + 1];
+                    const atome::f64 x0 = ATOME_SB_PTR(const atome::f64*,
+                                                       p_l,
+                                                       p_ptrs,
+                                                       kl)[i2];
+                    const atome::f64 x1 = ATOME_SB_PTR(const atome::f64*,
+                                                       p_l,
+                                                       p_ptrs,
+                                                       kl)[i2 + 1];
                     acc0[kl] += d0 * x0 + d1 * x1;
                     acc1[kl] += d2 * x0 + d3 * x1;
                 }
@@ -2831,18 +2931,36 @@ extern "C" __global__
 #pragma unroll
                 for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
                     if (run[kl]) {
-                        acc0[kl] += v0 * p_l[kl][col2];
-                        acc1[kl] += v1 * p_l[kl][col2 + 1];
+                        acc0[kl] += v0
+                                    * ATOME_SB_PTR(const atome::f64*,
+                                                   p_l,
+                                                   p_ptrs,
+                                                   kl)[col2];
+                        acc1[kl] += v1
+                                    * ATOME_SB_PTR(const atome::f64*,
+                                                   p_l,
+                                                   p_ptrs,
+                                                   kl)[col2 + 1];
                     }
                 }
             }
 #pragma unroll
             for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
                 if (run[kl]) {
-                    ap_l[kl][i2]     = acc0[kl];
-                    ap_l[kl][i2 + 1] = acc1[kl];
-                    local_dot[kl] += p_l[kl][i2] * acc0[kl]
-                                     + p_l[kl][i2 + 1] * acc1[kl];
+                    ATOME_SB_PTR(atome::f64*, ap_l, ap_ptrs, kl)
+                    [i2] = acc0[kl];
+                    ATOME_SB_PTR(atome::f64*, ap_l, ap_ptrs, kl)
+                    [i2 + 1] = acc1[kl];
+                    local_dot[kl] += ATOME_SB_PTR(const atome::f64*,
+                                                  p_l,
+                                                  p_ptrs,
+                                                  kl)[i2]
+                                         * acc0[kl]
+                                     + ATOME_SB_PTR(const atome::f64*,
+                                                    p_l,
+                                                    p_ptrs,
+                                                    kl)[i2 + 1]
+                                           * acc1[kl];
                 }
             }
         } else {
@@ -2855,33 +2973,60 @@ extern "C" __global__
                 if (!run[kl]) {
                     continue;
                 }
-                const atome::f64* po = pert_off[kl]
-                                       + static_cast<atome::int64_t>(po0) * 2;
-                atome::f64        acc0 = 0.0;
-                atome::f64        acc1 = 0.0;
+                const atome::f64* po_base = ATOME_SB_PTR(const atome::f64*,
+                                                         pert_off,
+                                                         pert_off_ptrs,
+                                                         kl);
+                const atome::f64* pd_base = ATOME_SB_PTR(const atome::f64*,
+                                                         pert_diag,
+                                                         pert_diag_ptrs,
+                                                         kl);
+                atome::f64        acc0    = 0.0;
+                atome::f64        acc1    = 0.0;
                 for (atome::int32_t j = 0; j < nlow; ++j) {
                     const atome::int64_t col2 =
                         static_cast<atome::int64_t>(off_cols[s + j]) * 2;
-                    const atome::f64* v = po
-                                          + static_cast<atome::int64_t>(j) * 2;
-                    acc0 += v[0] * p_l[kl][col2];
-                    acc1 += v[1] * p_l[kl][col2 + 1];
+                    const atome::int64_t po_idx =
+                        static_cast<atome::int64_t>(po0 + j) * 2;
+                    acc0 += po_base[po_idx]
+                            * ATOME_SB_PTR(const atome::f64*,
+                                           p_l,
+                                           p_ptrs,
+                                           kl)[col2];
+                    acc1 += po_base[po_idx + 1]
+                            * ATOME_SB_PTR(const atome::f64*,
+                                           p_l,
+                                           p_ptrs,
+                                           kl)[col2 + 1];
                 }
-                const atome::f64* pd = pert_diag[kl] + ps4;
-                const atome::f64  x0 = p_l[kl][i2];
-                const atome::f64  x1 = p_l[kl][i2 + 1];
-                acc0 += pd[0] * x0 + pd[1] * x1;
-                acc1 += pd[2] * x0 + pd[3] * x1;
+                const atome::f64 x0 = ATOME_SB_PTR(const atome::f64*,
+                                                   p_l,
+                                                   p_ptrs,
+                                                   kl)[i2];
+                const atome::f64 x1 = ATOME_SB_PTR(const atome::f64*,
+                                                   p_l,
+                                                   p_ptrs,
+                                                   kl)[i2 + 1];
+                acc0 += pd_base[ps4] * x0 + pd_base[ps4 + 1] * x1;
+                acc1 += pd_base[ps4 + 2] * x0 + pd_base[ps4 + 3] * x1;
                 for (atome::int32_t j = nlow; j < noff; ++j) {
                     const atome::int64_t col2 =
                         static_cast<atome::int64_t>(off_cols[s + j]) * 2;
-                    const atome::f64* v = po
-                                          + static_cast<atome::int64_t>(j) * 2;
-                    acc0 += v[0] * p_l[kl][col2];
-                    acc1 += v[1] * p_l[kl][col2 + 1];
+                    const atome::int64_t po_idx =
+                        static_cast<atome::int64_t>(po0 + j) * 2;
+                    acc0 += po_base[po_idx]
+                            * ATOME_SB_PTR(const atome::f64*,
+                                           p_l,
+                                           p_ptrs,
+                                           kl)[col2];
+                    acc1 += po_base[po_idx + 1]
+                            * ATOME_SB_PTR(const atome::f64*,
+                                           p_l,
+                                           p_ptrs,
+                                           kl)[col2 + 1];
                 }
-                ap_l[kl][i2]     = acc0;
-                ap_l[kl][i2 + 1] = acc1;
+                ATOME_SB_PTR(atome::f64*, ap_l, ap_ptrs, kl)[i2]     = acc0;
+                ATOME_SB_PTR(atome::f64*, ap_l, ap_ptrs, kl)[i2 + 1] = acc1;
                 local_dot[kl] += x0 * acc0 + x1 * acc1;
             }
         }
@@ -2977,15 +3122,17 @@ extern "C" __global__
     const atome::int32_t tile_len = (rem < k_tile) ? rem : k_tile;
     bool                 run[k_tile];
     bool                 any_run = false;
-    const atome::f32*    pert_inv[k_tile];
-    const atome::f64*    p_l[k_tile];
-    const atome::f64*    ap_l[k_tile];
-    atome::f64*          x_l[k_tile];
-    atome::f64*          r_l[k_tile];
-    atome::f64*          z_l[k_tile];
-    atome::f64           alpha[k_tile];
-    atome::f64           local_rr[k_tile];
-    atome::f64           local_rz[k_tile];
+#if !(defined(__clang__) && defined(__CUDACC__))
+    const atome::f32* pert_inv[k_tile];
+    const atome::f64* p_l[k_tile];
+    const atome::f64* ap_l[k_tile];
+    atome::f64*       x_l[k_tile];
+    atome::f64*       r_l[k_tile];
+    atome::f64*       z_l[k_tile];
+#endif
+    atome::f64 alpha[k_tile];
+    atome::f64 local_rr[k_tile];
+    atome::f64 local_rz[k_tile];
 #pragma unroll
     for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
         const atome::int32_t l = tile_base + kl;
@@ -2998,9 +3145,10 @@ extern "C" __global__
         local_rz[kl]           = 0.0;
         alpha[kl]              = 0.0;
         if (on) {
-            any_run      = true;
-            alpha[kl]    = scalars[static_cast<atome::int64_t>(l) * 8
-                                   + atome::sp3::k_scalar_alpha];
+            any_run   = true;
+            alpha[kl] = scalars[static_cast<atome::int64_t>(l) * 8
+                                + atome::sp3::k_scalar_alpha];
+#if !(defined(__clang__) && defined(__CUDACC__))
             pert_inv[kl] = reinterpret_cast<const atome::f32*>(
                 pert_inv_ptrs[l]);
             p_l[kl]  = reinterpret_cast<const atome::f64*>(p_ptrs[l]);
@@ -3008,13 +3156,16 @@ extern "C" __global__
             x_l[kl]  = reinterpret_cast<atome::f64*>(x_ptrs[l]);
             r_l[kl]  = reinterpret_cast<atome::f64*>(r_ptrs[l]);
             z_l[kl]  = reinterpret_cast<atome::f64*>(z_ptrs[l]);
+#endif
         } else {
+#if !(defined(__clang__) && defined(__CUDACC__))
             pert_inv[kl] = nullptr;
             p_l[kl]      = nullptr;
             ap_l[kl]     = nullptr;
             x_l[kl]      = nullptr;
             r_l[kl]      = nullptr;
             z_l[kl]      = nullptr;
+#endif
         }
     }
     if (!any_run) {
@@ -3044,19 +3195,37 @@ extern "C" __global__
             for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
                 if (run[kl]) {
                     const atome::f64 a  = alpha[kl];
-                    const atome::f64 p0 = p_l[kl][i2];
-                    const atome::f64 p1 = p_l[kl][i2 + 1];
-                    x_l[kl][i2] += a * p0;
-                    x_l[kl][i2 + 1] += a * p1;
-                    const atome::f64 r0 = r_l[kl][i2] - a * ap_l[kl][i2];
-                    const atome::f64 r1 = r_l[kl][i2 + 1]
-                                          - a * ap_l[kl][i2 + 1];
-                    r_l[kl][i2]         = r0;
-                    r_l[kl][i2 + 1]     = r1;
+                    const atome::f64 p0 = ATOME_SB_PTR(const atome::f64*,
+                                                       p_l,
+                                                       p_ptrs,
+                                                       kl)[i2];
+                    const atome::f64 p1 = ATOME_SB_PTR(const atome::f64*,
+                                                       p_l,
+                                                       p_ptrs,
+                                                       kl)[i2 + 1];
+                    ATOME_SB_PTR(atome::f64*, x_l, x_ptrs, kl)[i2] += a * p0;
+                    ATOME_SB_PTR(atome::f64*, x_l, x_ptrs, kl)
+                    [i2 + 1] += a * p1;
+                    const atome::f64 r0 =
+                        ATOME_SB_PTR(atome::f64*, r_l, r_ptrs, kl)[i2]
+                        - a
+                              * ATOME_SB_PTR(const atome::f64*,
+                                             ap_l,
+                                             ap_ptrs,
+                                             kl)[i2];
+                    const atome::f64 r1 =
+                        ATOME_SB_PTR(atome::f64*, r_l, r_ptrs, kl)[i2 + 1]
+                        - a
+                              * ATOME_SB_PTR(const atome::f64*,
+                                             ap_l,
+                                             ap_ptrs,
+                                             kl)[i2 + 1];
+                    ATOME_SB_PTR(atome::f64*, r_l, r_ptrs, kl)[i2]     = r0;
+                    ATOME_SB_PTR(atome::f64*, r_l, r_ptrs, kl)[i2 + 1] = r1;
                     const atome::f64 z0 = a00 * r0 + a01 * r1;
                     const atome::f64 z1 = a10 * r0 + a11 * r1;
-                    z_l[kl][i2]         = z0;
-                    z_l[kl][i2 + 1]     = z1;
+                    ATOME_SB_PTR(atome::f64*, z_l, z_ptrs, kl)[i2]     = z0;
+                    ATOME_SB_PTR(atome::f64*, z_l, z_ptrs, kl)[i2 + 1] = z1;
                     local_rr[kl] += r0 * r0 + r1 * r1;
                     local_rz[kl] += r0 * z0 + r1 * z1;
                 }
@@ -3066,21 +3235,45 @@ extern "C" __global__
             for (atome::int32_t kl = 0; kl < k_tile; ++kl) {
                 if (run[kl]) {
                     const atome::f64 a  = alpha[kl];
-                    const atome::f64 p0 = p_l[kl][i2];
-                    const atome::f64 p1 = p_l[kl][i2 + 1];
-                    x_l[kl][i2] += a * p0;
-                    x_l[kl][i2 + 1] += a * p1;
-                    const atome::f64 r0 = r_l[kl][i2] - a * ap_l[kl][i2];
-                    const atome::f64 r1 = r_l[kl][i2 + 1]
-                                          - a * ap_l[kl][i2 + 1];
-                    r_l[kl][i2]         = r0;
-                    r_l[kl][i2 + 1]     = r1;
-                    atome::f64 z0       = 0.0;
-                    atome::f64 z1       = 0.0;
+                    const atome::f64 p0 = ATOME_SB_PTR(const atome::f64*,
+                                                       p_l,
+                                                       p_ptrs,
+                                                       kl)[i2];
+                    const atome::f64 p1 = ATOME_SB_PTR(const atome::f64*,
+                                                       p_l,
+                                                       p_ptrs,
+                                                       kl)[i2 + 1];
+                    ATOME_SB_PTR(atome::f64*, x_l, x_ptrs, kl)[i2] += a * p0;
+                    ATOME_SB_PTR(atome::f64*, x_l, x_ptrs, kl)
+                    [i2 + 1] += a * p1;
+                    const atome::f64 r0 =
+                        ATOME_SB_PTR(atome::f64*, r_l, r_ptrs, kl)[i2]
+                        - a
+                              * ATOME_SB_PTR(const atome::f64*,
+                                             ap_l,
+                                             ap_ptrs,
+                                             kl)[i2];
+                    const atome::f64 r1 =
+                        ATOME_SB_PTR(atome::f64*, r_l, r_ptrs, kl)[i2 + 1]
+                        - a
+                              * ATOME_SB_PTR(const atome::f64*,
+                                             ap_l,
+                                             ap_ptrs,
+                                             kl)[i2 + 1];
+                    ATOME_SB_PTR(atome::f64*, r_l, r_ptrs, kl)[i2]     = r0;
+                    ATOME_SB_PTR(atome::f64*, r_l, r_ptrs, kl)[i2 + 1] = r1;
+                    atome::f64 z0                                      = 0.0;
+                    atome::f64 z1                                      = 0.0;
                     atome::sp3::diag_precond2x2<atome::f32>(
-                        pslot, pert_inv[kl], r0, r1, z0, z1);
-                    z_l[kl][i2]     = z0;
-                    z_l[kl][i2 + 1] = z1;
+                        pslot,
+                        ATOME_SB_PTR(
+                            const atome::f32*, pert_inv, pert_inv_ptrs, kl),
+                        r0,
+                        r1,
+                        z0,
+                        z1);
+                    ATOME_SB_PTR(atome::f64*, z_l, z_ptrs, kl)[i2]     = z0;
+                    ATOME_SB_PTR(atome::f64*, z_l, z_ptrs, kl)[i2 + 1] = z1;
                     local_rr[kl] += r0 * r0 + r1 * r1;
                     local_rz[kl] += r0 * z0 + r1 * z1;
                 }
@@ -3150,3 +3343,5 @@ extern "C" __global__
         __syncthreads();
     }
 }
+
+#undef ATOME_SB_PTR

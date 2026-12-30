@@ -234,8 +234,9 @@ coarse_dot3_1block(const atome::int32_t n,
                    atome::f64* s_out)
 {
     const atome::int32_t tid    = static_cast<atome::int32_t>(threadIdx.x);
+    const atome::int64_t bdim   = static_cast<atome::int64_t>(blockDim.x);
     const atome::int64_t stride = static_cast<atome::int64_t>(n_vblocks)
-                                  * k_block_size;
+                                  * bdim;
     atome::f64           sum0   = 0.0;
     atome::f64           sum1   = 0.0;
     atome::f64           sum2   = 0.0;
@@ -243,8 +244,7 @@ coarse_dot3_1block(const atome::int32_t n,
         atome::f64 aa = 0.0;
         atome::f64 ab = 0.0;
         atome::f64 bb = 0.0;
-        for (atome::int64_t i =
-                 static_cast<atome::int64_t>(blk) * k_block_size + tid;
+        for (atome::int64_t i = static_cast<atome::int64_t>(blk) * bdim + tid;
              i < n;
              i += stride) {
             const atome::f64 av = a[i];
@@ -312,14 +312,15 @@ coarse_dot3_last_block(const atome::f64 local0,
     }
     __threadfence();
     const atome::int32_t n_blocks = static_cast<atome::int32_t>(gridDim.x);
+    const atome::int32_t bdim     = static_cast<atome::int32_t>(blockDim.x);
     atome::f64           sum0     = 0.0;
     atome::f64           sum1     = 0.0;
     atome::f64           sum2     = 0.0;
-    for (atome::int32_t base = 0; base < n_blocks; base += k_block_size) {
+    for (atome::int32_t base = 0; base < n_blocks; base += bdim) {
         const atome::int32_t blk   = base + tid;
-        const atome::int32_t chunk = ((n_blocks - base) < k_block_size)
+        const atome::int32_t chunk = ((n_blocks - base) < bdim)
                                          ? (n_blocks - base)
-                                         : k_block_size;
+                                         : bdim;
         if (blk < n_blocks) {
             const atome::int64_t o = 3 * static_cast<atome::int64_t>(blk);
             s_a[tid]               = cmfd_ldcg(part + o);
@@ -1131,7 +1132,8 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
     __shared__ atome::f64 s_dot[3];
     __shared__ atome::f64 s_sc[4];  // [0]=alpha, [1]=omega, [2]=beta, [3]=rho
     __shared__ atome::int32_t s_state[2];  // [0]: 0=run, 1=ok, 2=fail; [1]=it
-    const atome::int32_t      tid = static_cast<atome::int32_t>(threadIdx.x);
+    const atome::int32_t      tid  = static_cast<atome::int32_t>(threadIdx.x);
+    const atome::int32_t      bdim = static_cast<atome::int32_t>(blockDim.x);
 
     atome::cmfd::coarse_dot3_1block(
         n, n_vblocks, b_vec, b_vec, s_a, s_b, s_c, s_dot);
@@ -1144,7 +1146,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
         return;
     }
     if (b_norm == 0.0) {
-        for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+        for (atome::int32_t i = tid; i < n; i += bdim) {
             phi_t[i] = 0.0 * b_vec[i];
         }
         if (tid == 0) {
@@ -1160,11 +1162,11 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
                                         ? b2
                                         : atome::cmfd::k_breakdown_floor);
 
-    for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+    for (atome::int32_t i = tid; i < n; i += bdim) {
         phi_t[i] = 1.0 * x0_vec[i];
     }
     __syncthreads();
-    for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+    for (atome::int32_t i = tid; i < n; i += bdim) {
         atome::f64           acc = 0.0;
         const atome::int32_t p_e = indptr[i + 1];
         for (atome::int32_t k = indptr[i]; k < p_e; ++k) {
@@ -1173,7 +1175,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
         v[i] = acc - inv_ks * diag_f[i] * phi_t[i];
     }
     __syncthreads();
-    for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+    for (atome::int32_t i = tid; i < n; i += bdim) {
         r[i] = 1.0 * b_vec[i] + (-1.0) * v[i];
     }
     __syncthreads();
@@ -1185,7 +1187,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
         }
         return;
     }
-    for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+    for (atome::int32_t i = tid; i < n; i += bdim) {
         r0[i] = 1.0 * r[i];
         p[i]  = 1.0 * r[i];
     }
@@ -1206,13 +1208,13 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
             __syncthreads();
             break;
         }
-        for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+        for (atome::int32_t i = tid; i < n; i += bdim) {
             const atome::f64 dd = diag[i] - inv_ks * diag_f[i];
             y[i] = (dd != 0.0 && atome::cmfd::cmfd_isfinite(dd)) ? p[i] / dd
                                                                  : p[i];
         }
         __syncthreads();
-        for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+        for (atome::int32_t i = tid; i < n; i += bdim) {
             atome::f64           acc = 0.0;
             const atome::int32_t p_e = indptr[i + 1];
             for (atome::int32_t k = indptr[i]; k < p_e; ++k) {
@@ -1233,17 +1235,17 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
             break;
         }
         const atome::f64 alpha = rho / rv;
-        for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+        for (atome::int32_t i = tid; i < n; i += bdim) {
             s[i] = 1.0 * r[i] + (-alpha) * v[i];
         }
         __syncthreads();
-        for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+        for (atome::int32_t i = tid; i < n; i += bdim) {
             const atome::f64 dd = diag[i] - inv_ks * diag_f[i];
             z[i] = (dd != 0.0 && atome::cmfd::cmfd_isfinite(dd)) ? s[i] / dd
                                                                  : s[i];
         }
         __syncthreads();
-        for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+        for (atome::int32_t i = tid; i < n; i += bdim) {
             atome::f64           acc = 0.0;
             const atome::int32_t p_e = indptr[i + 1];
             for (atome::int32_t k = indptr[i]; k < p_e; ++k) {
@@ -1258,8 +1260,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
         const atome::f64 ts = s_dot[1];
         const atome::f64 ss = s_dot[2];
         if (sqrt(ss) <= abs_tol) {
-            for (atome::int32_t i = tid; i < n;
-                 i += atome::cmfd::k_block_size) {
+            for (atome::int32_t i = tid; i < n; i += bdim) {
                 phi_t[i] = phi_t[i] + alpha * y[i];
             }
             if (tid == 0) {
@@ -1278,7 +1279,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
             break;
         }
         const atome::f64 omega = ts / tt;
-        for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+        for (atome::int32_t i = tid; i < n; i += bdim) {
             phi_t[i] = (phi_t[i] + alpha * y[i]) + omega * z[i];
             r[i]     = s[i] - omega * t[i];
         }
@@ -1313,7 +1314,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicgstab_1block_f64(
             break;
         }
         const atome::f64 beta = (rho_new / rho) * (alpha / omega);
-        for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+        for (atome::int32_t i = tid; i < n; i += bdim) {
             p[i] = r[i] + beta * (p[i] - omega * v[i]);
         }
         if (tid == 0) {
@@ -1357,15 +1358,15 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_init_r_f64(
     __shared__ atome::f64 s_c[256];
     __shared__ atome::int32_t s_last;
     __shared__ atome::int32_t s_zero_b;
-    const atome::int32_t      tid = static_cast<atome::int32_t>(threadIdx.x);
+    const atome::int32_t      tid  = static_cast<atome::int32_t>(threadIdx.x);
+    const atome::int32_t      bdim = static_cast<atome::int32_t>(blockDim.x);
     const atome::int64_t      stride = static_cast<atome::int64_t>(gridDim.x)
-                                       * atome::cmfd::k_block_size;
+                                       * blockDim.x;
     atome::f64                bb     = 0.0;
     atome::f64                br     = 0.0;
     atome::f64                rr     = 0.0;
-    for (atome::int64_t i = static_cast<atome::int64_t>(blockIdx.x)
-                                * atome::cmfd::k_block_size
-                            + tid;
+    for (atome::int64_t i =
+             static_cast<atome::int64_t>(blockIdx.x) * blockDim.x + tid;
          i < n;
          i += stride) {
         const atome::f64 bi = b_vec[i];
@@ -1438,7 +1439,7 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_init_r_f64(
     }
     __syncthreads();
     if (s_zero_b != 0) {
-        for (atome::int32_t i = tid; i < n; i += atome::cmfd::k_block_size) {
+        for (atome::int32_t i = tid; i < n; i += bdim) {
             phi_t[i] = 0.0 * b_vec[i];
         }
     }
@@ -1469,11 +1470,10 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_p_y_f64(
     if (scalars[atome::cmfd::k_cs_state] != 0.0) {
         return;
     }
-    atome::int64_t       i      = static_cast<atome::int64_t>(blockIdx.x)
-                                      * atome::cmfd::k_block_size
-                                  + threadIdx.x;
+    atome::int64_t i = static_cast<atome::int64_t>(blockIdx.x) * blockDim.x
+                       + threadIdx.x;
     const atome::int64_t stride = static_cast<atome::int64_t>(gridDim.x)
-                                  * atome::cmfd::k_block_size;
+                                  * blockDim.x;
     const bool           do_p   = scalars[atome::cmfd::k_cs_iters] > 0.0;
     const atome::f64     beta   = scalars[atome::cmfd::k_cs_beta];
     const atome::f64     omega  = scalars[atome::cmfd::k_cs_omega];
@@ -1520,13 +1520,12 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_spmv_rv_f64(
     __shared__ atome::int32_t s_last;
     const atome::int32_t      tid = static_cast<atome::int32_t>(threadIdx.x);
     const atome::int64_t      stride = static_cast<atome::int64_t>(gridDim.x)
-                                       * atome::cmfd::k_block_size;
+                                       * blockDim.x;
     atome::f64                vv     = 0.0;
     atome::f64                vr     = 0.0;
     atome::f64                rr0    = 0.0;
-    for (atome::int64_t i = static_cast<atome::int64_t>(blockIdx.x)
-                                * atome::cmfd::k_block_size
-                            + tid;
+    for (atome::int64_t i =
+             static_cast<atome::int64_t>(blockIdx.x) * blockDim.x + tid;
          i < n;
          i += stride) {
         atome::f64           acc = 0.0;
@@ -1592,12 +1591,11 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_s_z_f64(
     if (scalars[atome::cmfd::k_cs_state] != 0.0) {
         return;
     }
-    const atome::f64     alpha  = scalars[atome::cmfd::k_cs_alpha];
-    atome::int64_t       i      = static_cast<atome::int64_t>(blockIdx.x)
-                                      * atome::cmfd::k_block_size
-                                  + threadIdx.x;
+    const atome::f64 alpha = scalars[atome::cmfd::k_cs_alpha];
+    atome::int64_t   i = static_cast<atome::int64_t>(blockIdx.x) * blockDim.x
+                         + threadIdx.x;
     const atome::int64_t stride = static_cast<atome::int64_t>(gridDim.x)
-                                  * atome::cmfd::k_block_size;
+                                  * blockDim.x;
     for (; i < n; i += stride) {
         const atome::f64 si = 1.0 * r[i] + (-alpha) * v[i];
         s[i]                = si;
@@ -1639,13 +1637,12 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_spmv_ts_f64(
     __shared__ atome::int32_t s_last;
     const atome::int32_t      tid = static_cast<atome::int32_t>(threadIdx.x);
     const atome::int64_t      stride = static_cast<atome::int64_t>(gridDim.x)
-                                       * atome::cmfd::k_block_size;
+                                       * blockDim.x;
     atome::f64                tt     = 0.0;
     atome::f64                ts     = 0.0;
     atome::f64                ss     = 0.0;
-    for (atome::int64_t i = static_cast<atome::int64_t>(blockIdx.x)
-                                * atome::cmfd::k_block_size
-                            + tid;
+    for (atome::int64_t i =
+             static_cast<atome::int64_t>(blockIdx.x) * blockDim.x + tid;
          i < n;
          i += stride) {
         atome::f64           acc = 0.0;
@@ -1726,12 +1723,11 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_xr_rho_f64(
     __shared__ atome::int32_t s_last;
     const atome::int32_t      tid = static_cast<atome::int32_t>(threadIdx.x);
     const atome::int64_t      stride = static_cast<atome::int64_t>(gridDim.x)
-                                       * atome::cmfd::k_block_size;
+                                       * blockDim.x;
     const atome::f64          alpha  = scalars[atome::cmfd::k_cs_alpha];
     if (scalars[atome::cmfd::k_cs_early_s] != 0.0) {
-        for (atome::int64_t i = static_cast<atome::int64_t>(blockIdx.x)
-                                    * atome::cmfd::k_block_size
-                                + tid;
+        for (atome::int64_t i =
+                 static_cast<atome::int64_t>(blockIdx.x) * blockDim.x + tid;
              i < n;
              i += stride) {
             phi_t[i] = phi_t[i] + alpha * y[i];
@@ -1756,9 +1752,8 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_xr_rho_f64(
     atome::f64       rr    = 0.0;
     atome::f64       r_r0  = 0.0;
     atome::f64       r0_r0 = 0.0;
-    for (atome::int64_t i = static_cast<atome::int64_t>(blockIdx.x)
-                                * atome::cmfd::k_block_size
-                            + tid;
+    for (atome::int64_t i =
+             static_cast<atome::int64_t>(blockIdx.x) * blockDim.x + tid;
          i < n;
          i += stride) {
         phi_t[i]             = (phi_t[i] + alpha * y[i]) + omega * z[i];
