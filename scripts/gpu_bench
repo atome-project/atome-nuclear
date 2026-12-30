@@ -13,12 +13,14 @@ Arguments:
   auto|t4|l4|a100|g4|h100   Target GPU slot (default: auto via nvidia-smi)
 
 Options:
-  --mode <mode>          micro (default) | timeline (nsys) | counters (ncu) |
+  --mode <mode>          micro (default) | timeline (nsys) | counters (ncu + auto CSV) |
+                         export-ncu (convert existing .ncu-rep to CSV + summary) |
                          sanitize (compute-sanitizer memcheck, racecheck, synccheck, initcheck
                          on reduced sizes; fails on the first reported error) |
                          tests (atome-cuda GPU test suite with ATOME_REQUIRE_GPU=1: device kernels
                          vs bit-exact host mirrors, lockstep vs the CPU backend, end-to-end solves,
                          fault injection, kernel emulation; log in <out>/gpu_tests.log)
+  --ncu-rep <path>       Existing .ncu-rep file for --mode export-ncu
   --label <name>         Output label under export/gpu_bench/<slot>/<label>/ (default: latest)
   --compare <dir>        Compare against baseline run directory containing gpu_micro_bench.csv
   --kernels <list>       all | spmv,spmv_dot,pcg,scatter,pin_recon,cram,th,pcie,spx33g,precond_ablation (default: all)
@@ -53,6 +55,7 @@ BUNDLE_DIR=""
 BATCH="1"
 NCU_LAUNCH_SKIP="0"
 NCU_LAUNCH_COUNT=""
+NCU_REP_PATH=""
 DEVICE="0"
 DRY_RUN=0
 POSITIONAL_SET=0
@@ -133,6 +136,11 @@ while [[ $# -gt 0 ]]; do
       NCU_LAUNCH_COUNT="$2"
       shift 2
       ;;
+    --ncu-rep)
+      [[ $# -ge 2 ]] || { echo "error: --ncu-rep requires a file path" >&2; exit 2; }
+      NCU_REP_PATH="$2"
+      shift 2
+      ;;
     --device)
       [[ $# -ge 2 ]] || { echo "error: --device requires an integer" >&2; exit 2; }
       DEVICE="$2"
@@ -175,9 +183,9 @@ case "$(printf '%s' "${GPU_RAW}" | tr '[:upper:]' '[:lower:]')" in
 esac
 
 case "${MODE}" in
-  micro|timeline|counters|sanitize|tests) ;;
+  micro|timeline|counters|export-ncu|sanitize|tests) ;;
   *)
-    echo "error: invalid --mode '${MODE}' (expected micro | timeline | counters | sanitize | tests)" >&2
+    echo "error: invalid --mode '${MODE}' (expected micro | timeline | counters | export-ncu | sanitize | tests)" >&2
     exit 2
     ;;
 esac
@@ -239,6 +247,82 @@ fi
 
 echo "[gpu_bench] slot=${GPU_SLOT} detected='${DETECTED_NAME:-none} (${DETECTED_CC:-n/a})' mode=${MODE} label=${LABEL}"
 echo "[gpu_bench] out=${OUT_DIR} ptx=${ATOME_PTX_CACHE_DIR}"
+
+export_ncu_csv() {
+  local rep_path="$1"
+  local csv_path="$2"
+  if [[ "${DRY_RUN}" -eq 1 ]]; then
+    printf '[dry-run] ncu --import %s --csv --page details > %s\n' "${rep_path}" "${csv_path}"
+    printf '[dry-run] summarize_ncu_csv %s\n' "${csv_path}"
+    return 0
+  fi
+  if ! command -v ncu >/dev/null 2>&1; then
+    echo "error: Nsight Compute 'ncu' not found on PATH" >&2
+    exit 1
+  fi
+  if [[ ! -f "${rep_path}" ]]; then
+    echo "error: NCU report not found: ${rep_path}" >&2
+    exit 1
+  fi
+  ncu --import "${rep_path}" --csv --page details > "${csv_path}"
+  echo "[gpu_bench] exported NCU CSV -> ${csv_path}"
+  python3 - "${csv_path}" <<'PY'
+import collections
+import csv
+import sys
+
+path = sys.argv[1]
+by_kernel = collections.defaultdict(lambda: {"ids": set(), "metrics": collections.defaultdict(list)})
+want = {
+    "Duration": "us",
+    "DRAM Throughput": "%",
+    "Memory Throughput": "Tbyte/s",
+    "L2 Hit Rate": "%",
+    "Registers Per Thread": "register/thread",
+    "Local Memory Spilling Requests": "",
+}
+with open(path, newline="", encoding="utf-8", errors="replace") as fh:
+    reader = csv.DictReader(fh)
+    for row in reader:
+        k = (row.get("Kernel Name") or "").strip()
+        m = (row.get("Metric Name") or "").strip()
+        if not k or m not in want:
+            continue
+        rec = by_kernel[k]
+        rec["ids"].add((row.get("ID") or "").strip())
+        val = (row.get("Metric Value") or "").strip()
+        unit = (row.get("Metric Unit") or "").strip()
+        if val:
+            rec["metrics"][m].append((val, unit))
+
+print("[gpu_bench] NCU CSV Summary:")
+for k in sorted(by_kernel):
+    rec = by_kernel[k]
+    n_launches = len(rec["ids"])
+    parts = [f"launches={n_launches}"]
+    for m in ("Duration", "DRAM Throughput", "Memory Throughput", "L2 Hit Rate",
+              "Registers Per Thread", "Local Memory Spilling Requests"):
+        vals = rec["metrics"].get(m)
+        if vals:
+            v0, u0 = vals[0]
+            parts.append(f"{m}={v0}{(' ' + u0) if u0 else ''}")
+    print(f"  {k}: " + ", ".join(parts))
+PY
+}
+
+if [[ "${MODE}" == "export-ncu" ]]; then
+  if [[ -z "${NCU_REP_PATH}" ]]; then
+    echo "error: --mode export-ncu requires --ncu-rep <path>" >&2
+    exit 2
+  fi
+  if [[ "${NCU_REP_PATH}" != /* ]]; then
+    NCU_REP_PATH="${PWD}/${NCU_REP_PATH}"
+  fi
+  run_cmd mkdir -p "${OUT_DIR}"
+  export_ncu_csv "${NCU_REP_PATH}" "${OUT_DIR}/ncu_counters.csv"
+  echo "[gpu_bench] COMPLETE -> ${OUT_DIR}/"
+  exit 0
+fi
 
 # Every mode builds or tests with cargo. A fresh Colab runtime has no Rust toolchain until the
 # bootstrap has run, which `make cuda-test-gpu` alone does not do: say so instead of failing with
@@ -361,6 +445,7 @@ case "${MODE}" in
       "${NCU_ARGS[@]}" \
       -o "${OUT_DIR}/ncu_counters" \
       -- "${ATOME_BIN}" ${CLI_ARGS[@]+"${CLI_ARGS[@]}"}
+    export_ncu_csv "${OUT_DIR}/ncu_counters.ncu-rep" "${OUT_DIR}/ncu_counters.csv"
     ;;
   sanitize)
     if [[ "${DRY_RUN}" -eq 0 ]] && ! command -v compute-sanitizer >/dev/null 2>&1; then

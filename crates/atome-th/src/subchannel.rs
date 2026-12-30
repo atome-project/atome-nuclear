@@ -1821,4 +1821,69 @@ mod tests {
             rb_sol.energy_balance_rel_err
         );
     }
+
+    #[test]
+    fn subchannel_rejects_invalid_h_conv_scale() {
+        let spec = make_mox_spec(4, 16.5);
+        let nz = spec.dz_m.len();
+        let pin_power = vec![
+            4.0e6_f64 / usize_to_f64(spec.graph.n_pins * nz);
+            spec.graph.n_pins * nz
+        ];
+        for bad in [0.0_f64, -0.5_f64, f64::NAN, f64::INFINITY] {
+            let cfg = SubchannelConfig {
+                h_conv_scale: bad,
+                ..SubchannelConfig::default()
+            };
+            let err = solve_subchannel_assembly_steady(
+                &spec, &pin_power, 32.0, 668.15, 2.0e5, &cfg,
+            )
+            .expect_err("invalid h_conv_scale must fail");
+            assert!(
+                matches!(err, ThError::InvalidInput(_)),
+                "expected InvalidInput for {bad}, got {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn subchannel_h_conv_scale_shifts_clad_fuel_monotonically() {
+        let spec = make_mox_spec(6, 16.5);
+        let nz = spec.dz_m.len();
+        let pin_power = vec![
+            6.0e6_f64 / usize_to_f64(spec.graph.n_pins * nz);
+            spec.graph.n_pins * nz
+        ];
+        let mut sols = Vec::with_capacity(3);
+        for scale in [0.8_f64, 1.0_f64, 1.2_f64] {
+            let cfg = SubchannelConfig {
+                h_conv_scale: scale,
+                ..SubchannelConfig::default()
+            };
+            let sol = solve_subchannel_assembly_steady(
+                &spec, &pin_power, 42.7, 668.15, 2.0e5, &cfg,
+            )
+            .expect("valid h_conv_scale solve");
+            assert!(
+                sol.energy_balance_rel_err < 1.0e-12,
+                "scale={scale} balance={} >= 1e-12",
+                sol.energy_balance_rel_err
+            );
+            sols.push(sol);
+        }
+        let peak_clad = |s: &SubchannelAssemblySolution| {
+            s.t_clad_in_pin_k
+                .iter()
+                .copied()
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        assert!(peak_clad(&sols[0]) > peak_clad(&sols[1]));
+        assert!(peak_clad(&sols[1]) > peak_clad(&sols[2]));
+        assert!(sols[0].t_fuel_peak_k > sols[1].t_fuel_peak_k);
+        assert!(sols[1].t_fuel_peak_k > sols[2].t_fuel_peak_k);
+        let dt_na_01 = (sols[0].t_na_out_mean_k - sols[1].t_na_out_mean_k).abs();
+        let dt_na_12 = (sols[1].t_na_out_mean_k - sols[2].t_na_out_mean_k).abs();
+        assert!(dt_na_01 < 1.0e-6, "outlet Na shifted by {dt_na_01:.3e} K");
+        assert!(dt_na_12 < 1.0e-6, "outlet Na shifted by {dt_na_12:.3e} K");
+    }
 }

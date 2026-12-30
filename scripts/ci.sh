@@ -16,16 +16,18 @@ for s in "$REPO_ROOT"/scripts/* "$REPO_ROOT"/scripts/lib/*.sh; do
   [[ -f "$s" ]] && bash -n "$s"
 done
 
-echo "==> (b) Rocq style, strict axiom scan & bridge map"
+echo "==> (b) Rocq style, strict axiom scan, bridge map & status claims"
 "$REPO_ROOT/scripts/check_rocq_style.sh"
 "$REPO_ROOT/scripts/check_rocq_axioms.sh" --strict
 "$REPO_ROOT/scripts/check_bridge_map.sh"
+"$REPO_ROOT/scripts/check_status_claims.sh"
 
 echo "==> (c) Rust, CUDA & C++20 formatting, style checks, Clippy, tests, and CUDA gate"
 export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:--Dwarnings}"
 cargo fmt --all -- --check
 (cd layer2_rust && cargo fmt --all -- --check)
 (cd opgraph && cargo fmt --all -- --check)
+(cd crates/atome-continuous-mc/opgraph && cargo fmt --all -- --check)
 (cd scripts/export_mox_k && cargo fmt --all -- --check)
 "$REPO_ROOT/scripts/check_rust_style.sh"
 "$REPO_ROOT/scripts/check_cuda_style.sh"
@@ -56,6 +58,7 @@ fi
 echo "==> (e) Creusot deductive proof replay (atome-nuclear-kernel + layer2_rust)"
 if command -v cargo-creusot >/dev/null 2>&1; then
   cargo creusot --replay -p atome-nuclear-kernel
+  "$REPO_ROOT/scripts/check_creusot_warnings.sh"
   (cd layer2_rust && cargo creusot --replay)
 elif [ "${ATOME_REQUIRE_CREUSOT:-0}" = "1" ]; then
   echo "error: cargo-creusot not installed and ATOME_REQUIRE_CREUSOT=1" >&2
@@ -64,10 +67,11 @@ else
   echo "cargo-creusot not installed; skipping Creusot replay."
 fi
 
-echo "==> (f) Kani bounded model checking (atome-nuclear-kernel, atome-data & layer2_rust)"
+echo "==> (f) Kani bounded model checking (atome-nuclear-kernel, atome-data, atome-continuous-mc & layer2_rust)"
 if cargo +stable kani --version >/dev/null 2>&1; then
   cargo +stable kani -p atome-nuclear-kernel -j --output-format terse
   cargo +stable kani -p atome-data -j --output-format terse
+  cargo +stable kani -p atome-continuous-mc -j --output-format terse
   (cd layer2_rust && cargo +stable kani --workspace --output-format terse)
 elif [ "${ATOME_REQUIRE_KANI:-0}" = "1" ]; then
   echo "error: cargo-kani not installed and ATOME_REQUIRE_KANI=1" >&2
