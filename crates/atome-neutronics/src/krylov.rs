@@ -21,7 +21,7 @@ use crate::ndchol::{BlockNdCholesky, ExactFactor, exact_factor};
 /// Cell count above which `SP3`/`P1` matvecs and slab-parallel `IC(0)` split across threads.
 pub(crate) const PAR_CELL_THRESHOLD: usize = 8_192;
 /// Vector length above which `PCG` `axpy`/norm2 and direction updates run in parallel chunks.
-const PAR_VEC_THRESHOLD: usize = 65_536;
+const PAR_VEC_THRESHOLD: usize = 16_384;
 /// Upper bound on parallel vector-kernel slabs (sizes stack-allocated partial-sum arrays).
 const MAX_PAR_SLABS: usize = 8;
 
@@ -56,16 +56,22 @@ pub fn sp3_matvec(mat: &Bsr2x2MatrixF64, x: &[f64], y: &mut [f64]) {
             && y_pairs.len() == nc
     );
     let chunk_cells = nc.div_ceil(parallel_slab_count()).max(2048);
+    let indptr = &mat.indptr;
+    let indices = &mat.indices;
+    let blocks = &mat.blocks;
     y_pairs
         .par_chunks_mut(chunk_cells)
         .enumerate()
         .for_each(|(blk_idx, y_chunk)| {
             let r_start = blk_idx * chunk_cells;
+            assert!(indptr.len() > r_start + y_chunk.len());
+            let mut start = u32_to_usize(indptr[r_start]);
             for (local_r, y_out) in y_chunk.iter_mut().enumerate() {
                 let r = r_start + local_r;
-                let (start, end) = csr_row_range(&mat.indptr, r);
-                let cols = &mat.indices[start..end];
-                let blks = &mat.blocks[start..end];
+                let end = u32_to_usize(indptr[r + 1]);
+                let cols = &indices[start..end];
+                let blks = &blocks[start..end];
+                start = end;
                 let mut acc0 = 0.0;
                 let mut acc1 = 0.0;
                 for (&col, b) in cols.iter().zip(blks.iter()) {
@@ -93,15 +99,21 @@ pub fn p1_matvec(mat: &CsrMatrixF64, x: &[f64], y: &mut [f64]) {
     assert_eq!(x.len(), nc);
     assert_eq!(y.len(), nr);
     let chunk_rows = nr.div_ceil(parallel_slab_count()).max(2048);
+    let indptr = &mat.indptr;
+    let indices = &mat.indices;
+    let values = &mat.values;
     y.par_chunks_mut(chunk_rows)
         .enumerate()
         .for_each(|(blk_idx, y_chunk)| {
             let r_start = blk_idx * chunk_rows;
+            assert!(indptr.len() > r_start + y_chunk.len());
+            let mut start = u32_to_usize(indptr[r_start]);
             for (local_r, y_out) in y_chunk.iter_mut().enumerate() {
                 let r = r_start + local_r;
-                let (start, end) = csr_row_range(&mat.indptr, r);
-                let cols = &mat.indices[start..end];
-                let vals = &mat.values[start..end];
+                let end = u32_to_usize(indptr[r + 1]);
+                let cols = &indices[start..end];
+                let vals = &values[start..end];
+                start = end;
                 let mut acc = 0.0;
                 for (&col, &val) in cols.iter().zip(vals.iter()) {
                     acc += val * x[u32_to_usize(col)];
@@ -2039,8 +2051,8 @@ impl Block2x2Precond {
                         && r_pairs.len() == *nc
                         && z_pairs.len() == *nc
                 );
+                let mut s = u32_to_usize(l_indptr[0]);
                 for (i, ri) in r_pairs.iter().enumerate() {
-                    let s = u32_to_usize(l_indptr[i]);
                     let e = u32_to_usize(l_indptr[i + 1]);
                     let li = diag_l_inv[i];
                     let mut s0 = li[0] * ri[0];
@@ -2050,6 +2062,7 @@ impl Block2x2Precond {
                         s0 -= g[0] * yj[0] + g[1] * yj[1];
                         s1 -= g[2] * yj[0] + g[3] * yj[1];
                     }
+                    s = e;
                     z_pairs[i] = [s0, s1];
                 }
             }
@@ -2074,9 +2087,9 @@ impl Block2x2Precond {
             let nc_len = *nc;
             let (z_pairs, z_rem) = z.as_chunks_mut::<2>();
             assert!(z_rem.is_empty() && z_pairs.len() == nc_len);
+            let mut s = u32_to_usize(u_indptr[0]);
             for rev_i in 0..nc_len {
                 let i = nc_len - 1 - rev_i;
-                let s = u32_to_usize(u_indptr[rev_i]);
                 let e = u32_to_usize(u_indptr[rev_i + 1]);
                 let zi = z_pairs[i];
                 let lt = diag_lt_inv[rev_i];
@@ -2087,6 +2100,7 @@ impl Block2x2Precond {
                     s0 -= h[0] * zj[0] + h[1] * zj[1];
                     s1 -= h[2] * zj[0] + h[3] * zj[1];
                 }
+                s = e;
                 z_pairs[i] = [s0, s1];
             }
         }
@@ -2434,6 +2448,22 @@ fn timed_pcg_axpy_norm2(
     sum
 }
 
+/// Unrolled 4-way `p_dir = z + beta * p_dir`.
+#[inline]
+fn direction_chunk(pc: &mut [f64], zc: &[f64], beta: f64) {
+    let (p4, pr) = pc.as_chunks_mut::<4>();
+    let (z4, zr) = zc.as_chunks::<4>();
+    for (pv, zv) in p4.iter_mut().zip(z4.iter()) {
+        pv[0] = zv[0] + beta * pv[0];
+        pv[1] = zv[1] + beta * pv[1];
+        pv[2] = zv[2] + beta * pv[2];
+        pv[3] = zv[3] + beta * pv[3];
+    }
+    for (pk, &zk) in pr.iter_mut().zip(zr.iter()) {
+        *pk = zk + beta * *pk;
+    }
+}
+
 /// Parallel/serial `PCG` search-direction update `p_dir = z + beta * p_dir`.
 #[inline]
 fn timed_pcg_direction(
@@ -2449,15 +2479,9 @@ fn timed_pcg_direction(
         p_dir
             .par_chunks_mut(chunk_elems)
             .zip(z.par_chunks(chunk_elems))
-            .for_each(|(pc, zc)| {
-                for (pk, &zk) in pc.iter_mut().zip(zc.iter()) {
-                    *pk = zk + beta * *pk;
-                }
-            });
+            .for_each(|(pc, zc)| direction_chunk(pc, zc, beta));
     } else {
-        for (pk, &zk) in p_dir.iter_mut().zip(z.iter()) {
-            *pk = zk + beta * *pk;
-        }
+        direction_chunk(p_dir, z, beta);
     }
     if let (Some(pr), Some(start)) = (prof.as_deref_mut(), t0) {
         let ns = elapsed_ns(start);

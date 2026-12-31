@@ -153,6 +153,7 @@ pub mod lattice;
 pub mod moc;
 mod ndchol;
 pub mod nem;
+pub mod ordering;
 pub mod sn;
 pub mod sp3;
 pub mod sph;

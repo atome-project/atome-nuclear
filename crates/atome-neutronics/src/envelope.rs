@@ -424,7 +424,11 @@ fn bfs_last_level(
 }
 
 /// Reverse Cuthill-McKee ordering (`perm[new] = old`) with George-Liu pseudo-peripheral roots.
-fn reverse_cuthill_mckee(nc: usize, indptr: &[u32], indices: &[u32]) -> Vec<usize> {
+pub(crate) fn reverse_cuthill_mckee(
+    nc: usize,
+    indptr: &[u32],
+    indices: &[u32],
+) -> Vec<usize> {
     let degree = neighbor_degrees(nc, indptr, indices);
     let mut placed = vec![false; nc];
     let mut stamp = vec![0_u32; nc];

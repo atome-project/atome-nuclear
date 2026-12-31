@@ -26,6 +26,9 @@
 //! resamples the bank, guaranteeing pairwise-disjoint streams across batches
 //! with stride `max(HISTORY_RNG_STRIDE, 8N + 128)`.
 
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use crate::data::xs::HashedTableLookup;
 use atome_mc_kernel::count_to_f64;
 use atome_mc_kernel::geometry::{Direction, Point};
@@ -351,6 +354,35 @@ fn bin_index(value: f64, min: f64, max: f64, bins: u32) -> u32 {
     index.min(bins - 1)
 }
 
+/// `SplitMix64` golden-ratio increment (matches `atome_mc_kernel::rng::SplitMix64`).
+const SPLITMIX_GOLDEN: u64 = 0x9e37_79b9_7f4a_7c15;
+
+/// Cache-line-aligned per-worker scratch reused across power-iteration batches
+/// to prevent false sharing (128 B lines on Apple Silicon) and `Vec` churn.
+#[derive(Default)]
+#[repr(align(128))]
+struct WorkerBatchScratch {
+    prod: Vec<BankParticle>,
+    chunk_spans: Vec<(usize, usize, usize)>,
+    leaked: u64,
+    absorbed: u64,
+    flown: u64,
+    min_x: f64,
+    max_x: f64,
+    min_y: f64,
+    max_y: f64,
+    min_z: f64,
+    max_z: f64,
+    err: Option<McTransportError>,
+}
+
+/// Cache-line-aligned per-worker entropy histogram scratch.
+#[derive(Default)]
+#[repr(align(128))]
+struct WorkerHist {
+    counts: Vec<u64>,
+}
+
 /// Reusable per-batch scratch buffers shared across power-iteration batches
 /// to eliminate per-batch heap allocations and vector growth churn.
 #[derive(Default)]
@@ -359,6 +391,8 @@ struct BatchScratch {
     next_bank: Vec<BankParticle>,
     cumulative: Vec<f64>,
     entropy_counts: Vec<u64>,
+    worker_scratches: Vec<WorkerBatchScratch>,
+    worker_hists: Vec<WorkerHist>,
     transport: CpuTransport,
     hashed: Option<HashedTableLookup>,
 }
@@ -384,6 +418,8 @@ impl BatchScratch {
             next_bank: Vec::with_capacity(histories),
             cumulative: Vec::new(),
             entropy_counts: Vec::with_capacity(cells),
+            worker_scratches: Vec::new(),
+            worker_hists: Vec::new(),
             transport: CpuTransport::new(),
             hashed,
         }
@@ -524,6 +560,416 @@ fn transport_range(
     })
 }
 
+/// Resets and grows `worker_scratches` for `t` workers without dropping capacity.
+fn prepare_worker_scratches(
+    worker_scratches: &mut Vec<WorkerBatchScratch>,
+    t: usize,
+    n_chunks: usize,
+    prod_cap_hint: usize,
+) {
+    if worker_scratches.len() < t {
+        let est_per_worker = prod_cap_hint.div_ceil(t).max(64);
+        worker_scratches.resize_with(t, || WorkerBatchScratch {
+            prod: Vec::with_capacity(est_per_worker),
+            chunk_spans: Vec::with_capacity(n_chunks),
+            leaked: 0,
+            absorbed: 0,
+            flown: 0,
+            min_x: f64::INFINITY,
+            max_x: f64::NEG_INFINITY,
+            min_y: f64::INFINITY,
+            max_y: f64::NEG_INFINITY,
+            min_z: f64::INFINITY,
+            max_z: f64::NEG_INFINITY,
+            err: None,
+        });
+    }
+    for ws in worker_scratches.iter_mut().take(t) {
+        ws.prod.clear();
+        ws.chunk_spans.clear();
+        ws.leaked = 0;
+        ws.absorbed = 0;
+        ws.flown = 0;
+        ws.min_x = f64::INFINITY;
+        ws.max_x = f64::NEG_INFINITY;
+        ws.min_y = f64::INFINITY;
+        ws.max_y = f64::NEG_INFINITY;
+        ws.min_z = f64::INFINITY;
+        ws.max_z = f64::NEG_INFINITY;
+        ws.err = None;
+    }
+}
+
+/// Validates and computes a worker bank's axis-aligned bounding box.
+fn worker_local_bbox(ws: &mut WorkerBatchScratch) -> Result<(), McTransportError> {
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut min_z = f64::INFINITY;
+    let mut max_z = f64::NEG_INFINITY;
+    for particle in &ws.prod {
+        let x = particle.position.x;
+        let y = particle.position.y;
+        let z = particle.position.z;
+        if !x.is_finite()
+            || !y.is_finite()
+            || !z.is_finite()
+            || !particle.weight.is_finite()
+            || particle.weight <= 0.0
+        {
+            return Err(McTransportError::Eigenvalue(
+                "bank particle has non-finite position or non-positive weight".into(),
+            ));
+        }
+        min_x = min_x.min(x);
+        max_x = max_x.max(x);
+        min_y = min_y.min(y);
+        max_y = max_y.max(y);
+        min_z = min_z.min(z);
+        max_z = max_z.max(z);
+    }
+    ws.min_x = min_x;
+    ws.max_x = max_x;
+    ws.min_y = min_y;
+    ws.max_y = max_y;
+    ws.min_z = min_z;
+    ws.max_z = max_z;
+    Ok(())
+}
+
+/// Parallel work-stealing transport, entropy binning, and unit-weight
+/// resampling with zero copy into `scratch.production` and exact 0-ULP parity
+/// with the serial path (`1T == 2T == 4T == 8T`).
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "borrows batch buffers directly under std::thread::scope with zero unsafe"
+)]
+fn transport_and_resample_parallel(
+    ctx: &EigenvalueContext<'_>,
+    allocator: &StreamAllocator,
+    batch: u64,
+    bank: &[BankParticle],
+    capacity: u64,
+    bank_base: u64,
+    start_ctr: u64,
+    bank_stride: u64,
+    threads: usize,
+    scratch: &mut BatchScratch,
+) -> Result<(BatchCounts, u64, f64), McTransportError> {
+    let total = ctx.transport.config.histories_per_batch;
+    let seed = ctx.transport.config.seed;
+    let bins = ctx.config.entropy_bins();
+    if bins == 0 || bins > MAX_ENTROPY_BINS {
+        return Err(McTransportError::Eigenvalue(format!(
+            "entropy bins {bins} outside 1..={MAX_ENTROPY_BINS}"
+        )));
+    }
+    let bins_usize = usize::try_from(bins).unwrap_or(usize::MAX);
+    let cells = bins_usize
+        .checked_mul(bins_usize)
+        .and_then(|side| side.checked_mul(bins_usize))
+        .ok_or_else(|| {
+            McTransportError::Eigenvalue("entropy grid size overflow".into())
+        })?;
+    let words_needed = total.checked_mul(3).ok_or_else(|| {
+        McTransportError::Eigenvalue("resample RNG count overflow".into())
+    })?;
+    let end_ctr = start_ctr.checked_add(words_needed).ok_or_else(|| {
+        McTransportError::Eigenvalue("resample RNG counter overflow".into())
+    })?;
+    if end_ctr > bank_stride {
+        return Err(McTransportError::Eigenvalue(
+            "bounded random stream exhausted".into(),
+        ));
+    }
+
+    let t = threads.max(1);
+    let total_usize = usize::try_from(total).unwrap_or(usize::MAX);
+    let n_chunks = t.saturating_mul(8).clamp(t, 64).min(total_usize).max(1);
+    let prod_cap_hint = scratch.production.capacity();
+    prepare_worker_scratches(&mut scratch.worker_scratches, t, n_chunks, prod_cap_hint);
+
+    let next_chunk = AtomicUsize::new(0);
+    let chunk_ref = &next_chunk;
+    let transport_ref = &scratch.transport;
+    let hashed_ref = scratch.hashed.as_ref();
+    let active_workers = &mut scratch.worker_scratches[..t];
+
+    // Scope 1: parallel work-stealing transport + local bounding box.
+    std::thread::scope(|scope| {
+        for ws in active_workers.iter_mut() {
+            scope.spawn(move || {
+                loop {
+                    let cid = chunk_ref.fetch_add(1, Ordering::Relaxed);
+                    if cid >= n_chunks {
+                        break;
+                    }
+                    let range = partition_history_range(total, n_chunks, cid);
+                    let start = ws.prod.len();
+                    match transport_range(
+                        ctx,
+                        allocator,
+                        batch,
+                        bank,
+                        capacity,
+                        transport_ref,
+                        hashed_ref,
+                        range,
+                        &mut ws.prod,
+                    ) {
+                        Ok(c) => {
+                            ws.leaked = ws.leaked.saturating_add(c.leaked);
+                            ws.absorbed = ws.absorbed.saturating_add(c.absorbed);
+                            ws.flown = ws.flown.saturating_add(c.flown);
+                            ws.chunk_spans.push((cid, start, ws.prod.len()));
+                        }
+                        Err(e) => {
+                            ws.err = Some(e);
+                            return;
+                        }
+                    }
+                }
+                if let Err(e) = worker_local_bbox(ws) {
+                    ws.err = Some(e);
+                }
+            });
+        }
+    });
+
+    // Tiny O(n_chunks <= 64) serial prefix-sum & global bbox merge.
+    let mut leaked = 0_u64;
+    let mut absorbed = 0_u64;
+    let mut flown = 0_u64;
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut min_z = f64::INFINITY;
+    let mut max_z = f64::NEG_INFINITY;
+    let mut chunk_spans: Vec<(usize, usize, usize)> = vec![(0, 0, 0); n_chunks];
+    for (wi, ws) in active_workers.iter_mut().enumerate() {
+        if let Some(e) = ws.err.take() {
+            return Err(e);
+        }
+        leaked = leaked.saturating_add(ws.leaked);
+        absorbed = absorbed.saturating_add(ws.absorbed);
+        flown = flown.saturating_add(ws.flown);
+        if !ws.prod.is_empty() {
+            min_x = min_x.min(ws.min_x);
+            max_x = max_x.max(ws.max_x);
+            min_y = min_y.min(ws.min_y);
+            max_y = max_y.max(ws.max_y);
+            min_z = min_z.min(ws.min_z);
+            max_z = max_z.max(ws.max_z);
+        }
+        for &(cid, s, e) in &ws.chunk_spans {
+            if let Some(slot) = chunk_spans.get_mut(cid) {
+                *slot = (wi, s, e);
+            }
+        }
+    }
+
+    let mut chunk_offsets: Vec<usize> = Vec::with_capacity(n_chunks + 1);
+    let mut chunk_sources: Vec<(usize, usize)> = Vec::with_capacity(n_chunks);
+    chunk_offsets.push(0);
+    let mut running = 0_usize;
+    for &(wi, s, e) in &chunk_spans {
+        chunk_sources.push((wi, s));
+        running = running.saturating_add(e.saturating_sub(s));
+        chunk_offsets.push(running);
+    }
+    let produced_u64 = u64::try_from(running).unwrap_or(u64::MAX);
+    if running == 0 {
+        return Err(McTransportError::Eigenvalue(
+            "empty production bank (no fission secondaries)".into(),
+        ));
+    }
+    if produced_u64 > capacity {
+        return Err(McTransportError::Eigenvalue(format!(
+            "production bank capacity {capacity} exceeded ({produced_u64})"
+        )));
+    }
+    let max_exact_unit: usize = 1_usize << 52;
+    if running > max_exact_unit {
+        return Err(McTransportError::Eigenvalue(
+            "production bank exceeds exact unit-weight range".into(),
+        ));
+    }
+
+    // Prepare reusable next_bank and per-worker entropy histograms.
+    let placeholder = BankParticle {
+        position: Point::new(0.0, 0.0, 0.0),
+        energy: 1.0,
+        direction: Direction {
+            u: 1.0,
+            v: 0.0,
+            w: 0.0,
+        },
+        weight: 1.0,
+    };
+    scratch.next_bank.resize(total_usize, placeholder);
+    if scratch.worker_hists.len() < t {
+        scratch.worker_hists.resize_with(t, || WorkerHist {
+            counts: Vec::with_capacity(cells),
+        });
+    }
+    for wh in scratch.worker_hists.iter_mut().take(t) {
+        wh.counts.clear();
+        wh.counts.resize(cells, 0_u64);
+    }
+
+    let total_weight = count_to_f64(produced_u64);
+    let last_idx = running.saturating_sub(1);
+    let resamp_chunks = t.saturating_mul(8).clamp(t, 64).min(total_usize).max(1);
+    let chunk_len = total_usize.div_ceil(resamp_chunks).max(1);
+    let work_items: Vec<(usize, &mut [BankParticle])> = scratch
+        .next_bank
+        .chunks_mut(chunk_len)
+        .enumerate()
+        .map(|(ci, sl)| (ci * chunk_len, sl))
+        .collect();
+    let work_queue = Mutex::new(work_items);
+    let workers_ro: &[WorkerBatchScratch] = &scratch.worker_scratches[..t];
+    let offsets_ref: &[usize] = &chunk_offsets;
+    let sources_ref: &[(usize, usize)] = &chunk_sources;
+    let hists_mut: &mut [WorkerHist] = &mut scratch.worker_hists[..t];
+    let first_err: Mutex<Option<McTransportError>> = Mutex::new(None);
+    let err_ref = &first_err;
+    let q_ref = &work_queue;
+
+    // Scope 2: parallel entropy histogram + parallel work-stealing resampling.
+    std::thread::scope(|scope| {
+        for (wi, wh) in hists_mut.iter_mut().enumerate() {
+            scope.spawn(move || {
+                if let Some(ws) = workers_ro.get(wi) {
+                    for particle in &ws.prod {
+                        let ix = bin_index(particle.position.x, min_x, max_x, bins);
+                        let iy = bin_index(particle.position.y, min_y, max_y, bins);
+                        let iz = bin_index(particle.position.z, min_z, max_z, bins);
+                        let flat = usize::try_from(ix).unwrap_or(usize::MAX)
+                            + bins_usize
+                                * (usize::try_from(iy).unwrap_or(usize::MAX)
+                                    + bins_usize
+                                        * usize::try_from(iz).unwrap_or(usize::MAX));
+                        if let Some(slot) = wh.counts.get_mut(flat) {
+                            *slot = slot.saturating_add(1);
+                        }
+                    }
+                }
+                loop {
+                    let next_item = q_ref
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .pop();
+                    let Some((chunk_start, dst_slice)) = next_item else {
+                        break;
+                    };
+                    for (offset, slot) in dst_slice.iter_mut().enumerate() {
+                        let idx = chunk_start + offset;
+                        let idx_u64 = u64::try_from(idx).unwrap_or(0);
+                        let word_off = bank_base
+                            .wrapping_add(start_ctr)
+                            .wrapping_add(idx_u64.wrapping_mul(3));
+                        let mut slot_rng = SplitMix64::from_state(
+                            seed.wrapping_add(word_off.wrapping_mul(SPLITMIX_GOLDEN)),
+                        );
+                        let draw = match next_eigen_f64(&mut slot_rng) {
+                            Ok(u) => u * total_weight,
+                            Err(e) => {
+                                let mut g = err_ref
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                if g.is_none() {
+                                    *g = Some(e);
+                                }
+                                return;
+                            }
+                        };
+                        #[allow(
+                            clippy::as_conversions,
+                            clippy::cast_possible_truncation,
+                            clippy::cast_sign_loss,
+                            reason = "draw in [0, running], running <= 2^52"
+                        )]
+                        let p_idx = (draw.floor() as usize).min(last_idx);
+                        let cid = offsets_ref
+                            .partition_point(|&o| o <= p_idx)
+                            .saturating_sub(1);
+                        let parent_opt = sources_ref.get(cid).and_then(|&(pwi, ps)| {
+                            let base_off = offsets_ref.get(cid).copied().unwrap_or(0);
+                            workers_ro
+                                .get(pwi)
+                                .and_then(|pws| pws.prod.get(ps + (p_idx - base_off)))
+                        });
+                        let Some(parent) = parent_opt else {
+                            let mut g = err_ref
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            if g.is_none() {
+                                *g = Some(McTransportError::Eigenvalue(
+                                    "resample index out of range".into(),
+                                ));
+                            }
+                            return;
+                        };
+                        let direction = match sample_isotropic_direction(&mut slot_rng) {
+                            Ok(d) => d,
+                            Err(e) => {
+                                let mut g = err_ref
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                if g.is_none() {
+                                    *g = Some(e);
+                                }
+                                return;
+                            }
+                        };
+                        *slot = BankParticle {
+                            position: parent.position.clone(),
+                            energy: parent.energy,
+                            direction,
+                            weight: 1.0,
+                        };
+                    }
+                }
+            });
+        }
+    });
+
+    if let Some(e) = first_err
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    {
+        return Err(e);
+    }
+
+    scratch.entropy_counts.clear();
+    scratch.entropy_counts.resize(cells, 0_u64);
+    for wh in &scratch.worker_hists[..t] {
+        for (dst, &src) in scratch.entropy_counts.iter_mut().zip(wh.counts.iter()) {
+            *dst = dst.saturating_add(src);
+        }
+    }
+    let mut entropy = 0.0_f64;
+    for &count in &scratch.entropy_counts {
+        if count > 0 {
+            let p = count_to_f64(count) / total_weight;
+            entropy -= p * p.ln();
+        }
+    }
+    Ok((
+        BatchCounts {
+            leaked,
+            absorbed,
+            flown,
+        },
+        produced_u64,
+        entropy,
+    ))
+}
+
 /// Transports one batch from `bank`, banking fission secondaries into
 /// `production` (cleared before use) at their birth sites in exact history
 /// order (`0..histories_per_batch`), using `std::thread::scope` when
@@ -546,6 +992,7 @@ fn transport_batch(
     transport: &CpuTransport,
     hashed: Option<&HashedTableLookup>,
     threads: usize,
+    worker_scratches: &mut Vec<WorkerBatchScratch>,
     production: &mut Vec<BankParticle>,
 ) -> Result<BatchCounts, McTransportError> {
     production.clear();
@@ -566,47 +1013,80 @@ fn transport_batch(
         );
     }
 
-    let results = std::thread::scope(|scope| {
-        let mut handles = Vec::with_capacity(t);
-        for tid in 0..t {
-            let range = partition_history_range(total, t, tid);
-            handles.push(scope.spawn(move || {
-                let mut local_prod = Vec::new();
-                let counts = transport_range(
-                    ctx,
-                    allocator,
-                    batch,
-                    bank,
-                    capacity,
-                    transport,
-                    hashed,
-                    range,
-                    &mut local_prod,
-                )?;
-                Ok::<(BatchCounts, Vec<BankParticle>), McTransportError>((
-                    counts, local_prod,
-                ))
-            }));
+    let total_usize = usize::try_from(total).unwrap_or(usize::MAX);
+    let n_chunks = t.saturating_mul(8).clamp(t, 64).min(total_usize).max(1);
+    prepare_worker_scratches(worker_scratches, t, n_chunks, production.capacity());
+
+    let next_chunk = AtomicUsize::new(0);
+    let chunk_ref = &next_chunk;
+    let active_workers = &mut worker_scratches[..t];
+    std::thread::scope(|scope| {
+        for ws in active_workers.iter_mut() {
+            scope.spawn(move || {
+                loop {
+                    let cid = chunk_ref.fetch_add(1, Ordering::Relaxed);
+                    if cid >= n_chunks {
+                        break;
+                    }
+                    let range = partition_history_range(
+                        total,
+                        n_chunks,
+                        cid,
+                    );
+                    let start = ws.prod.len();
+                    match transport_range(
+                        ctx,
+                        allocator,
+                        batch,
+                        bank,
+                        capacity,
+                        transport,
+                        hashed,
+                        range,
+                        &mut ws.prod,
+                    ) {
+                        Ok(c) => {
+                            ws.leaked = ws.leaked.saturating_add(c.leaked);
+                            ws.absorbed = ws.absorbed.saturating_add(c.absorbed);
+                            ws.flown = ws.flown.saturating_add(c.flown);
+                            ws.chunk_spans.push((cid, start, ws.prod.len()));
+                        }
+                        Err(e) => {
+                            ws.err = Some(e);
+                            break;
+                        }
+                    }
+                }
+            });
         }
-        let mut out = Vec::with_capacity(t);
-        for handle in handles {
-            let joined = handle.join().map_err(|_| {
-                McTransportError::Eigenvalue("worker thread panicked".into())
-            })?;
-            out.push(joined?);
-        }
-        Ok::<Vec<(BatchCounts, Vec<BankParticle>)>, McTransportError>(out)
-    })?;
+    });
 
     let mut leaked = 0_u64;
     let mut absorbed = 0_u64;
     let mut flown = 0_u64;
-    for (counts, local_prod) in results {
-        leaked = leaked.saturating_add(counts.leaked);
-        absorbed = absorbed.saturating_add(counts.absorbed);
-        flown = flown.saturating_add(counts.flown);
-        for particle in local_prod {
-            push_banked(production, capacity, particle)?;
+    let mut chunk_map: Vec<(usize, usize, usize)> = vec![(0, 0, 0); n_chunks];
+    for (wi, ws) in active_workers.iter_mut().enumerate() {
+        if let Some(e) = ws.err.take() {
+            return Err(e);
+        }
+        leaked = leaked.saturating_add(ws.leaked);
+        absorbed = absorbed.saturating_add(ws.absorbed);
+        flown = flown.saturating_add(ws.flown);
+        for &(cid, s, e) in &ws.chunk_spans {
+            if let Some(slot) = chunk_map.get_mut(cid) {
+                *slot = (wi, s, e);
+            }
+        }
+    }
+    // Replay chunks in strict ascending order `0..n_chunks` for bit-exact determinism.
+    for (wi, s, e) in chunk_map {
+        if let Some(slice) = active_workers
+            .get(wi)
+            .and_then(|ws| ws.prod.get(s..e))
+        {
+            for particle in slice {
+                push_banked(production, capacity, particle.clone())?;
+            }
         }
     }
     Ok(BatchCounts {
@@ -856,39 +1336,58 @@ impl EigenvalueController {
             )));
         }
 
-        let flown = transport_batch(
-            ctx,
-            &allocator,
-            batch,
-            &self.bank,
-            capacity,
-            &scratch.transport,
-            scratch.hashed.as_ref(),
-            self.threads(),
-            &mut scratch.production,
-        )?;
-        let produced = u64::try_from(scratch.production.len()).unwrap_or(u64::MAX);
-        if produced == 0 {
-            return Err(McTransportError::Eigenvalue(
-                "empty production bank (no fission secondaries)".into(),
-            ));
-        }
+        let t = self.threads();
+        let min_par = u64::try_from(t).unwrap_or(1).saturating_mul(2);
+        let (flown, produced, entropy) = if t > 1 && histories >= min_par {
+            transport_and_resample_parallel(
+                ctx,
+                &allocator,
+                batch,
+                &self.bank,
+                capacity,
+                bank_range.base(),
+                bank_rng.counter(),
+                bank_range.stride(),
+                t,
+                scratch,
+            )?
+        } else {
+            let flown = transport_batch(
+                ctx,
+                &allocator,
+                batch,
+                &self.bank,
+                capacity,
+                &scratch.transport,
+                scratch.hashed.as_ref(),
+                t,
+                &mut scratch.worker_scratches,
+                &mut scratch.production,
+            )?;
+            let produced = u64::try_from(scratch.production.len()).unwrap_or(u64::MAX);
+            if produced == 0 {
+                return Err(McTransportError::Eigenvalue(
+                    "empty production bank (no fission secondaries)".into(),
+                ));
+            }
+            let entropy = shannon_entropy_with_counts(
+                &scratch.production,
+                ctx.config.entropy_bins(),
+                &mut scratch.entropy_counts,
+            )?;
+            resample_bank_into(
+                &scratch.production,
+                histories,
+                &mut bank_rng,
+                capacity,
+                &mut scratch.cumulative,
+                &mut scratch.next_bank,
+            )?;
+            (flown, produced, entropy)
+        };
         // Batch k estimate: produced fission weight / source weight N
         // (unit-weight secondaries, so the weight is the count).
         let k = count_to_f64(produced) / count_to_f64(histories);
-        let entropy = shannon_entropy_with_counts(
-            &scratch.production,
-            ctx.config.entropy_bins(),
-            &mut scratch.entropy_counts,
-        )?;
-        resample_bank_into(
-            &scratch.production,
-            histories,
-            &mut bank_rng,
-            capacity,
-            &mut scratch.cumulative,
-            &mut scratch.next_bank,
-        )?;
 
         std::mem::swap(&mut self.bank, &mut scratch.next_bank);
         self.batch = batch.saturating_add(1);
@@ -1213,17 +1712,28 @@ mod tests {
         };
         let mut serial = EigenvalueController::default();
         let mut parallel = EigenvalueController::default().with_threads(4);
+        let mut parallel8 = EigenvalueController::default().with_threads(8);
         assert_eq!(serial.threads(), 1);
         assert_eq!(parallel.threads(), 4);
+        assert_eq!(parallel8.threads(), 8);
         for _ in 0..4 {
             let s = serial.step(&ctx)?;
             let p = parallel.step(&ctx)?;
+            let p8 = parallel8.step(&ctx)?;
             assert_eq!(p.leaked, s.leaked);
             assert_eq!(p.absorbed, s.absorbed);
             assert_eq!(p.histories, s.histories);
             assert_eq!(p.k_eff.map(f64::to_bits), s.k_eff.map(f64::to_bits));
             assert_eq!(
                 p.shannon_entropy.map(f64::to_bits),
+                s.shannon_entropy.map(f64::to_bits)
+            );
+            assert_eq!(p8.leaked, s.leaked);
+            assert_eq!(p8.absorbed, s.absorbed);
+            assert_eq!(p8.histories, s.histories);
+            assert_eq!(p8.k_eff.map(f64::to_bits), s.k_eff.map(f64::to_bits));
+            assert_eq!(
+                p8.shannon_entropy.map(f64::to_bits),
                 s.shannon_entropy.map(f64::to_bits)
             );
         }
