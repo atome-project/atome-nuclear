@@ -17,6 +17,17 @@ The initial public crates.io release **`0.1.0`** packages the extracted nuclear 
 
 ---
 
+## [0.2.0] - 2026-12-31
+
+### Added & Changed
+- **Multi-reactor & continuous-MC expansion (`15` workspace crates; `13` publishable):** Added `atome-pwr`, `atome-htgr`, `atome-msr`, `atome-continuous-mc` (`publish = false`, Schema `3.0.0-ce` `S(alpha,beta)`), and `atome-reactor-rt` (`publish = false`), while **`atome-mc-kernel` stays pinned at `0.1.0`** to protect its frozen proofs.
+- **Physics & numerical solvers:** Built-in `2D MOC` + `2D/1D` lattice solver + `moc_2d_kernels.cu`, thermal lattice Tone/Carlvik self-shielding, 8-ring `Gd`, `BranchTable` tensor-product PCHIP, SPH equivalence, multi-cycle burnup, whole-plant coupled loop thermal-hydraulics, two-phase boiling, 3D core mechanics, and discrete-adjoint `GPT`/`GLLS` sensitivities (`atome-sdk::sensitivity`).
+- **Verification closure:** `14` Rocq modules / `73/73` headline theorems / `106 Qed.`, `140 + 24` Creusot `.coma`, `37 + 2 + 11 + 3 = 53` Kani harnesses, `6/6` live `opgraph`, `112/112` `CheckedLaunch`, `80` `KernelSig`, `20` C++20 emu tests, and `85/85` `feature-powerset`.
+- **CPU Pass 3 (Apple M2 PMU) & L4 `sm_89` Pass 2 GPU cert:** `continuous_mc_godiva` `t=8` `10.14M p/s` (`2.03×`), `t=1` `1.31×`, `pcg_fine` `1.15×`; L4 `sm_89` Pass 2 achieved `0`-spill / `0`-hazard across all kernels including `atg_int8_kernels.cu` Ozaki INT8 GEMM and `cmfd_resident.cu`.
+- **Hygiene & specifications:** Unified error/logging/doctest hygiene across all crates, and upgraded `ATOME-SPEC-01` (`main_physics.typ`) and `ATOME-SPEC-02` (`main_numerics.typ`) to `v3.0` (incl. continuous-MC fusion and cosmology/astrophysics chapters).
+
+---
+
 ## [0.1.0] — Initial Public Release (`M10` + `M15` + Creusot `0.16`)
 
 ### Added & Changed
