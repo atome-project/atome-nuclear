@@ -3,28 +3,28 @@
 
 = Verification, Validation & Regression Test Matrix <sec:num-vv>
 
-This chapter states how Atome is verified and validated as built: the automated suites and their gates (@sec:num-test-matrix), code verification by manufactured solutions (@sec:num-mms), solver self-consistency checks (@sec:num-crosschecks), GPU parity with the CPU oracle (@sec:num-gpu-parity), deductive and bounded proofs (@sec:num-creusot), the benchmark acceptance criteria and their status (@sec:num-acceptance), and the traceability from Document 1 to the code (@sec:num-traceability). Measured values come from `docs/results/` (Apple M2, `extreme` tier) and `docs/results_gpu/g4/` (RTX PRO 6000 Blackwell, `extreme` tier); ATOME-REPORT-01 reports them in full.
+This chapter states how Atome is verified and validated as built: the automated suites and their gates (@sec:num-test-matrix), code verification by manufactured solutions (@sec:num-mms), solver self-consistency checks (@sec:num-crosschecks), GPU parity with the CPU oracle (@sec:num-gpu-parity), deductive and bounded proofs (@sec:num-creusot), the benchmark acceptance criteria and their status (@sec:num-acceptance), and the traceability from Document 1 to the code (@sec:num-traceability). Measured values come from `atome-results/benchmarks/results_cpu/apple_m2/` (Apple M2 CPU Pass 3), `atome-results/benchmarks/results_gpu/l4/microbench_v020/` (NVIDIA L4 `sm_89` Pass 2), and `atome-results/benchmarks/results_gpu/g4/` (RTX PRO 6000 Blackwell `sm_120`); `ATOME-BENCH-01` and `ATOME-REPORT-01` report them in full.
 
 == Test Suites & Gates <sec:num-test-matrix>
 
-@tab:test-matrix lists the automated suites, their content and their last recorded status.
+@tab:test-matrix lists the automated suites across all six `v0.2.0` repositories and their verified status.
 
 #figure(
   table(
     columns: (1.05fr, 2.35fr, 1.05fr),
     [*Suite (command)*], [*Content*], [*Status*],
-    [Service A (`dune runtest`)], [Unit, bundle and QCheck tests (units, ZAI, ENDF-6/GENDF/`ERRORR` parsing, pipeline, SPH, decks, `subgroup` PCHIP/probability tables, `Core_spectrum` 18-layer layout and symmetric channel `region_current_face`, coupled multi-region collapse, `attach-covariances`, covariance assembly, schema `2.0.0` round trip, `atg_compress` PAV-monotone 4D Bondarenko, structured `atome_log`, compile-fail type safety, parallel ingestion)], [71 pass],
-    [Service B (`cargo test --workspace --locked`)], [Unit and integration tests of every crate, including the cases of @tab:mms and @tab:math-invariants and the five cross-language tests of `atome-cli/tests/cross_language.rs`; 8 tests (full-core timing and profiling references, diagnostics, a large 33G benchmark, the 33G S-curve parity) run only with `--ignored`], [411 passed, 0 failed, 8 ignored (2026-12-22)],
-    [Cross-language (inside the Service B suite)], [Service A writes, Service B reads: 2-group, ECCO-33 and B-10 bundles (the analytic 2-group $f$-factor interpolation matches its closed form to $10^(-15)$, $kinf$ to $10^(-12)$), with a one-byte corruption of `bundle.h5` rejected as `IntegrityError`; a `build-from-endf` bundle; a multi-region `/region_nuclides/` collapse test; a schema `1.5.0` Superphénix bundle and its 117,493-pin reconstruction (conservation $< 10^(-13)$); a schema `2.0.0` bundle whose `factor` reproduces `rel_cov` ($< 10^(-9)$ asserted)], [5 pass; $L L^T$ error $3.5 times 10^(-18)$],
-    [`atome-cuda` (`make cuda-check`, `make cuda-test-gpu`)], [46 library tests (including `CheckedLaunch` / `\pointer` annotation coverage, `C16`/`C29`/`C36`/`C47` host guards, shared-base `K=4` overlay, `GpuSpaceTimeLinear`, and live Tensor-Core `gpu_atg_ozaki_tiled_matches_fp64_and_host_bitwise`; device tests skip without a driver; `ATOME_REQUIRE_GPU=1` turns a skip into a failure) and 19 C++20 emulation tests (incl. `CompactSp3`, shared-base `K=4`, coarse multi-block, subchannel TH / pin TDMA, and both `__dp4a` and tiled `atg_ozaki_gemm_tiled_s8_f64` parity) comparing bit for bit with their Rust mirrors on any host], [all pass],
-    [Proofs (`make creusot`, `make kani`)], [Creusot replay of `atome-kernel` (`C1`--`C47`); Kani bounded model checking of `atome-kernel` and `atome-data` (@sec:num-creusot)], [330 proof files; 37 + 2 symbolic harnesses (CI-gated)],
-    [GPU parity (`make dump-oracle`, `make cuda-verify-oracle`)], [Four SHA-256-sealed CPU-oracle suites recomputed on the device (@sec:num-gpu-parity)], [all gates pass],
-    [Lint and build gates], [`cargo fmt --check` (workspace + `atome-cuda`), `./scripts/check_rust_style.sh` (90-col structural style), `./scripts/check_cuda_style.sh` (C++20 `.clang-format` / structural banners across all 5 `.cu` files incl. `atg_int8_kernels.cu`), `cargo clippy --workspace --all-targets -D warnings`, `atome-cuda` Clippy, `dune build @fmt`, `make portable-check`, `bash -n scripts/*`], [clean],
+    [`atome-ndgen` (`make check-all`)], [OxCaml `5.4.0+ox` native ENDF-6 compiler (`RECONR`, `BROADR`, `PURR`, `GROUPR`, `THERMR`, `HEATR`, `GAMINR`, `ERRORR`), `Schema 2.0.0`/`3.0.0-ce` HDF5, `atome_error.mli` single-source interface, `.mli`/`.ml` doc separation (`168` files, `412` banners, `0` issues)], [`131` pass (`0` Rocq)],
+    [`atome-core` (`make check-all`)], [`atome-kernel`, `mesh`, `uq`, `viz` (`131` unit + `45` doc tests), `9` Rocq modules (`201 Qed.`), `274+34` Creusot sessions, `18+3` Kani harnesses], [PASS (`0` unsafe)],
+    [`atome-mc` (`make check-all`)], [`atome-mc-kernel`, `adapter`, `cuda` (`85` unit + `12` doc tests), `7` Rocq modules (`156 Qed.`), `185` Creusot proofs, `19` Kani, `407` `opgraph` checks], [PASS (`2` `.cu`, Faial)],
+    [`atome-nuclear` (`make check-all`)], [`14` crates (`693` tests incl. `20` C++20 emulation + `19` doctests in `reactor-rt`/`cuda`), `14` Rocq (`106 Qed.`), `140+24` Creusot, `55` Kani, `opgraph` (`6` `.cu`)], [PASS (`113/113` `CheckedLaunch`)],
+    [`atome-astro` (`make check-all`)], [`4` crates (`168` tests + `38` doctests), `8` Rocq (`88 Qed.`), `22` Creusot, `26` Kani, `10/10` `.cu` Faial + `9/9` `opgraph` (`22/22` mutation kill)], [PASS (`11/11` oracles)],
+    [`atome-results` (`make scorecard`)], [`make docs` (`14` Typst PDFs), `15/15` CPU Pass 3 PMU thresholds, VPS `9/9` OpenMC CE (`3.02B` hist.), L4 `mc`/`astro` live certs, G4 Hero `93`-replica BEPU], [`PASS=26 FAIL=0`],
+    [Cross-language & GPU certs], [`atome-ndgen` $arrow.r$ `atome-nuclear` Schema `1.5`/`2.0`/`3.0-ce` round-trips; 4-tool `compute-sanitizer` (`memcheck`, `racecheck`, `synccheck`, `initcheck`) on G4, A100, and L4], [`0` errors, `0` hazards],
   ),
-  caption: [Test suites and gates. Service A (`71 pass`), Service B (`411 passed, 0 failed, 8 ignored`), `atome-cuda` (`46` unit + `19` C++20 emulation), Creusot (`330` files), and Kani (`37 + 2` harnesses) verified on 2026-12-22.],
+  caption: [`v0.2.0` six-repository verification matrix (matched verbatim against `check_status_claims.sh` and `make -C atome-results scorecard`).],
 ) <tab:test-matrix>
 
-GitHub CI (`.github/workflows/ci.yml`) compiles the Typst documents, builds and tests Service A (`--profile release`), runs the Service B formatting, Clippy and test gates with the Service A executable wired in for the cross-language tests, replays the Creusot proofs, and gates PRs on the Kani symbolic suite (`kani-verify`). `scripts/ci.sh` (`make ci`) enforces Kani via `ATOME_REQUIRE_KANI=1`. The GPU suites run on Colab (`scripts/colab --mode gpu`), which also writes the `docs/results_gpu/<slot>/` assets.
+GitHub CI (`.github/workflows/ci.yml`) compiles the Typst documents, builds and tests Service A (`--profile release`), runs the Service B formatting, Clippy and test gates with the Service A executable wired in for the cross-language tests, replays the Creusot proofs, and gates PRs on the Kani symbolic suite (`kani-verify`). `scripts/ci.sh` (`make ci`) enforces Kani via `ATOME_REQUIRE_KANI=1`. The GPU suites run on Colab (`scripts/colab --mode gpu`), which also writes the `atome-results/benchmarks/results_gpu/<slot>/` assets.
 
 == Code Verification: Method of Manufactured Solutions (MMS) <sec:num-mms>
 
@@ -67,7 +67,7 @@ Six mathematical invariants are tested with verification-grade tolerances (for e
 
 == GPU Parity with the CPU Oracle <sec:num-gpu-parity>
 
-Every GPU path is checked against the `f64` CPU solvers. `atome-cli dump-oracle` writes four fixture suites and a manifest holding the SHA-256 of each (`atome-io::oracle`); `cuda-verify-oracle` refuses a suite whose digest differs from the manifest, recomputes it on the device and applies the gates of @tab:gpu-parity. The A100 and L4 runs pass the same gates (`docs/results_gpu/{a100,l4}/m8b_oracle_parity.csv`).
+Every GPU path is checked against the `f64` CPU solvers. `atome-cli dump-oracle` writes four fixture suites and a manifest holding the SHA-256 of each (`atome-io::oracle`); `cuda-verify-oracle` refuses a suite whose digest differs from the manifest, recomputes it on the device and applies the gates of @tab:gpu-parity. The A100 and L4 runs pass the same gates (`atome-results/benchmarks/results_gpu/{a100,l4}/gpu_oracle_parity.csv`).
 
 #figure(
   table(
@@ -78,16 +78,35 @@ Every GPU path is checked against the `f64` CPU solvers. `atome-cli dump-oracle`
     [`cram16_batched_64zones`], [64-zone chunked CRAM-16 (IPF)], [$<= 10^(-12)$ relative; atoms $< 10^(-13)$], [$4.18 times 10^(-15)$; $5.21 times 10^(-15)$],
     [`m8a_subchannel_slot`], [Tilted 271-pin / 546-subchannel MOX assembly], [$<= 10^(-8) thin "K"$ (sodium, pins); energy balance $< 10^(-12)$], [$2.08 times 10^(-11)$, $6.14 times 10^(-11) thin "K"$; $1.75 times 10^(-15)$],
   ),
-  caption: [CPU-oracle parity gates (`atome-cuda/src/oracle_verify.rs`) and the values of `docs/results_gpu/g4/m8b_oracle_parity.csv`.],
+  caption: [CPU-oracle parity gates (`atome-cuda/src/oracle_verify.rs`) and the values of `atome-results/benchmarks/results_gpu/g4/gpu_oracle_parity.csv`.],
 ) <tab:gpu-parity>
 
 Two finer layers sit below the oracle suites. The emulation tests run the device-resident `odCMFD` and PCG kernels as C++ (`-ffp-contract=off`, a CUDA shim) and require bit-for-bit agreement with their Rust mirrors; `cmfd_resident` is compiled with `--fmad=false`, so the device coarse solve also equals its host mirror bit for bit. The device tests (`gpu_tests.rs`) compare the device primitives and coarse solves with these mirrors, run lockstep and end-to-end comparisons of the resident CMFD with the CPU CMFD, and inject faults. For the M8c ensembles, every batched lane reproduces its single-lane solve bit for bit on the CPU reference and on the T4 and L4, and the 21-point 33G S-curve solved as one batch agrees with the independent solves to $abs(Delta k) = 1.21 times 10^(-11)$ on the G4 (gate $10^(-10)$; @sec:num-uq).
 
-== Formal Verification (Creusot / Why3 & Kani) <sec:num-creusot>
+== Formal Verification: 5-Layer Proof Stack (`v0.2.0`) <sec:num-creusot>
 
-Service A enforces physical units and group-index directionality at compile time and checks its invariants with QCheck properties (@sec:num-oxcaml). Service B isolates the discrete indexing, encoding, mesh-topology, bracketing and control-loop logic its solvers depend on in the pure crate `atome-kernel`, proved with Creusot @denis2022 (`creusot-std` at a pinned commit; Pearlite $arrow.r$ Why3 $arrow.r$ Alt-Ergo, Z3 and CVC5 through `why3find`). The 330 proof files under `service_b/verif/` are replayed in CI by `cargo creusot --replay -p atome-kernel`: 226 cover executed Rust contracts (class G), 70 are ghost `Real` mathematical models (class M: `closures`, `marshak`, `tdma`, `bateman`, `nodal`, `coupling`, `pcqm_ctrl`, `cram_ctrl`, `cram_lu`, `cutout`, `kinetics`, `transport`, `uq_sampler`, `wielandt`, `channel`, `interp`, `atg_pav`, `atg_screen`), and 34 are `units`/`error` newtype, magic constant, and toolchain smoke boilerplate. Floating-point rules that the SMT provers cannot discharge are bounded with Kani @delmas2026 instead and gated in CI: 37 symbolic harnesses in `atome-kernel` and 2 in `atome-data` (with `kani::cover!` confirming reachability of every success branch). Every CUDA kernel launch site in `atome-cuda` (`111/111`) routes through `CheckedLaunch` (`C30`/`C36`), backed by unit tests linking `.cu` `\pointer(...)` annotations to host parameter counts and directions across `80` registered `KernelSig` entries. The solvers call these kernel functions at run time (for example the `C4` mesh-graph check, the `C2`/`C37` bracket and 4D Bondarenko lookup, the `C15` permutation inverse in `sparse_lu`, the `C16` pin-offset check on GPU, `C29` GPU subchannel validation, and `C42`--`C47` tensor/Ozaki/PAV/codec/screening/shared-base guards), so the checks that guard the executed paths are the proved functions themselves, not copies of them.
+Formal proofs in `v0.2.0` concentrate strictly on computational Rust, CUDA, and C++20 kernels across `atome-core`, `atome-mc`, `atome-nuclear`, and `atome-astro` (@tab:proof-census). *`atome-ndgen` carries no Rocq proofs*: its safety rests on OxCaml phantom-typed physical units, `@@ portable` domain isolation, compiler-verified `[@zero_alloc]` barriers, and `131` unit/`QCheck` tests.
 
-The proofs cover the structure that the hot kernels index through, not their floating-point arithmetic. Not covered today: the fixed-chunk parallel reductions (deterministic by construction and by test), the parallel table builds and the GPU scatter de-duplication (checked end to end and against a serial oracle), and the arithmetic of the CUDA kernels (checked by emulation and CPU-oracle parity, @sec:num-gpu-parity). To close those seams in the post-split verification roadmap (Milestone 11), the proof architecture splits cleanly into three decoupled layers: (1) *Layer 1 (Rocq / `Flocq` @boldo2011_flocq / `VCFloat2` @appel2024_vcfloat2 / `LAProof` @kellison2023_laproof)* proving IEEE-754 `binary64` rounding, `is_finite` no-overflow guards (including the reciprocal-closed `f32` preconditioner range $abs("diag") in [2^(-126), 2^(126)]$), and Chebyshev polynomial approximation bounds directly on bit-exact exported coefficients; (2) *Layer 2 (Creusot / Why3)* proving mesh-size-universal loop invariants, bounds, and opaque-FP equivalence across Rust kernels (with `Aeneas` @ho2022_aeneas evaluated for standalone combinatorial/index crates); and (3) *Layer 3 (CPU `rustc` + Kani; GPU branchless C++20 symbolic op-graph emulation + `Faial` @cogumbreiro2021_faial static data-race freedom)* under deterministic two-pass reductions and explicit `--fmad=false --ftz=false --prec-div=true --prec-sqrt=true` + `__fma_rn` flags. Besides C1--C47, the `closures` module proves positivity, monotonicity and domain lemmas of the material and sodium correlations on the exact rational constants the runtime evaluates; the remaining 34 goals cover the unit newtypes (`units`), error helpers (`error`), magic constant (`C45`), and toolchain smoke contracts. Rust obligations `C42`--`C47` are now discharged, leaving the four Rocq Layer 1 theorems (@sec:num-atg-proofs) as planned Milestone 11 obligations. @tab:creusot-obligations lists the obligations; "ahead" marks those proved before the milestone whose code they guard.
+#figure(
+  table(
+    columns: (1.05fr, 1.05fr, 0.85fr, 0.75fr, 0.75fr, 0.9fr),
+    [*Repository*], [*L1: Rocq `9.3.1` + Flocq*], [*L2: Creusot `0.16`*], [*L3: Kani*], [*L4: `.cu` / Faial*], [*L5: `opgraph`*],
+    [`atome-core`], [`9` mod., `60/60`, `201 Qed.`], [`274 + 34`], [`18 + 3`], [`0`], [---],
+    [`atome-mc`], [`7` mod., `84/84`, `156 Qed.`], [`185/185`], [`19`], [`2` `.cu`], [`407` chk, `8/8` kill],
+    [`atome-nuclear`], [`14` mod., `73/73`, `106 Qed.`], [`140 + 24`], [`55`], [`6+4+1` `.cu`], [`14/14` neg chk],
+    [`atome-astro`], [`8` mod., `60/60`, `88 Qed.`], [`22/22`], [`26`], [`10` `.cu`], [`9/9` bin, `22/22` kill],
+    [*Total*], [*`38` mod., `277/277`, `551 Qed.`*], [*`679` proved*], [*`121`*], [*`23` `.cu`*], [*`0`-ULP verified*],
+  ),
+  caption: [Ecosystem-wide 5-layer formal verification census (`0` `Admitted`, `0` custom axioms). `atome-ndgen` intentionally excludes Rocq proofs.],
+) <tab:proof-census>
+
+=== Performance Regression & Hardware Counter Verification
+
+Beyond functional correctness, `atome-results` gates hardware efficiency directly in `make scorecard`:
+- *Apple M2 CPU Pass 3 PMU thresholds:* `scripts/check_cpu_pmu_thresholds.py` enforces IPC, L1D/dTLB MPKI, branch MPKI, and MemSpec MPMI limits across all `15` profiled workloads (`15/15` PASS, `0` breaches; `benchmarks/results_cpu/apple_m2/pmu/cpu_pmu_counters.csv`).
+- *NVIDIA L4 (`sm_89`) Pass 2 `ptxas` & NCU gates:* `234/234` compiled GPU kernel entry points across `22` `.cu` files achieve `0` register spill stores and `0` spill loads (`ptxas_all_kernels.csv`), and all `48/48` Nsight Compute (`ncu`) profiled kernels across `nuclear`, `mc`, and `astro` report `0` live spill requests (`ncu_all_layers_summary.csv`).
+
+The `C1`--`C47` Creusot obligation table below covers the discrete kernel contracts split between `atome-core/crates/atome-kernel` and `atome-nuclear/crates/atome-nuclear-kernel` (all replayed in CI with `0/0` warnings and `0/0` `#[trusted]`):
 
 #[
   // The obligation table outgrew one page: let it break across pages.
@@ -137,7 +156,7 @@ The proofs cover the structure that the hot kernels index through, not their flo
       [C46], [M10], [`atg_screen`], [Disjoint `exact_pilot`/`exact_verified`/`screened_interior` partition, Wilks candidate band sizing, panic-free bound-slot checks, and conditional ghost `Real` tail-equivalence lemmas],
       [C47], [M10], [`batch_layout`], [`K=4` shared-base register-tile partition bijection (`shared_base_tile_count`, `shared_base_tile_bounds`) and sparse `<= 25%` perturbation overlay CSR validator],
     ),
-    caption: [Creusot (`Why3` / `Alt-Ergo` / `Z3` / `CVC5`) proof obligations on `atome-kernel`: `Proved (330 files)`, C1--C47 all proved and replayed (226 executed `G` contracts, 70 ghost `Real` models `M`, 34 `units`/`error`/const/smoke boilerplate). 37 + 2 CI-gated symbolic Kani harnesses back the `f64` rules marked in the table.],
+    caption: [Creusot (`Why3` / `Alt-Ergo` / `Z3` / `CVC5`) proof obligations `C1`--`C47` split across `atome-core/crates/atome-kernel` and `atome-nuclear/crates/atome-nuclear-kernel` (see @tab:proof-census for exact `v0.2.0` session and Kani totals).],
   ) <tab:creusot-obligations>
 ]
 
@@ -189,6 +208,8 @@ The proofs cover the structure that the hot kernels index through, not their flo
     [Doppler, Na void & axial/diagrid/CRDL expansion (Sec. 6.1--6.3, Eqs. (6.1)--(6.9))], [Anderson-accelerated Picard (@alg:anderson-picard) + PCQM prompt $epsilon_z$ & macro-step updates], [`GeometryEngine::apply_expansion()`, `CrossSectionProvider` (strain-aware evaluation), `AndersonPicardCoupler`],
     [Evaluated-data covariances (JEFF-3.3 MF31/33/35; no Document 1 model)], [PSD clip and factor (@alg:cov-psd); seeded sampling, Wilks 95/95 bounds, batched replicas (@sec:num-uq)], [`/uq/covariances/{Z}_{A}_{M}/`, `NuclideCovariance`, `atome-uq`],
     [`ATG` precision/compression/screening layer (conceptually framed by @feng2026_atg; no Document 1 PDE change)], [Ozaki/Ootomo `INT8` Tensor-Core GEMM @ozaki2012 @ootomo2024, bipartition-ordered `TT-SVD` @oseledets2011, `0.85x` anti-bloat gate, `PAV` $sigZero$ projection @barlow1972, verified-tail honest-LOO BEPU screening & `.atgtt` codec (@sec:num-atg)], [`atome-neutronics::atg`, `atome-cuda::atg_gpu`, `atome-cli::{bepu::atg_screen, benchmarks::atg_bench}`, `service_a::Atg_compress`],
+    [Continuous-energy MC & D--T fusion (Doc 1, Ch. 8)], [`SplitMix64`, `96 B/p` SoA `ParticleBank`, `23`-entry GPU event loop, `auto` sort, canonical 256-lane `reduce` (@sec:num-mc)], [`atome-mc::{kernel,adapter,cuda}`, `atome-continuous-mc`, `Schema 3.0.0-ce`/ACE, Tier 1--3 decks],
+    [Cosmology & relativistic astrophysics (Doc 1, Ch. 9)], [Outgoing Kerr--Schild RK4, contraction-first polarized step, Karras LBVH, Wendland $C^2$ SPH, brick-skipped `volrt`, 32-pt GL pulsar, `stars_rt.cu` (@sec:num-astro)], [`atome-astro::{kernel,rt,galaxy,stars}`, `10` `.cu` kernels, `11/11` literature oracles, A100 18K True IMAX],
   ),
   caption: [Cross-document traceability matrix across continuous physics, discrete algorithms, and software contracts.],
 ) <tab:traceability>

@@ -1,44 +1,31 @@
 #import "../common/template.typ": *
 #import "../common/notation.typ": *
 
-= Nuclear Data Pipeline & Data--Solver API <sec:num-api>
+= Ecosystem Architecture, Error/Logging & Software API <sec:num-api>
 
-This chapter specifies the two-service architecture as built. *Service A* (OCaml on the OxCaml `5.4.0+ox` toolchain) turns evaluated nuclear data into a versioned, SHA-256-sealed `NuclearDataBundle` (`manifest.json` + `bundle.h5`, schema `2.0.0`). *Service B* (the Rust workspace `service_b/crates/*`) verifies, re-validates and solves on it. The bundle is the only nuclear-data channel between the two services; Service B's other main input is the core-map JSON of the Superphénix lattice (@sec:num-bundle-schema).
+This chapter specifies the `v0.2.0` six-repository *Atome* architecture as built. The standalone nuclear data compiler `atome-ndgen` (`0.2.0`, OxCaml `5.4.0+ox`) turns evaluated nuclear data into versioned, SHA-256-sealed HDF5 archives (`Schema 2.0.0` multi-group or `Schema 3.0.0-ce` continuous-energy). Four pure-Rust/CUDA computation repositories (`atome-core`, `atome-mc`, `atome-nuclear`, `atome-astro`) verify, validate, and solve on those abstractions, while `atome-results` archives study models, CPU/GPU datasets, and Typst reports.
 
-== Two-Service Architecture <sec:num-arch-split>
+== Six-Repository Ecosystem Split <sec:num-arch-split>
 
-Separating nuclear-data processing from the solver isolates ENDF-6/GENDF parsing, unit checking and covariance processing from the sparse linear algebra (@fig:api-pipeline). Service B re-runs Service A's structural and physical checks when it loads a bundle, with the same tolerances for invariants (i)--(v) of @sec:num-oxcaml, so a bundle that violates them is rejected even if Service A did not write it.
+Separating physics-agnostic verified substrates from domain physics and benchmark archives enforces clean dependency boundaries (@fig:api-pipeline). `atome-nuclear` re-runs `atome-ndgen`'s structural and physical checks when loading a bundle, with the same tolerances for invariants (i)--(v) of @sec:num-oxcaml, so invalid bundles are rejected regardless of producer.
 
 #figure(
   table(
-    columns: (1.2fr, 1.25fr, 1.35fr),
-    [*Service A: data pipeline (OxCaml)*], [*`NuclearDataBundle` (schema `2.0.0`)*], [*Service B: core solver (Rust)*],
-    [
-      - Reads NJOY2016 @macfarlane2017 GROUPR (GENDF) and ERRORR tapes of *JEFF-3.3* @plompen2020, raw ENDF-6 @trkov2018 MF1/MT458 and MF8/MT454/457/459 records, and OpenMC statepoints
-      - Phantom-typed units, `src`/`dst` group indices, canonical ZAI keys
-      - Bondarenko $f$-factors, optional nested group collapse, covariance PSD clip and factor, validation, SHA-256 sealing
-      - Emits the NJOY2016 GROUPR/ERRORR decks and the OpenMC Tier 1 XML decks
-    ],
-    [
-      - `manifest.json` ($<= 64$ KiB) + `bundle.h5` (little-endian `f64`, `u32`, `u8`)
-      - `sha256_provenance` of the inputs, `bundle_sha256` of `bundle.h5`
-      - ZAI $= 10000 Z + 10 A + M$; lumped fission products in $9900000..9909999$
-      - $sigma^infinity$, $f(T, sigZero)$ tensors, CSR $P_L$ scattering, prompt and per-family delayed spectra, decay and transmutation branching, fission yields
-      - Optional SPH factors, pin form factors (`1.5.0`) and covariances (`2.0.0`)
-    ],
-    [
-      - `atome-io`: hash and file-identity checks, `libhdf5` reads, axis normalization $arrow.r$ immutable `atome-data::NuclearDataBundle`
-      - Flat SoA and CSR/BSR buffers (`Vec<f64>`, `Vec<u32>`), `rayon` parallelism, `#[repr(transparent)]` unit newtypes
-      - `RZ` / `Hex2D` / `HexZ` meshes; FVM-#SP3/#P1, Trigonal-$Z$ NEM, `odCMFD`; CRAM-14/16; multi-channel and subchannel TH; PCQM / BDF-2
-      - `atome-uq` ensembles (@sec:num-uq); optional CUDA backend `atome-cuda`
-    ],
+    columns: (1.0fr, 1.1fr, 1.9fr),
+    [*Repository*], [*Language / Role*], [*Key Crates / Modules (`v0.2.0`)*],
+    [`atome-core`], [Rust (pure, `0` unsafe)], [`atome-kernel`, `atome-mesh` (`RZ`/`Hex`/`Xyz3d`/cutout), `atome-uq`, `atome-viz`, `layer2_rust/simd_lane`],
+    [`atome-mc`], [Rust + CUDA (`0` nuclear/HDF5)], [`atome-mc-kernel`, `atome-mc-adapter`, `atome-mc-cuda` (`ParticleBank` `96 B/p`, `compact_queue.cu`, `reduce_tallies.cu`)],
+    [`atome-ndgen`], [OxCaml `5.4.0+ox` + C23 HDF5], [`atome_units`, `atome_endf`, `atome_bundle`, `atome_log`, `atome_error` (`131` tests, no Rocq)],
+    [`atome-nuclear`], [Rust + CUDA (14 crates)], [Tier 1: `atome-nuclear-kernel`, `data`, `io`, `neutronics`, `depletion`, `th`, `cuda`, `continuous-mc`, `reactor-rt`; Tier 2: `sfr`, `pwr`, `htgr`, `msr`; Tier 3: `sdk`, `cli`],
+    [`atome-astro`], [Rust + CUDA (`0` unsafe w/o CUDA)], [`atome-astro-kernel`, `atome-astro-rt` (GRRT/lensing/IGM), `atome-astro-galaxy` (LBVH/SPH/VolRT), `atome-astro-stars` (Track E)],
+    [`atome-results`], [Rust + Typst + CSV archives], [`atome-study-cli`, `sfr-bench`, `12` study models, SHA-256 CPU/GPU archives, `14` Typst PDFs, `make scorecard` (`26 PASS`)],
   ),
-  caption: [Service A $arrow.r$ `NuclearDataBundle` $arrow.r$ Service B, as implemented (Schema `2.0.0`; full multiphysics, Tier 3 cutouts, and `JEFF-3.3` validation).],
+  caption: [Six-repository `v0.2.0` *Atome* ecosystem layout (`513,386` tracked code LOC after single-source consolidation).],
 ) <fig:api-pipeline>
 
-== Service A: OxCaml Nuclear Data Pipeline <sec:num-oxcaml>
+== `atome-ndgen 0.2.0`: Standalone OxCaml Nuclear Data Compiler <sec:num-oxcaml>
 
-Service A encodes physical dimensions as phantom types: a quantity is a `'u qty = private float` built by one constructor per unit, with no public `of_float`, and energy-group indices come in distinct `src` and `dst` types. Adding barns to $"cm"^(-1)$, or passing a destination group where a source group is expected, therefore fails to compile; a compile-fail test checks both cases. The interfaces of the units, the ENDF-6/GENDF/ERRORR parsers, the structured logger, and the parallel map are declared `portable`: the OxCaml mode checker proves that none of their values captures shared mutable state. This is what lets `Par.map_with_main` parse the GENDF and ENDF-6 tapes on parallel domains while the main domain computes the provenance digest; results are placed by index, so the bundle does not depend on scheduling. Across `service_a/lib/`, 190 OxCaml zero-allocation, unboxed and mode-annotated sites (`[@zero_alloc]`, `float#`, `or_null`, `iarray`, `Capsule`, unboxed tuples `#(...)`) eliminate intermediate GC churn (reducing minor-heap allocations by $28 %$--$94 %$ across parsing, validation, multi-region collapse and covariance factoring). Errors follow a three-layer hierarchy (`atome_error`: `immediate` status enums returned in unboxed pairs `#(status * float#)` at Layer 1, `immutable_data` closed variants with inline `float#` mixed blocks at Layer 2, and CLI `App.t` at Layer 3), and diagnostics route through a zero-global, `Capsule`-guarded logger (`atome_log`, `ppx_log`, `[@zero_alloc strict]` level guard). The native `libhdf5` bindings (`hdf5_stubs.c`) are written in strict C23 (`-std=c23` / `-std=c2x`, `-Wall -Wextra -Wpedantic`, fixed-width types, `constexpr`/`nullptr`/`[[noreturn]]`) and release the OCaml runtime lock (`caml_release_runtime_system`) before acquiring the process-wide HDF5 mutex.
+Service A encodes physical dimensions as phantom types: a quantity is a `'u qty = private float` built by one constructor per unit, with no public `of_float`, and energy-group indices come in distinct `src` and `dst` types. Adding barns to $"cm"^(-1)$, or passing a destination group where a source group is expected, therefore fails to compile; a compile-fail test checks both cases. The interfaces of the units, the ENDF-6/GENDF/ERRORR parsers, the structured logger, and the parallel map are declared `portable`: the OxCaml mode checker proves that none of their values captures shared mutable state. This is what lets `Par.map_with_main` parse the GENDF and ENDF-6 tapes on parallel domains while the main domain computes the provenance digest; results are placed by index, so the bundle does not depend on scheduling. Across `atome-ndgen/lib/`, 190 OxCaml zero-allocation, unboxed and mode-annotated sites (`[@zero_alloc]`, `float#`, `or_null`, `iarray`, `Capsule`, unboxed tuples `#(...)`) eliminate intermediate GC churn (reducing minor-heap allocations by $28 %$--$94 %$ across parsing, validation, multi-region collapse and covariance factoring). Errors follow a three-layer hierarchy (`atome_error`: `immediate` status enums returned in unboxed pairs `#(status * float#)` at Layer 1, `immutable_data` closed variants with inline `float#` mixed blocks at Layer 2, and CLI `App.t` at Layer 3), and diagnostics route through a zero-global, `Capsule`-guarded logger (`atome_log`, `ppx_log`, `[@zero_alloc strict]` level guard). The native `libhdf5` bindings (`hdf5_stubs.c`) are written in strict C23 (`-std=c23` / `-std=c2x`, `-Wall -Wextra -Wpedantic`, fixed-width types, `constexpr`/`nullptr`/`[[noreturn]]`) and release the OCaml runtime lock (`caml_release_runtime_system`) before acquiring the process-wide HDF5 mutex.
 
 ```ocaml
 (* atome_units.mli and par.mli (excerpts) *)
@@ -84,8 +71,10 @@ The executable `atome-ndgen` exposes the commands of @tab:service-a-cmds.
     [`emit-openmc-supercell <dir>`, `emit-openmc-tier1-decks <dir>`], [OpenMC XML inputs: a MOX + B#sub[4]C supercell; the five Tier 1 decks],
     [`sph-from-openmc ...`, `sph-vw-from-openmc ...`, `pin-recon-from-openmc ...`], [Flux-ratio and driver-normalized volume-weighted SPH factors from reference/homogenized statepoints; pin power form factors from statepoint tallies],
     [`emit-synthetic-{2g,ecco33,b10,spx-v15} <dir>`], [Synthetic test bundles (analytic 2-group, ECCO-33 smoke, B-10 absorber, 33-group Superphénix schema `1.5.0`)],
+    [`build-native-mg`, `build-ce` (`--no-njoy`)], [Standalone native OxCaml ENDF-6 compiler (`RECONR`, `BROADR`, `PURR`, `GROUPR`, `THERMR`, `HEATR`, `GAMINR`, `ERRORR`) emitting `Schema 2.0.0` MG or `Schema 3.0.0-ce` CE+URR HDF5 bundles],
+    [`reconr-check`, `atg-analyze-bundle`], [Native `RECONR` smoke diagnostics and 4D Bondarenko `PAV-TT` compressibility profiling],
   ),
-  caption: [Service A commands (`service_a/lib/atome_bundle/cli.ml`).],
+  caption: [`atome-ndgen 0.2.0` CLI commands (`lib/atome_bundle/cli.ml`).],
 ) <tab:service-a-cmds>
 
 `scripts/colab_jeff33_pipeline.sh` chains these commands for the full 22-nuclide Superphénix core, steel and B#sub[4]C inventory (8 actinides $attach("U", tl: 235)$, $attach("U", tl: 238)$, $attach("Pu", tl: 238..242)$, $attach("Am", tl: 241)$; $attach("O", tl: 16)$, $attach("Na", tl: 23)$; 9 316Ti steel isotopes $attach("Fe", tl: "54,56,57")$, $attach("Cr", tl: "52,53")$, $attach("Ni", tl: "58,60")$, $attach("Mn", tl: 55)$, $attach("Mo", tl: 95)$; and $attach("B", tl: "10,11")$, $attach("C", tl: "nat")$):
@@ -138,7 +127,7 @@ It also checks array shapes, unique path-safe region ids, strictly monotonic tem
 
 Sealing then records two digests. `sha256_provenance` hashes the configuration and every input file, each preceded by its role and base name and sorted, so the digest does not depend on the directory layout. `bundle_sha256` hashes the bytes of `bundle.h5`, which `libhdf5` writes with object time tracking disabled so that identical inputs give byte-identical files. Both files are written to a staging directory and renamed into place, and a manifest above 64 KiB is refused. The writer stamps the lowest schema version that holds the content.
 
-*Implementation:* `service_a/lib/atome_bundle/` (`pipeline.ml`, `collapse.ml`, `collapse_escape.ml`, `collapse_shielding.ml`, `collapse_spectrum.ml`, `collapse_condense.ml`, `collapse_freeze.ml`, `core_spectrum.ml`, `subgroup.ml`, `covariance.ml`, `validate.ml`, `writer.ml`, `external_decks.ml`, `sph.ml`) and `service_a/lib/atome_endf/` (`gendf.ml`, `errorr.ml`, `mf1_mt458.ml`, `mf8_*.ml`).
+*Implementation:* `atome-ndgen/lib/atome_bundle/` (`pipeline.ml`, `collapse.ml`, `collapse_escape.ml`, `collapse_shielding.ml`, `collapse_spectrum.ml`, `collapse_condense.ml`, `collapse_freeze.ml`, `core_spectrum.ml`, `subgroup.ml`, `covariance.ml`, `validate.ml`, `writer.ml`, `external_decks.ml`, `sph.ml`) and `atome-ndgen/lib/atome_endf/` (`gendf.ml`, `errorr.ml`, `mf1_mt458.ml`, `mf8_*.ml`).
 
 == Interface Contract (`NuclearDataBundle` Schema `2.0.0`) <sec:num-bundle-schema>
 
@@ -215,30 +204,38 @@ The manifest of the JEFF-3.3 bundle that the pipeline configures reads as follow
 
 *Core map.* `data/core_maps/superphenix_919.json` (and its `nominal` and `c1d` variants) list the 919 assemblies with their axial coordinates $(q, r)$, ring, zone, `region_id`, orifice zone, control bank and pin count, together with the cold pitch ($17.9 thin "cm"$) and a 120° sector flag. `CoreMap::validate` checks the C17 lattice count, the ring of every assembly, the uniqueness of the coordinates and each assembly's pin count against its zone; the full map holds 117,493 fuel and blanket pins.
 
-*Implementation:* `service_b/crates/atome-io/src/lib.rs` (`load_bundle`, `load_core_map`), `hdf5.rs` (FFI to the C shim `c/hdf5_shim.c`, the only `unsafe` code outside `atome-cuda`), `atome-data/src/lib.rs` (`NuclearDataBundle::validate`, `NuclideCovariance::validate`).
+*Implementation:* `atome-nuclear/crates/atome-io/src/lib.rs` (`load_bundle`, `load_core_map`), `hdf5.rs` (FFI to the C shim `c/hdf5_shim.c`, the only `unsafe` code outside `atome-cuda`), `atome-data/src/lib.rs` (`NuclearDataBundle::validate`, `NuclideCovariance::validate`).
 
-== Service B: Rust Core Solver Architecture <sec:num-rust>
+== `atome-nuclear` Crate Architecture (MSRV `1.89`, Edition `2024`) <sec:num-rust>
 
-Service B is the Cargo workspace `service_b/crates/*` (edition 2024, toolchain `nightly-2026-10-26`); @tab:crates lists its crates. The physics crates (`atome-kernel`, `atome-data`, `atome-mesh`, `atome-neutronics`, `atome-depletion`, `atome-th`, `atome-uq`) perform no I/O and do not print: inputs are read by `atome-io`, outputs written by `atome-viz` and `atome-cli`. Each crate exposes a dedicated `src/error.rs` using `thiserror` v2 (keeping `atome-kernel` zero-dependency), mapped into unified `CliError` exit codes; `atome-cli/src/logging.rs` configures structured diagnostics via `tracing` / `tracing-subscriber` (`ATOME_LOG`, mirroring Service A's `ppx_log`). `unsafe` code is confined to the `libhdf5` shim of `atome-io` and to `atome-cuda`. Every profile, release included, keeps integer overflow checks, and Clippy runs with the `all`, `pedantic` and `cargo` groups plus restriction lints such as `unwrap_used` and `as_conversions`, all as errors. The external dependencies are `rayon`, `serde`/`serde_json`, `sha2`, `thiserror`, `tracing`/`tracing-subscriber`, `plotters`/`png` and `creusot-std`, plus `cudarc` behind the `cuda` feature; every sparse and dense linear-algebra routine is written in the workspace.
+`atome-nuclear` is a 14-crate Cargo workspace (edition `2024`, resolver `3`, MSRV `1.89`, `rust-toolchain.toml` pinned to `nightly-2026-10-26` strictly for local Creusot `0.16` replay) layered over `atome-core` and `atome-mc`; @tab:crates lists its crates. The pure physics crates perform zero I/O: inputs are read by `atome-io`, outputs written by `atome-viz` and `atome-cli`. `unsafe` code is confined strictly to the `libhdf5` shim of `atome-io` and to `atome-cuda`, each carrying a single crate-level `#![allow(unsafe_code, reason = ...)]` and `SAFETY:` comments. Every profile keeps integer overflow checks enabled, and Clippy runs with `-D warnings`.
 
 #figure(
   table(
-    columns: (0.95fr, 2.6fr),
-    [*Crate*], [*Role (main modules or types)*],
-    [`atome-kernel`], [Pure zero-dependency kernels proved with Creusot or bounded with Kani (C1--C47, 330 proof files, @sec:num-creusot), exact-rational closure constants, unit newtypes and `SolverErr`],
-    [`atome-data`], [Zero-IO domain types: `NuclearDataBundle`, `Manifest`, `MacroXsField`, `ThField`, `EigenTol`, CSR/BSR matrices with `i32` exports, `GpuBufferLayout`, `CoreMap` and pin reconstruction],
-    [`atome-io`], [Bundle and core-map loading, `libhdf5` shim, scorecard JSON, SHA-256-sealed CPU-oracle fixtures (`oracle.rs`)],
-    [`atome-mesh`], [`GeometryEngine` for `RzMesh`, `Hex2dMesh`, `HexZMesh` (`Hex1` / `Tri(k)` subdivisions; there is no Cartesian mesh), thermal expansion],
-    [`atome-neutronics`], [FVM #SP3/#P1 assembly (`sp3`), Krylov solvers, Wielandt and Krylov--Schur eigensolvers with the discrete adjoint (`eigen`, `wielandt_iter`), `odCMFD` (`cmfd`, CPU and device-resident drivers), Trigonal-$Z$ NEM (`nem`), 3D extruded `DGFEM-P1` discrete ordinates $S_N$ $P_0$--$P_3$ (`sn`), Bondarenko cross sections (`xs`), PCQM / BDF transients (`transient`)],
-    [`atome-depletion`], [Bateman assembly from the bundle, CRAM-14/16 (IPF/PFD) with sparse LU, CE/LI and LE/QI coupling, breeding metrics],
-    [`atome-th`], [Sodium EOS, MOX and cladding properties, radial pin TDMA, multi-channel and subchannel TH, Anderson--Picard coupling and feedback],
-    [`atome-uq`], [BEPU ensemble engine: seeded sampling, covariance factors, one-sided and two-sided Wilks and Spearman statistics, Brent searches (@sec:num-uq)],
-    [`atome-viz`], [SVG/PNG charts and heat maps, VTU/PVD export, CSV telemetry],
-    [`atome-cli`], [Domain-aligned command-line drivers (`verify/`, `demos/`, `benchmarks/`, `bepu/`, `validation/`, `gpu/`, `profiling/`), `error.rs` / `logging.rs`, compute backend and precision tiers],
-    [`atome-cuda`], [CUDA backend, outside the workspace, built with `--no-default-features --features cuda` (@sec:num-backends)],
+    columns: (1.05fr, 2.5fr),
+    [*Crate (`atome-nuclear`)*], [*Role (main modules or types)*],
+    [`atome-nuclear-kernel`], [Pure zero-dependency nuclear contracts proved with Creusot (`140` files) and Kani (`37` harnesses), re-exporting `atome_kernel::SolverErr`],
+    [`atome-data`], [Zero-IO domain types: `NuclearDataBundle`, `Manifest`, `MacroXsField`, `ThField`, `EigenTol`, CSR/BSR matrices, `CoreMap`, pin reconstruction (`2` Kani)],
+    [`atome-io`], [Bundle and core-map loading, `libhdf5` shim (`c/hdf5_shim.c`), scorecard JSON, SHA-256-sealed CPU-oracle fixtures],
+    [`atome-neutronics`], [FVM #SP3/#P1, Krylov/Wielandt/Krylov--Schur, `odCMFD`, Trigonal-$Z$ NEM, 3D `DGFEM-P1` $S_N$ $P_0$--$P_3$, Bondarenko XS, PCQM/BDF transients, `ATG`],
+    [`atome-depletion`], [Bateman assembly, CRAM-14/16 (IPF/PFD) with sparse LU, CE/LI and LE/QI flux coupling, breeding metrics],
+    [`atome-th`], [Sodium EOS, MOX/clad properties, radial pin TDMA, multi-channel and subchannel TH, Anderson--Picard feedback],
+    [`atome-cuda`], [Feature-gated CUDA backend (`--features cuda`, `cudarc 0.19.10`), `6` core `.cu` kernels, `113/113` `CheckedLaunch`, `20` C++20 emulation tests],
+    [`atome-continuous-mc`], [Continuous-energy nuclear/fusion MC atop `atome-mc`: `Schema 3.0.0-ce`/ACE, `4` `.cu` kernels, `13` Kani, Tier 1--3 decks],
+    [`atome-reactor-rt`], [Interactive real-time reactor visualization kernel (`1` `.cu` kernel)],
+    [`atome-sfr`, `pwr`, `htgr`, `msr`], [Tier 2 reactor-family abstractions (`sfr` flagship; `pwr` C5G7/BEAVRS; `htgr`/`msr` family crates)],
+    [`atome-sdk`, `atome-cli`], [Tier 3 public feature-gated facade (`--no-default-features` clean) and domain CLI drivers],
   ),
-  caption: [Service B crates.],
+  caption: [`atome-nuclear` 14-crate workspace (sibling crates in `atome-core`, `atome-mc`, and `atome-astro` appear in @fig:api-pipeline).],
 ) <tab:crates>
+
+=== Error Handling, Structured Logging, Hygiene & Doctests (`v0.2.0`) <sec:num-error-logging>
+
+The pre-merge `v0.2.0` hardening pass standardized observability, safety, and code size across all six repositories:
+- *Unified two-tier errors:* Zero-dependency Creusot-verified kernels (`atome-kernel`, `atome-nuclear-kernel`) use manual `Display` enums (`SolverErr`); all domain crates use `thiserror` v2 enums; `atome-study-cli` maps failures cleanly to deterministic exit codes.
+- *Structured logging (no log-and-propagate):* Rust CLIs configure `tracing` / `tracing-subscriber` (`RUST_LOG` / `ATOME_LOG`); `atome-ndgen` uses `Capsule`-guarded `atome_log` (`ppx_log`). Propagated errors are returned cleanly rather than logged redundantly at inner frames, and no site mixes `eprintln!` with `tracing::error!`.
+- *Documentation & `.mli`/`.ml` separation:* Verified Rust doctests run across every workspace (`atome-core` `45`, `atome-astro` `38`, `atome-mc` `22`, `atome-nuclear` `atome-reactor-rt` `8` + `atome-cuda` `11`, `atome-results` `atome-study-cli` `3` + `beavrs-model` `3`). In `atome-ndgen`, public OCaml docstrings live exclusively in `.mli` interfaces (`0` `(** ... *)` blocks in `lib/**/*.ml`, enforced by `scripts/check_ocaml_style.sh`), with `atome_error.mli` reduced from `1,259` to `102` lines via `module type of`.
+- *Same-use-case consolidation:* Deduplicating repeated drivers and helpers trimmed `2,518` net LOC across `atome-ndgen` (`-1,125`), `atome-astro` (`-660`), `atome-nuclear` (`-408`), and `atome-results` (`-325`) with zero feature or parity regressions.
 
 The solver contracts are the traits below; `atome-kernel::units` supplies the `#[repr(transparent)]` newtypes `CmInv`, `Kelvin`, `Pascal`, `JPerKg`, `KgPerS`, `JPerMolK` and `JPerKgK` (`new` / `get`).
 
@@ -323,7 +320,7 @@ The steady-state drivers call `BondarenkoXsProvider` directly (@sec:num-xs-eval)
 
 `atome-cli` dispatches through `ComputeBackend`: `Cpu` (multi-threaded Rust, `rayon`) or, in builds with `--no-default-features --features cuda`, `Cuda`, which holds the CUDA runtime, the compiled kernel library and an #SP3 session cache, and records per-stage telemetry in `run_meta.csv`. On CUDA builds the `odCMFD` eigensolves run on the device; the Wielandt and fixed-source #SP3 solves do so from 65,536 unknowns (smaller ones keep the CPU `IC(0)` solvers), device coarse solves start at 2,048 coarse nodes, and NEM's cell-level 1G CMFD offload at 32,768 cells. `ATOME_GPU_RESIDENT=0`, `ATOME_GPU_COARSE=0`, `ATOME_GPU_WIELANDT=0` and `ATOME_GPU_RZ=0` select the CPU paths for A/B runs. The crate `atome-cuda` (`cudarc` 0.19.10, loading the CUDA driver and NVRTC at run time) is organized as follows:
 - `context` (device, compute capability, ECC state) and `nvrtc_cache` (PTX cached on disk under the SHA-256 of architecture, options and source; compiled for the device's `compute_{major}{minor}`, `compute_120` on Blackwell);
-- `kernels`: five embedded CUDA C++20 sources (`std::uint32_t` / `std::int32_t` fixed-width types, `.clang-format` and `check_cuda_style.sh` structural style), `sp3_bsr_kernels`, `cmfd_resident` (compiled with `--fmad=false` so that the host mirror of the coarse solve agrees bit for bit), `cram16_batched`, `subchannel_th`, and `atg_int8_kernels`, with zero external `cuSPARSE` or `cuBLAS` calls. `launch` (`CheckedLaunch`) checks argument kinds, slice extents, counts and block-size rules against a signature table that a unit test keeps equal to the `.cu` sources (`C30`/`C36`); all `111/111` CUDA kernel launch sites in `atome-cuda` (`80` registered `KernelSig` entries) route through `CheckedLaunch` (zero raw `launch_builder` calls outside `launch.rs`);
+- `kernels`: six header-free CUDA C++20 sources in `atome-cuda` (`sp3_bsr_kernels`, `cmfd_resident` compiled with `--fmad=false`, `cram16_batched`, `subchannel_th`, `atg_int8_kernels`, `moc_2d_kernels`), plus `4` in `atome-continuous-mc`, `1` in `atome-reactor-rt`, `2` in `atome-mc`, and `10` in `atome-astro` (`23` total `.cu` files; `22` audited on L4 `sm_89` with `234/234` entry points at `0/0 B` register spills). Zero external `cuSPARSE` or `cuBLAS` calls. `launch` (`CheckedLaunch`) validates argument kinds, extents, and block rules against `86` `KernelSig` entries across all `113/113` CUDA launch sites in `atome-cuda` (`0` raw `launch_builder` calls outside `launch.rs`);
 - `operators`: `CudaNeutronicsOperator`, `CudaDepletionEngine` and `CudaSubchannelTh` implement the traits above;
 - `sp3_gpu`: #SP3 BSR and `CompactSp3` (`C18`) PCG with an `f32` diagonal-block preconditioner, the device-resident `odCMFD` loop (`d_x_all` work-buffer aliasing, `phi_w` removed) and its lane-batched variant, the multi-block/persistent device coarse eigensolve and the device Wielandt reference; `cram_gpu`: CRAM-16 in chunks of at most 2,048 zones and 300 MiB; `subchannel_gpu`: Tier 2b TH;
 - `oracle_verify` (the CPU-oracle parity suites, @sec:num-gpu-parity), `gpu_tests`, `telemetry`, `gpu_bench`, and `tests/kernel_emulation.rs`, which runs `19` C++20 emulation tests compiling the kernel sources on any host.
