@@ -376,38 +376,6 @@ struct DevTables {
     bz2: f64,
 }
 
-/// Transposes a `[rows][n_groups]` table into coalesced `[n_groups][rows]` layout.
-fn transpose_cg_to_gc(src: &[f64], rows: usize, n_groups: usize) -> Vec<f64> {
-    if rows == 0 || n_groups == 0 || src.len() != rows * n_groups {
-        return src.to_vec();
-    }
-    let mut dst = vec![0.0_f64; src.len()];
-    for r in 0..rows {
-        let row_base = r * n_groups;
-        for g in 0..n_groups {
-            dst[g * rows + r] = src[row_base + g];
-        }
-    }
-    dst
-}
-
-/// Transposes boundary Marshak coefficients `[n_bnd][n_groups][2]` to `[n_groups][n_bnd][2]`.
-fn transpose_bnd_h_to_gc(src: &[[f64; 2]], n_bnd: usize, n_groups: usize) -> Vec<f64> {
-    if n_bnd == 0 || n_groups == 0 || src.len() != n_bnd * n_groups {
-        return src.as_flattened().to_vec();
-    }
-    let mut dst = vec![0.0_f64; src.len() * 2];
-    for b in 0..n_bnd {
-        let row_base = b * n_groups;
-        for g in 0..n_groups {
-            let off = (g * n_bnd + b) * 2;
-            dst[off] = src[row_base + g][0];
-            dst[off + 1] = src[row_base + g][1];
-        }
-    }
-    dst
-}
-
 /// Uploads `src`, or a single zero when empty (zero-length device buffers are not allocated).
 fn up<T: cudarc::driver::DeviceRepr + Default + Copy>(
     stream: &Arc<CudaStream>,
@@ -419,11 +387,62 @@ fn up<T: cudarc::driver::DeviceRepr + Default + Copy>(
     stream.clone_htod(host).map_err(|e| dev_err(what, e))
 }
 
+/// Uploads `src` (`[rows][n_groups][elem_stride]`) into reusable staging `d_tmp` and transposes
+/// it on-device into coalesced `[n_groups][rows][elem_stride]` layout.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "device transpose helper mirrors cmfd_transpose_cg_to_gc_f64 plus staging buffer"
+)]
+fn up_transposed(
+    lib: &GpuKernelLibrary,
+    stream: &Arc<CudaStream>,
+    d_tmp: &mut CudaSlice<f64>,
+    src: &[f64],
+    rows: usize,
+    n_groups: usize,
+    elem_stride: usize,
+    what: &str,
+) -> Result<CudaSlice<f64>, CudaError> {
+    let expected = rows
+        .checked_mul(n_groups)
+        .and_then(|v| v.checked_mul(elem_stride))
+        .unwrap_or(0);
+    if src.is_empty() || rows == 0 || n_groups == 0 || src.len() != expected {
+        return up(stream, src, what);
+    }
+    let len = src.len();
+    stream
+        .memcpy_htod(src, &mut d_tmp.slice_mut(..len))
+        .map_err(|e| dev_err(what, e))?;
+    let mut dst = stream
+        .alloc_zeros::<f64>(len)
+        .map_err(|e| dev_err(what, e))?;
+    let rows_i = i32_count(rows)
+        .ok_or_else(|| CudaError::InvalidInput(format!("{what} rows overflow")))?;
+    let ng_i = i32_count(n_groups)
+        .ok_or_else(|| CudaError::InvalidInput(format!("{what} n_groups overflow")))?;
+    let stride_i = i32_count(elem_stride)
+        .ok_or_else(|| CudaError::InvalidInput(format!("{what} stride overflow")))?;
+    CheckedLaunch::new(
+        stream,
+        &lib.cmfd_transpose_cg_to_gc_f64,
+        "cmfd_transpose_cg_to_gc_f64",
+    )?
+    .int(&rows_i)
+    .int(&ng_i)
+    .int(&stride_i)
+    .src_f64(d_tmp, len)
+    .dst_f64(&mut dst, len)
+    .launch(crate::kernels::checked_grid_1d(len, BLOCK)?, BLOCK)?;
+    Ok(dst)
+}
+
 impl DevTables {
     // constructors
     /// Uploads static restriction, coarse-face, boundary, and fission cross-section tables; swaps
     /// `chi` and `nu_sig_f` in adjoint mode so `cmfd_fission_f64` applies `F^T`.
     fn upload<'t>(
+        lib: &GpuKernelLibrary,
         stream: &Arc<CudaStream>,
         t: &'t ResidentTables<'_>,
         shared_geom: Option<&mut Option<Arc<SharedResidentGeom>>>,
@@ -446,10 +465,19 @@ impl DevTables {
         let ng = t.n_groups;
         let n_bnd = t.bnd_area.len();
         let members = t.cif_owner.len();
+        let max_len = (nc * ng).max(members * ng).max(n_bnd * ng * 2).max(1);
+        let mut d_tmp = stream
+            .alloc_zeros::<f64>(max_len)
+            .map_err(|e| dev_err("transpose scratch", e))?;
         let f_prod = if t.adjoint {
-            Some(up(
+            Some(up_transposed(
+                lib,
                 stream,
-                &transpose_cg_to_gc(t.chi, nc, ng),
+                &mut d_tmp,
+                t.chi,
+                nc,
+                ng,
+                1,
                 "fission production",
             )?)
         } else {
@@ -462,14 +490,21 @@ impl DevTables {
                 let prod = if f64_slice_bits_eq(t.prod, s.prod_src) {
                     Arc::clone(&s.prod)
                 } else {
-                    Arc::new(up(stream, &transpose_cg_to_gc(t.prod, nc, ng), "prod")?)
+                    Arc::new(up_transposed(
+                        lib, stream, &mut d_tmp, t.prod, nc, ng, 1, "prod",
+                    )?)
                 };
                 let f_emit = if f64_slice_bits_eq(f_emit_src, s.f_emit_src) {
                     Arc::clone(&s.f_emit)
                 } else {
-                    Arc::new(up(
+                    Arc::new(up_transposed(
+                        lib,
                         stream,
-                        &transpose_cg_to_gc(f_emit_src, nc, ng),
+                        &mut d_tmp,
+                        f_emit_src,
+                        nc,
+                        ng,
+                        1,
                         "fission spectrum",
                     )?)
                 };
@@ -481,25 +516,41 @@ impl DevTables {
                 let bnd_h = if bnd_h_bits_eq(&t.bnd_h, s.bnd_h_src) {
                     Arc::clone(&s.bnd_h)
                 } else {
-                    Arc::new(up(
+                    Arc::new(up_transposed(
+                        lib,
                         stream,
-                        &transpose_bnd_h_to_gc(&t.bnd_h, n_bnd, ng),
+                        &mut d_tmp,
+                        t.bnd_h.as_flattened(),
+                        n_bnd,
+                        ng,
+                        2,
                         "bnd_h",
                     )?)
                 };
                 (prod, f_emit, chi_cell, bnd_h)
             } else {
-                let prod =
-                    Arc::new(up(stream, &transpose_cg_to_gc(t.prod, nc, ng), "prod")?);
-                let f_emit = Arc::new(up(
+                let prod = Arc::new(up_transposed(
+                    lib, stream, &mut d_tmp, t.prod, nc, ng, 1, "prod",
+                )?);
+                let f_emit = Arc::new(up_transposed(
+                    lib,
                     stream,
-                    &transpose_cg_to_gc(f_emit_src, nc, ng),
+                    &mut d_tmp,
+                    f_emit_src,
+                    nc,
+                    ng,
+                    1,
                     "fission spectrum",
                 )?);
                 let chi_cell = Arc::new(up(stream, t.chi_cell, "chi_cell")?);
-                let bnd_h = Arc::new(up(
+                let bnd_h = Arc::new(up_transposed(
+                    lib,
                     stream,
-                    &transpose_bnd_h_to_gc(&t.bnd_h, n_bnd, ng),
+                    &mut d_tmp,
+                    t.bnd_h.as_flattened(),
+                    n_bnd,
+                    ng,
+                    2,
                     "bnd_h",
                 )?);
                 *slot = Some(SharedConstantXs {
@@ -516,34 +567,46 @@ impl DevTables {
             }
         } else {
             (
-                Arc::new(up(stream, &transpose_cg_to_gc(t.prod, nc, ng), "prod")?),
-                Arc::new(up(
+                Arc::new(up_transposed(
+                    lib, stream, &mut d_tmp, t.prod, nc, ng, 1, "prod",
+                )?),
+                Arc::new(up_transposed(
+                    lib,
                     stream,
-                    &transpose_cg_to_gc(f_emit_src, nc, ng),
+                    &mut d_tmp,
+                    f_emit_src,
+                    nc,
+                    ng,
+                    1,
                     "fission spectrum",
                 )?),
                 Arc::new(up(stream, t.chi_cell, "chi_cell")?),
-                Arc::new(up(
+                Arc::new(up_transposed(
+                    lib,
                     stream,
-                    &transpose_bnd_h_to_gc(&t.bnd_h, n_bnd, ng),
+                    &mut d_tmp,
+                    t.bnd_h.as_flattened(),
+                    n_bnd,
+                    ng,
+                    2,
                     "bnd_h",
                 )?),
             )
         };
         Ok(Self {
             geom,
-            sig_t: up(stream, &transpose_cg_to_gc(t.sig_t, nc, ng), "sig_t")?,
-            scat_col: up(stream, &transpose_cg_to_gc(t.scat_col, nc, ng), "scat_col")?,
-            d0: up(stream, &transpose_cg_to_gc(t.d0, nc, ng), "d0")?,
+            sig_t: up_transposed(lib, stream, &mut d_tmp, t.sig_t, nc, ng, 1, "sig_t")?,
+            scat_col: up_transposed(
+                lib, stream, &mut d_tmp, t.scat_col, nc, ng, 1, "scat_col",
+            )?,
+            d0: up_transposed(lib, stream, &mut d_tmp, t.d0, nc, ng, 1, "d0")?,
             prod,
             sum_s_unw: up(stream, t.sum_s_unw, "sum_s_unw")?,
             chi_cell,
             f_prod,
             f_emit,
-            cif_tau: up(
-                stream,
-                &transpose_cg_to_gc(&t.cif_tau, members, ng),
-                "cif_tau",
+            cif_tau: up_transposed(
+                lib, stream, &mut d_tmp, &t.cif_tau, members, ng, 1, "cif_tau",
             )?,
             bnd_h,
             flux_floor: t.flux_floor,
@@ -1056,7 +1119,7 @@ impl<'a> GpuResidentCmfd<'a> {
                 "resident CMFD session buffers missing".to_owned(),
             ));
         }
-        let t = DevTables::upload(&stream, tables, shared_geom, shared_xs)?;
+        let t = DevTables::upload(lib, &stream, tables, shared_geom, shared_xs)?;
         let alloc = |n: usize, what: &str| {
             stream
                 .alloc_zeros::<f64>(n.max(1))

@@ -2056,3 +2056,32 @@ extern "C" __global__ __launch_bounds__(256) void coarse_bicg_xr_rho_f64(
         *ticket = 0;
     }
 }
+
+/*@
+  context_everywhere rows >= 0 && n_groups >= 0 && elem_stride >= 1;
+  context \pointer(src, rows * n_groups * elem_stride, read)
+       && \pointer(dst, rows * n_groups * elem_stride, write);
+  ensures thread idx writes disjoint dst[idx] = src[(r * n_groups + g) * elem_stride + e];
+@*/
+extern "C" __global__ __launch_bounds__(256) void cmfd_transpose_cg_to_gc_f64(
+    const atome::int32_t rows,
+    const atome::int32_t n_groups,
+    const atome::int32_t elem_stride,
+    const atome::f64* __restrict__ src,
+    atome::f64* __restrict__ dst)
+{
+    const atome::int64_t idx   = static_cast<atome::int64_t>(blockIdx.x)
+                                     * blockDim.x
+                                 + threadIdx.x;
+    const atome::int64_t total = static_cast<atome::int64_t>(rows) * n_groups
+                                 * elem_stride;
+    if (idx >= total || rows <= 0 || n_groups <= 0 || elem_stride <= 0) {
+        return;
+    }
+    const atome::int64_t e  = idx % elem_stride;
+    const atome::int64_t rg = idx / elem_stride;
+    const atome::int64_t r  = rg % rows;
+    const atome::int64_t g  = rg / rows;
+    dst[idx] =
+        src[(r * static_cast<atome::int64_t>(n_groups) + g) * elem_stride + e];
+}

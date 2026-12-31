@@ -380,21 +380,12 @@ impl<'a> GpuCram16Engine<'a> {
             .memcpy_htod(init_flat, &mut bufs.init.slice_mut(..vec_len))
             .map_err(|e| CudaError::Device(format!("cram htod init: {e:?}")))?;
 
-        let (func, fname, grid_x, block_x) = if n_rows <= 16 {
-            (
-                &self.lib.cram16_batched_ipf_warp_f64,
-                "cram16_batched_ipf_warp_f64",
-                crate::kernels::checked_grid_1d(count, 4)?,
-                64_u32,
-            )
-        } else {
-            (
-                &self.lib.cram16_batched_ipf_f64,
-                "cram16_batched_ipf_f64",
-                crate::kernels::checked_grid_1d(count, 128)?,
-                128_u32,
-            )
-        };
+        let (func, fname, grid_x, block_x) = (
+            &self.lib.cram16_batched_ipf_f64,
+            "cram16_batched_ipf_f64",
+            crate::kernels::checked_grid_1d(count, 32)?,
+            32_u32,
+        );
         let mat_stride = n_rows * n_rows;
         crate::launch::CheckedLaunch::new(stream, func, fname)?
             .int(&count_i32)
@@ -502,21 +493,12 @@ impl<'a> GpuCram16Engine<'a> {
                 let c = rem.min(chunk_max);
                 let c_i32 = i32_count(c)
                     .ok_or_else(|| CudaError::InvalidInput("chunk count".into()))?;
-                let (func, fname, grid_x, block_x) = if n_rows <= 16 {
-                    (
-                        &self.lib.cram16_batched_ipf_warp_f64,
-                        "cram16_batched_ipf_warp_f64",
-                        crate::kernels::checked_grid_1d(c, 4)?,
-                        64_u32,
-                    )
-                } else {
-                    (
-                        &self.lib.cram16_batched_ipf_f64,
-                        "cram16_batched_ipf_f64",
-                        crate::kernels::checked_grid_1d(c, 128)?,
-                        128_u32,
-                    )
-                };
+                let (func, fname, grid_x, block_x) = (
+                    &self.lib.cram16_batched_ipf_f64,
+                    "cram16_batched_ipf_f64",
+                    crate::kernels::checked_grid_1d(c, 32)?,
+                    32_u32,
+                );
                 crate::launch::CheckedLaunch::new(&stream, func, fname)?
                     .int(&c_i32)
                     .int(&n_rows_i32)

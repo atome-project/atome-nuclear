@@ -1757,6 +1757,37 @@ fn check_captured(emu: &Emu, label: &str, op: &MultiGroupOperator, cap: &Capture
         let b_bh_gm = sc.f64s(emu, &t_bnd_gc(&t.bnd_h, n_bnd, ng));
         let b_fp_gm = sc.f64s(emu, &t_cg_gc(f_prod, nc, ng));
         let b_fe_gm = sc.f64s(emu, &t_cg_gc(f_emit, nc, ng));
+        // Verify GPU-side transpose kernel matches host transpose bit-exact for stride 1 & 2.
+        let b_st_tr = sc.zeros(nc * ng);
+        sc.launch(
+            "cmfd_transpose_cg_to_gc_f64",
+            grid(nc * ng),
+            256,
+            &[
+                Arg::I(nci),
+                Arg::I(ngi),
+                Arg::I(1),
+                Arg::B(b_st),
+                Arg::B(b_st_tr),
+            ],
+        );
+        let b_bh_tr = sc.zeros(n_bnd * ng * 2);
+        if n_bnd > 0 {
+            sc.launch(
+                "cmfd_transpose_cg_to_gc_f64",
+                grid(n_bnd * ng * 2),
+                256,
+                &[
+                    Arg::I(i32_of(n_bnd)),
+                    Arg::I(ngi),
+                    Arg::I(2),
+                    Arg::B(b_bh),
+                    Arg::B(b_bh_tr),
+                ],
+            );
+        }
+        sc.dump(emu, "st_tr", b_st_tr);
+        sc.dump(emu, "bh_tr", b_bh_tr);
         let cell_out_gm = sc.zeros(6 * nc);
         let node_out_gm = sc.zeros(7 * nn);
         let j0_gm = sc.zeros(n_cif + n_bnd);
@@ -1939,6 +1970,18 @@ fn check_captured(emu: &Emu, label: &str, op: &MultiGroupOperator, cap: &Capture
             &out["fission_gm"],
             &out["fission"],
         );
+        assert_bits(
+            &format!("{label} #{case} st_tr"),
+            &out["st_tr"],
+            &t_cg_gc(&t.sig_t, nc, ng),
+        );
+        if n_bnd > 0 {
+            assert_bits(
+                &format!("{label} #{case} bh_tr"),
+                &out["bh_tr"],
+                &t_bnd_gc(&t.bnd_h, n_bnd, ng),
+            );
+        }
         let mut p_cpu = vec![0.0_f64; total];
         for g in 0..ng {
             for i in 0..nc {
@@ -2046,6 +2089,7 @@ fn emulated_restriction_kernels_match_cpu_bitwise() {
 fn emulation_covers_every_resident_kernel() {
     let tested = [
         "cmfd_flat_init_f64",
+        "cmfd_transpose_cg_to_gc_f64",
         "cmfd_fission_f64",
         "cmfd_fission_gm_f64",
         "cmfd_scale_copy_f64",

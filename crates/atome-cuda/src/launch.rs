@@ -179,6 +179,7 @@ pub const KERNEL_SIGS: &[KernelSig] = &[
     KernelSig { module: "subchannel_th", name: "subchannel_pin_tdma_scaled_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, I32, I32, F64, F64, F64, F64, F64, F64, F64, F64, F64, I32, ConstI32, ConstI32, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64, MutF64, MutF64, MutF64, ConstF64, ConstF64, I32] },
     KernelSig { module: "subchannel_th", name: "subchannel_reduce_sa_feedback_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, F64, F64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64, MutF64, MutF64, MutF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_flat_init_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, MutF64] },
+    KernelSig { module: "cmfd_resident", name: "cmfd_transpose_cg_to_gc_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_fission_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_fission_gm_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_scale_copy_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I64, F64, ConstF64, MutF64] },

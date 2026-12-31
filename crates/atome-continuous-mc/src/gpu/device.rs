@@ -52,6 +52,10 @@ pub const GPU_HASH_MIN_GRID_LEN: usize = 128;
 /// Number of equal-lethargy hash bins built for GPU `xs_lookup_hashed`.
 pub const GPU_HASH_BINS: u32 = 8_192;
 
+/// Minimum active histories required to pay per-round collision queue compaction overhead.
+#[cfg(feature = "cuda")]
+const COLLISION_COMPACT_MIN_ACTIVE: u32 = 32_768;
+
 /// Fail-closed upper bound on event rounds per GPU batch to catch error hangs.
 #[cfg(feature = "cuda")]
 const MAX_BATCH_ROUNDS: u64 = 131_072;
@@ -1356,34 +1360,35 @@ impl GpuTransportEngine {
                 .map_err(mc_err)?;
 
                 let zero_nu = 0.0_f64;
-                let (coll_q, coll_n, coll_grid) = if n_active >= DEFAULT_BLOCK_DIM {
-                    GpuLaunch::new(
-                        &self.stream,
-                        &self.kernels.build_collision_flags,
-                        desc_of("build_collision_flags").map_err(mc_err)?,
-                    )
-                    .const_u32(q_in, n_act)
-                    .const_u32(&self.d_route, n_hist)
-                    .mut_u8(&mut self.d_keep_flags, n_act)
-                    .u32(&n_hist_u32)
-                    .u32(&n_active)
-                    .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                    .map_err(mc_err)?;
-                    let nc = self
-                        .compact_ws
-                        .compact_device(
-                            &self.rt,
+                let (coll_q, coll_n, coll_grid) =
+                    if n_active >= COLLISION_COMPACT_MIN_ACTIVE {
+                        GpuLaunch::new(
                             &self.stream,
-                            q_in,
-                            &self.d_keep_flags,
-                            &mut self.d_coll_queue,
-                            n_act,
+                            &self.kernels.build_collision_flags,
+                            desc_of("build_collision_flags").map_err(mc_err)?,
                         )
+                        .const_u32(q_in, n_act)
+                        .const_u32(&self.d_route, n_hist)
+                        .mut_u8(&mut self.d_keep_flags, n_act)
+                        .u32(&n_hist_u32)
+                        .u32(&n_active)
+                        .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
                         .map_err(mc_err)?;
-                    (&self.d_coll_queue, nc, nc.div_ceil(DEFAULT_BLOCK_DIM))
-                } else {
-                    (q_in, n_active, grid_dim)
-                };
+                        let nc = self
+                            .compact_ws
+                            .compact_device(
+                                &self.rt,
+                                &self.stream,
+                                q_in,
+                                &self.d_keep_flags,
+                                &mut self.d_coll_queue,
+                                n_act,
+                            )
+                            .map_err(mc_err)?;
+                        (&self.d_coll_queue, nc, nc.div_ceil(DEFAULT_BLOCK_DIM))
+                    } else {
+                        (q_in, n_active, grid_dim)
+                    };
                 if coll_n > 0 {
                     let coll_act = usize::try_from(coll_n).map_err(|_| {
                         McTransportError::History("coll active overflow".into())
@@ -1969,34 +1974,35 @@ impl GpuTransportEngine {
                 .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
                 .map_err(mc_err)?;
 
-                let (coll_q, coll_n, coll_grid) = if n_active >= DEFAULT_BLOCK_DIM {
-                    GpuLaunch::new(
-                        &self.stream,
-                        &self.kernels.build_collision_flags,
-                        desc_of("build_collision_flags").map_err(mc_err)?,
-                    )
-                    .const_u32(q_in, n_act)
-                    .const_u32(&self.d_route, n_hist)
-                    .mut_u8(&mut self.d_keep_flags, n_act)
-                    .u32(&n_hist_u32)
-                    .u32(&n_active)
-                    .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                    .map_err(mc_err)?;
-                    let nc = self
-                        .compact_ws
-                        .compact_device(
-                            &self.rt,
+                let (coll_q, coll_n, coll_grid) =
+                    if n_active >= COLLISION_COMPACT_MIN_ACTIVE {
+                        GpuLaunch::new(
                             &self.stream,
-                            q_in,
-                            &self.d_keep_flags,
-                            &mut self.d_coll_queue,
-                            n_act,
+                            &self.kernels.build_collision_flags,
+                            desc_of("build_collision_flags").map_err(mc_err)?,
                         )
+                        .const_u32(q_in, n_act)
+                        .const_u32(&self.d_route, n_hist)
+                        .mut_u8(&mut self.d_keep_flags, n_act)
+                        .u32(&n_hist_u32)
+                        .u32(&n_active)
+                        .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
                         .map_err(mc_err)?;
-                    (&self.d_coll_queue, nc, nc.div_ceil(DEFAULT_BLOCK_DIM))
-                } else {
-                    (q_in, n_active, grid_dim)
-                };
+                        let nc = self
+                            .compact_ws
+                            .compact_device(
+                                &self.rt,
+                                &self.stream,
+                                q_in,
+                                &self.d_keep_flags,
+                                &mut self.d_coll_queue,
+                                n_act,
+                            )
+                            .map_err(mc_err)?;
+                        (&self.d_coll_queue, nc, nc.div_ceil(DEFAULT_BLOCK_DIM))
+                    } else {
+                        (q_in, n_active, grid_dim)
+                    };
                 if coll_n > 0 {
                     let coll_act = usize::try_from(coll_n).map_err(|_| {
                         McTransportError::History("coll active overflow".into())

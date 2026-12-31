@@ -31,7 +31,7 @@ const BLOCK: u32 = 256;
 /// larger coarse systems dispatch the fused multi-block device-scalar `BiCGSTAB` kernels.
 const PERSISTENT_1BLOCK_MAX_NODES: usize = 4_096;
 /// Initial iterations launched per host status read in multi-block coarse `BiCGSTAB`.
-const MULTIBLOCK_BICG_INIT_BATCH: usize = 8;
+const MULTIBLOCK_BICG_INIT_BATCH: usize = 4;
 /// Upper cap on the doubling batch size in multi-block coarse `BiCGSTAB`.
 const MULTIBLOCK_BICG_MAX_BATCH: usize = 32;
 

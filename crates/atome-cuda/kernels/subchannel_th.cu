@@ -1940,7 +1940,7 @@ extern "C" __global__
         && \pointer(t_clad_out_out, n_sa * n_axial * n_pins, write);
   ensures each thread gid owns unique (sa, pin) across all iz;
 @*/
-extern "C" __global__ __launch_bounds__(128, 6) void subchannel_pin_tdma_f64(
+extern "C" __global__ __launch_bounds__(128, 2) void subchannel_pin_tdma_f64(
     const atome::int32_t n_sa,
     const atome::int32_t n_pins,
     const atome::int32_t n_sub,
@@ -2043,7 +2043,7 @@ extern "C" __global__ __launch_bounds__(128, 6) void subchannel_pin_tdma_f64(
   ensures each thread gid owns unique (sa, pin) across all iz;
 @*/
 extern "C" __global__
-    __launch_bounds__(128, 6) void subchannel_pin_tdma_scaled_f64(
+    __launch_bounds__(128, 2) void subchannel_pin_tdma_scaled_f64(
         const atome::int32_t n_sa,
         const atome::int32_t n_pins,
         const atome::int32_t n_sub,

@@ -229,6 +229,8 @@ pub struct GpuKernelLibrary {
     pub subchannel_reduce_sa_feedback_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: unit leading moment initial flux.
     pub cmfd_flat_init_f64: cudarc::driver::CudaFunction,
+    /// Resident CMFD: transpose `[rows][n_groups][elem_stride]` to `[n_groups][rows][elem_stride]`.
+    pub cmfd_transpose_cg_to_gc_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: fission source `F x` / `F^T x`.
     pub cmfd_fission_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: group-major (`[g][cell]`) fission source `F x` / `F^T x`.
@@ -577,6 +579,7 @@ impl GpuKernelLibrary {
                 "subchannel_reduce_sa_feedback_f64",
             )?,
             cmfd_flat_init_f64: load_fn(&m_res, "cmfd_flat_init_f64")?,
+            cmfd_transpose_cg_to_gc_f64: load_fn(&m_res, "cmfd_transpose_cg_to_gc_f64")?,
             cmfd_fission_f64: load_fn(&m_res, "cmfd_fission_f64")?,
             cmfd_fission_gm_f64: load_fn(&m_res, "cmfd_fission_gm_f64")?,
             cmfd_scale_copy_f64: load_fn(&m_res, "cmfd_scale_copy_f64")?,
