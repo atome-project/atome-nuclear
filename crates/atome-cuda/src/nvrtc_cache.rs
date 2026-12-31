@@ -68,6 +68,19 @@ fn active_nvrtc_version_tag() -> String {
 /// The key covers everything that changes the generated PTX: the target architecture, the active
 /// NVRTC toolkit version, the complete NVRTC option list (macros such as an FP32-preconditioner
 /// switch included), and the kernel source.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::{GpuArch, PtxDiskCache};
+///
+/// let arch = GpuArch::BLACKWELL_RTX;
+/// let opts = PtxDiskCache::nvrtc_options(arch, &[]);
+/// let k1 = PtxDiskCache::cache_key_with_nvrtc(arch, "nvrtc-12.8", &opts, "k");
+/// let k2 = PtxDiskCache::cache_key_with_nvrtc(arch, "nvrtc-13.0", &opts, "k");
+/// assert_eq!(k1.len(), 64);
+/// assert_ne!(k1, k2);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PtxDiskCache {
     root: PathBuf,

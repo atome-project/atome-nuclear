@@ -49,6 +49,16 @@ impl Default for GpuPeakSpec {
 // - peak spec lookup section                                                         - //
 
 /// Looks up theoretical peak memory bandwidth `[GB/s]` for known NVIDIA datacenter/workstation GPUs.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::{GpuArch, lookup_known_peak_bw_gbps};
+///
+/// assert_eq!(lookup_known_peak_bw_gbps("NVIDIA H100 SXM", GpuArch::HOPPER), Some(3350.0));
+/// assert_eq!(lookup_known_peak_bw_gbps("NVIDIA L4", GpuArch { major: 8, minor: 9 }), Some(300.0));
+/// assert_eq!(lookup_known_peak_bw_gbps("Unknown GPU", GpuArch { major: 7, minor: 0 }), None);
+/// ```
 #[must_use]
 pub fn lookup_known_peak_bw_gbps(name: &str, arch: GpuArch) -> Option<f64> {
     let lower = name.to_ascii_lowercase();
@@ -109,6 +119,18 @@ pub struct TimingStats {
 // - timing computation section                                                       - //
 
 /// Computes sorted order statistics across finite non-negative sample durations `[ms]`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::compute_timing_stats;
+///
+/// let stats = compute_timing_stats(&[4.0, 1.0, 3.0, 2.0, 5.0])?;
+/// assert_eq!(stats.iters, 5);
+/// assert_eq!((stats.min_ms, stats.median_ms, stats.max_ms), (1.0, 3.0, 5.0));
+/// assert!(compute_timing_stats(&[]).is_err());
+/// # Ok::<(), atome_cuda::CudaError>(())
+/// ```
 ///
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] if `samples_ms` is empty or contains non-finite values.

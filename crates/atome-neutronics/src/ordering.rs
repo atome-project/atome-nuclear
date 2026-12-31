@@ -46,10 +46,7 @@ pub fn rcm_permutation(
             "rcm_permutation: indptr end exceeds indices len".to_owned(),
         ));
     }
-    if indices[..last_ptr]
-        .iter()
-        .any(|&c| u32_to_usize(c) >= n)
-    {
+    if indices[..last_ptr].iter().any(|&c| u32_to_usize(c) >= n) {
         return Err(NeutronicsError::InvalidInput(
             "rcm_permutation: column index out of bounds".to_owned(),
         ));
@@ -181,8 +178,7 @@ pub fn unpermute_vec_2(y: &[f64], perm: &[u32]) -> Result<Vec<f64>, NeutronicsEr
 #[cfg(test)]
 mod tests {
     use super::{
-        matrix_bandwidth, permute_bsr2x2, permute_vec_2, rcm_permutation,
-        unpermute_vec_2,
+        matrix_bandwidth, permute_bsr2x2, permute_vec_2, rcm_permutation, unpermute_vec_2,
     };
     use crate::krylov::{
         Block2x2Precond, PrecondKind, solve_sp3_pcg_precond, sp3_matvec,
@@ -277,12 +273,10 @@ mod tests {
             Block2x2Precond::build(&mat, PrecondKind::BlockJacobi).expect("orig prec");
         let p_rcm =
             Block2x2Precond::build(&pmat, PrecondKind::BlockJacobi).expect("rcm prec");
-        let (x_orig, _) =
-            solve_sp3_pcg_precond(&mat, &p_orig, &rhs, None, 1.0e-13, 200)
-                .expect("orig pcg");
-        let (px, _) =
-            solve_sp3_pcg_precond(&pmat, &p_rcm, &prhs, None, 1.0e-13, 200)
-                .expect("rcm pcg");
+        let (x_orig, _) = solve_sp3_pcg_precond(&mat, &p_orig, &rhs, None, 1.0e-13, 200)
+            .expect("orig pcg");
+        let (px, _) = solve_sp3_pcg_precond(&pmat, &p_rcm, &prhs, None, 1.0e-13, 200)
+            .expect("rcm pcg");
         let x_back = unpermute_vec_2(&px, &perm).expect("unperm x");
         for (a, b) in x_orig.iter().zip(&x_back) {
             assert!((a - b).abs() < 1.0e-12, "pcg mismatch: {a} vs {b}");

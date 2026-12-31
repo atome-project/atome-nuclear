@@ -11,6 +11,18 @@ use crate::CudaError;
 // - architecture section                                                             - //
 
 /// CUDA compute capability pair `(major, minor)` queried dynamically from the active context.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::GpuArch;
+///
+/// let arch = GpuArch::BLACKWELL_RTX;
+/// assert_eq!(arch.sm_tag(), "sm_120");
+/// assert_eq!(arch.nvrtc_arch_flag(), "--gpu-architecture=compute_120");
+/// assert!(arch.prefers_ozaki_int8());
+/// assert!(!GpuArch::HOPPER.prefers_ozaki_int8());
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GpuArch {
     /// Compute capability major version (e.g. `12` for Blackwell RTX).
@@ -132,6 +144,18 @@ impl CudaRuntime {
     // constructors
     /// Dynamically binds to `libcuda.so`, initializes CUDA device `ordinal`, queries compute
     /// capability and ECC state, and fails cleanly if no CUDA driver/device is present.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use atome_cuda::CudaRuntime;
+    ///
+    /// # fn main() -> Result<(), atome_cuda::CudaError> {
+    /// let rt = CudaRuntime::try_init(0)?;
+    /// println!("{} ({})", rt.info.name, rt.info.arch.sm_tag());
+    /// # Ok(())
+    /// # }
+    /// ```
     ///
     /// # Errors
     /// Returns [`CudaError::Device`] if dynamic CUDA initialization or queries fail.

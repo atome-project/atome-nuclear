@@ -590,7 +590,6 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             tracing::error!(error = %err, "reactor-rt failed");
-            eprintln!("error: {err}");
             err.exit_code()
         }
     }

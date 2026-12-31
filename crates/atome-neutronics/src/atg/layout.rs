@@ -518,7 +518,7 @@ pub fn bipartition_eps_rank(
 ///
 /// # Errors
 /// Returns [`NeutronicsError::InvalidInput`] on invalid tensor shape.
-#[cfg_attr(not(test), allow(dead_code, reason = "used in tests"))]
+#[cfg(test)]
 pub(crate) fn total_crofton_price(
     data: &[f64],
     dims: &[usize],
@@ -544,7 +544,7 @@ pub(crate) fn total_crofton_price(
 ///
 /// # Errors
 /// Returns [`NeutronicsError::InvalidInput`] on invalid axis or matrix size.
-#[cfg_attr(not(test), allow(dead_code, reason = "used in tests"))]
+#[cfg(test)]
 pub(crate) fn mode_mul_nd(
     data: &[f64],
     dims: &[usize],

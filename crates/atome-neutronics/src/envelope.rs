@@ -625,7 +625,7 @@ impl BlockEnvelopeCholesky {
     }
 
     /// Strict-lower envelope block count `sum_i (i - first[i])`.
-    #[cfg_attr(not(test), allow(dead_code, reason = "used in tests"))]
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn envelope_blocks(&self) -> usize {
         self.blocks.len()

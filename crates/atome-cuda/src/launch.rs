@@ -54,6 +54,17 @@ pub enum ParamKind {
 }
 
 /// Block-size rule of a kernel's shared-memory reductions.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::BlockRule;
+///
+/// assert!(BlockRule::Exact(256).accepts(256));
+/// assert!(!BlockRule::Exact(256).accepts(128));
+/// assert!(BlockRule::Pow2AtMost(256).accepts(128));
+/// assert!(!BlockRule::Pow2AtMost(256).accepts(192));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockRule {
     /// No block-size constraint beyond the CUDA limit.
@@ -218,6 +229,18 @@ pub const KERNEL_SIGS: &[KernelSig] = &[
 // - functions section                                                                - //
 
 /// Signature of kernel `name`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::{BlockRule, GridRule, kernel_sig};
+///
+/// let sig = kernel_sig("sp3_vec_axpy_f64").expect("registered kernel");
+/// assert_eq!(sig.module, "sp3_bsr_kernels");
+/// assert_eq!(sig.block, BlockRule::Any);
+/// assert_eq!(sig.grid, GridRule::Any);
+/// assert_eq!(sig.params.len(), 4);
+/// ```
 #[must_use]
 pub fn kernel_sig(name: &str) -> Option<&'static KernelSig> {
     KERNEL_SIGS.iter().find(|s| s.name == name)
@@ -485,6 +508,20 @@ pub type ParsedKernelSig = (String, Vec<ParamKind>, BlockRule, GridRule);
 /// Comments are stripped prior to parsing, `__device__` helpers are expanded transitively, and
 /// kernels that use shared memory or `__syncthreads` without a recognized reduction pattern fail
 /// closed instead of silently downgrading to [`BlockRule::Any`].
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::{BlockRule, GridRule, ParamKind, parse_cu_signatures};
+///
+/// let src = r#"extern "C" __global__ void scale(int n, double* __restrict__ y) {}"#;
+/// let sigs = parse_cu_signatures(src)?;
+/// assert_eq!(sigs.len(), 1);
+/// assert_eq!(sigs[0].0, "scale");
+/// assert_eq!(sigs[0].1, vec![ParamKind::I32, ParamKind::MutF64]);
+/// assert_eq!((sigs[0].2, sigs[0].3), (BlockRule::Any, GridRule::Any));
+/// # Ok::<(), atome_cuda::CudaError>(())
+/// ```
 ///
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] naming the kernel on malformed declarations, unsupported

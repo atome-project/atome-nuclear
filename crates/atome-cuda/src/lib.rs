@@ -134,6 +134,17 @@ pub enum GpuNeutronicsStrategy {
 // - structures section                                                               - //
 
 /// Runtime GPU execution parameters carrying the multi-replica `batch_size` warp-batching hook.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::GpuRunConfig;
+///
+/// let mut cfg = GpuRunConfig::default();
+/// assert!(cfg.validate().is_ok());
+/// cfg.batch_size = 0;
+/// assert!(cfg.validate().is_err());
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GpuRunConfig {
     /// Neutronics GPU memory & operator strategy.
@@ -189,6 +200,21 @@ impl GpuRunConfig {
 
 /// Estimates working-set VRAM `[bytes]` for multi-group flux + Krylov basis + operator matrices
 /// under the chosen [`GpuNeutronicsStrategy`].
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::{
+///     DEFAULT_GPU_VRAM_CAP_BYTES, GpuRunConfig, estimate_core_vram_bytes,
+/// };
+/// use atome_data::GpuBufferLayout;
+///
+/// let layout = GpuBufferLayout::single_core(33, 220_560, 2)?;
+/// let cfg = GpuRunConfig::default();
+/// let bytes = estimate_core_vram_bytes(&layout, 7 * 220_560, &cfg)?;
+/// assert!(bytes > 0 && bytes < DEFAULT_GPU_VRAM_CAP_BYTES);
+/// # Ok::<(), atome_cuda::CudaError>(())
+/// ```
 ///
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] on integer overflow or invalid configuration.

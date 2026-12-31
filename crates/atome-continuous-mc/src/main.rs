@@ -1983,7 +1983,6 @@ fn main() -> ExitCode {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(err) => {
                     tracing::error!(error = %err, "command failed");
-                    eprintln!("error: {err}");
                     err.exit_code()
                 }
             }

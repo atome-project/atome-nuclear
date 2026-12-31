@@ -44,7 +44,6 @@ fn main() -> ExitCode {
     tracing::debug!(command = ?cmd, "dispatching atome-cli command");
     if let Err(err) = run_command(&cmd) {
         tracing::error!(error = %err, "command failed");
-        eprintln!("error: {err}");
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS

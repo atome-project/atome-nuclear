@@ -1885,9 +1885,7 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
         if let Some(bufs) = self.cache.cmfd_bufs.as_ref()
             && let Err(e) = self.stream.memcpy_dtod(&bufs.d_x_all, &mut self.phi)
         {
-            let err = dev_err("commit copy", e);
-            tracing::error!(error = %err, "resident CMFD commit copy failed");
-            self.commit_err = Some(err);
+            self.commit_err = Some(dev_err("commit copy", e));
         }
         std::mem::swap(&mut self.q, &mut self.q_w);
     }

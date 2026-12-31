@@ -47,6 +47,18 @@ pub enum ToneMapMode {
 }
 
 /// Complete deterministic render configuration for one frame or tile.
+///
+/// # Examples
+///
+/// ```
+/// use atome_reactor_rt::scene::{ReactorConfig, SceneKind, build_camera};
+///
+/// let cfg = ReactorConfig::parity_default(SceneKind::Spx);
+/// assert_eq!(cfg.scene.slug(), "spx");
+/// assert_eq!((cfg.width, cfg.height), (32, 18));
+/// let cam = build_camera(&cfg);
+/// assert!(cam.half_w > cam.half_h);
+/// ```
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReactorConfig {
     /// Reactor scene (`Spx` or `Pwr`).
@@ -154,6 +166,18 @@ pub fn normalize3(v: [f64; 3]) -> [f64; 3] {
 }
 
 /// Builds the `+Z`-up pinhole camera basis for `cfg`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_reactor_rt::scene::{ReactorConfig, SceneKind, build_camera};
+///
+/// let cfg = ReactorConfig::hero_default(SceneKind::Pwr);
+/// let cam = build_camera(&cfg);
+/// let fwd_len =
+///     (cam.fwd[0].powi(2) + cam.fwd[1].powi(2) + cam.fwd[2].powi(2)).sqrt();
+/// assert!((fwd_len - 1.0).abs() < 1.0e-12);
+/// ```
 #[must_use]
 pub fn build_camera(cfg: &ReactorConfig) -> CameraBasis {
     let ce = cfg.cam_el.cos();
@@ -232,6 +256,15 @@ pub const SPX_TOTAL_HALF_H: f64 = 0.92;
 pub const SPX_CUTAWAY_HALF_RAD: f64 = PI / 3.0;
 
 /// Returns `true` when axial hex coordinate `(q, r)` belongs to one of the 24 control rods.
+///
+/// # Examples
+///
+/// ```
+/// use atome_reactor_rt::scene::spx_is_control_rod;
+///
+/// assert!(spx_is_control_rod(2, 0));
+/// assert!(!spx_is_control_rod(0, 0));
+/// ```
 #[must_use]
 pub const fn spx_is_control_rod(q: i32, r: i32) -> bool {
     let abs_q = q.abs();
@@ -284,6 +317,16 @@ pub fn spx_axial_to_xy(q: i32, r: i32) -> [f64; 2] {
 }
 
 /// Returns `true` when `(ix, iy)` in `0..17 × 0..17` is a PWR guide-tube / RCCA rod cell.
+///
+/// # Examples
+///
+/// ```
+/// use atome_reactor_rt::scene::pwr_is_guide_tube;
+///
+/// assert!(pwr_is_guide_tube(8, 8));
+/// assert!(pwr_is_guide_tube(5, 5));
+/// assert!(!pwr_is_guide_tube(0, 0));
+/// ```
 #[must_use]
 pub const fn pwr_is_guide_tube(ix: i32, iy: i32) -> bool {
     // Standard Westinghouse 17x17 25-tube pattern (center instrument + 24 RCCA rods).

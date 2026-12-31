@@ -3,6 +3,7 @@
 //! Dense linear algebra helpers (symmetric Jacobi eigendecomposition, parallel thin SVD,
 //! and Frobenius `eps`-rank truncation) backing Arithmetic Tensor Geometry (`ATG`) analysis.
 
+#[cfg(test)]
 use atome_kernel::cast::usize_to_f64;
 use rayon::prelude::*;
 
@@ -427,7 +428,7 @@ pub(crate) fn singular_values_only(
 
 /// Deterministic Givens-generated orthogonal matrix `Q` (`d x d`, row-major).
 #[must_use]
-#[cfg_attr(not(test), allow(dead_code, reason = "used in tests"))]
+#[cfg(test)]
 pub(crate) fn deterministic_orthogonal(d: usize, seed: u64) -> Vec<f64> {
     let mut state = seed.max(1);
     let mut next_u = || -> f64 {

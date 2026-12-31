@@ -71,6 +71,19 @@ fn sample_dir(rng: &mut SplitMix64) -> Result<[f64; 3], McError> {
 
 /// Generates a deterministic, SCRAM-reactive cascade of MC neutron tracklets.
 ///
+/// # Examples
+///
+/// ```
+/// use atome_reactor_rt::scene::SceneKind;
+/// use atome_reactor_rt::tracks::{MAX_TRACKLETS, generate_tracklets};
+///
+/// let a = generate_tracklets(SceneKind::Spx, 42, 0.35, 0.15)?;
+/// let b = generate_tracklets(SceneKind::Spx, 42, 0.35, 0.15)?;
+/// assert_eq!(a.len(), MAX_TRACKLETS);
+/// assert_eq!(a.x0, b.x0);
+/// # Ok::<(), atome_mc_kernel::error::McError>(())
+/// ```
+///
 /// # Errors
 /// Returns [`McError`] if the bounded `SplitMix64` stream allocator rejects inputs.
 pub fn generate_tracklets(

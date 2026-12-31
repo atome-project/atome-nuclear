@@ -56,6 +56,22 @@ pub fn f64_ulp_diff(a: f64, b: f64) -> u64 {
 
 /// Compares two [`FrameBuffer`] instances channel-by-channel.
 ///
+/// # Examples
+///
+/// ```
+/// use atome_reactor_rt::trace::{FrameBuffer, compare_frames};
+///
+/// let a = FrameBuffer {
+///     width: 2,
+///     height: 1,
+///     rgb: vec![[0.25, 0.5, 1.0], [0.0, 0.1, 0.2]],
+/// };
+/// let summary = compare_frames(&a, &a)?;
+/// assert_eq!(summary.max_ulp_diff, 0);
+/// assert_eq!(summary.max_abs_diff, 0.0);
+/// # Ok::<(), atome_mc_kernel::error::McError>(())
+/// ```
+///
 /// # Errors
 /// Returns [`McError::Geometry`] if dimensions disagree.
 pub fn compare_frames(
@@ -765,6 +781,23 @@ pub fn render_tile_cpu(
 
 /// Renders a full reactor frame on multi-core CPU with generated MC tracklets.
 ///
+/// # Examples
+///
+/// ```
+/// use atome_reactor_rt::scene::{ReactorConfig, SceneKind};
+/// use atome_reactor_rt::trace::{compare_frames, render_frame_cpu};
+///
+/// let mut cfg = ReactorConfig::parity_default(SceneKind::Spx);
+/// cfg.width = 4;
+/// cfg.height = 4;
+/// cfg.spp = 1;
+/// let first = render_frame_cpu(&cfg)?;
+/// let second = render_frame_cpu(&cfg)?;
+/// assert_eq!(first.rgb.len(), 16);
+/// assert_eq!(compare_frames(&first, &second)?.max_ulp_diff, 0);
+/// # Ok::<(), atome_mc_kernel::error::McError>(())
+/// ```
+///
 /// # Errors
 /// Returns [`McError`] if scene generation or rendering fails.
 pub fn render_frame_cpu(
@@ -876,6 +909,22 @@ fn unit_to_u8(x: f64) -> u8 {
 }
 
 /// Encodes a [`FrameBuffer`] as deterministic binary PPM P6 bytes.
+///
+/// # Examples
+///
+/// ```
+/// use atome_reactor_rt::scene::ToneMapMode;
+/// use atome_reactor_rt::trace::{FrameBuffer, encode_ppm_p6};
+///
+/// let frame = FrameBuffer {
+///     width: 2,
+///     height: 1,
+///     rgb: vec![[0.5, 0.25, 0.1], [1.0, 1.0, 1.0]],
+/// };
+/// let bytes = encode_ppm_p6(&frame, 1.0, ToneMapMode::LuptonAsinh);
+/// assert!(bytes.starts_with(b"P6\n2 1\n255\n"));
+/// assert_eq!(bytes.len(), b"P6\n2 1\n255\n".len() + 6);
+/// ```
 #[must_use]
 pub fn encode_ppm_p6(
     frame: &FrameBuffer,
