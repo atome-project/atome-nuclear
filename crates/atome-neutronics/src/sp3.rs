@@ -551,6 +551,38 @@ fn validate_s0_cell_cached<'a>(
     Ok(())
 }
 
+/// Validates one `(state, group)` macroscopic cross-section tuple for `SP3`/`P1` assembly.
+#[inline]
+fn validate_xs_entry(
+    state: usize,
+    group: usize,
+    sig_t: f64,
+    sig_t2: f64,
+    d0: f64,
+    d2: f64,
+    sig_s0_gg: f64,
+) -> Result<(), NeutronicsError> {
+    let sig_r = sig_t - sig_s0_gg;
+    if !sig_t.is_finite()
+        || sig_t < 0.0
+        || !sig_t2.is_finite()
+        || sig_t2 <= 0.0
+        || !d0.is_finite()
+        || d0 <= 0.0
+        || !d2.is_finite()
+        || d2 <= 0.0
+        || !sig_r.is_finite()
+        || sig_r < 0.0
+    {
+        return Err(NeutronicsError::InvalidInput(format!(
+            "state {state} group {group} invalid XS \
+             (sig_t={sig_t}, sig_r={sig_r}, sig_t2={sig_t2}, \
+             d0={d0}, d2={d2})"
+        )));
+    }
+    Ok(())
+}
+
 /// Validates mesh cell volumes `[cm^3]`, optional axial buckling `B_z^2` `[cm^-2]`, and
 /// `MacroXsField` flat slice lengths against `n_cells * n_groups`.
 fn validate_mesh_xs_header(
@@ -670,28 +702,15 @@ pub(crate) fn validate_mesh_and_xs_all_groups(
                     let base = s * ng;
                     for (group, &s0_gg) in diag_row.iter().enumerate().take(ng) {
                         let idx = base + group;
-                        let sig_t = st_arr[idx];
-                        let sig_t2 = st2_arr[idx];
-                        let d0 = d0_arr[idx];
-                        let d2 = d2_arr[idx];
-                        let sig_r = sig_t - s0_gg;
-                        if !sig_t.is_finite()
-                            || sig_t < 0.0
-                            || !sig_t2.is_finite()
-                            || sig_t2 <= 0.0
-                            || !d0.is_finite()
-                            || d0 <= 0.0
-                            || !d2.is_finite()
-                            || d2 <= 0.0
-                            || !sig_r.is_finite()
-                            || sig_r < 0.0
-                        {
-                            return Err(NeutronicsError::InvalidInput(format!(
-                                "state {s} group {group} invalid XS \
-                                 (sig_t={sig_t}, sig_r={sig_r}, sig_t2={sig_t2}, \
-                                 d0={d0}, d2={d2})"
-                            )));
-                        }
+                        validate_xs_entry(
+                            s,
+                            group,
+                            st_arr[idx],
+                            st2_arr[idx],
+                            d0_arr[idx],
+                            d2_arr[idx],
+                            s0_gg,
+                        )?;
                     }
                 }
                 Ok(acc_up)
@@ -723,26 +742,15 @@ fn validate_xs_for_mesh(
     for (s, s0_state) in xs.state_sig_s0().iter().enumerate() {
         validate_s0_cell_cached(s0_state, s, ng, &mut s0_cache)?;
         let idx = s * ng + group;
-        let sig_t = st_arr[idx];
-        let sig_t2 = st2_arr[idx];
-        let d0 = d0_arr[idx];
-        let d2 = d2_arr[idx];
-        let sig_r = sig_t - s0_state.diag_entry(group);
-        if !sig_t.is_finite()
-            || sig_t < 0.0
-            || !sig_t2.is_finite()
-            || sig_t2 <= 0.0
-            || !d0.is_finite()
-            || d0 <= 0.0
-            || !d2.is_finite()
-            || d2 <= 0.0
-            || !sig_r.is_finite()
-            || sig_r < 0.0
-        {
-            return Err(NeutronicsError::InvalidInput(format!(
-                "state {s} group {group} invalid XS (sig_t={sig_t}, sig_r={sig_r}, sig_t2={sig_t2}, d0={d0}, d2={d2})"
-            )));
-        }
+        validate_xs_entry(
+            s,
+            group,
+            st_arr[idx],
+            st2_arr[idx],
+            d0_arr[idx],
+            d2_arr[idx],
+            s0_state.diag_entry(group),
+        )?;
     }
     Ok(())
 }

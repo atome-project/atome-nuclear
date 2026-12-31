@@ -437,6 +437,95 @@ fn up_transposed(
     Ok(dst)
 }
 
+type SharedXsSlices = (
+    Arc<CudaSlice<f64>>,
+    Arc<CudaSlice<f64>>,
+    Arc<CudaSlice<f64>>,
+    Arc<CudaSlice<f64>>,
+);
+
+/// Resolves or uploads `(prod, f_emit, chi_cell, bnd_h)`, sharing bitwise-identical slices across
+/// lanes when `shared_xs` is provided.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "shares immutable constant-XS slices across batched lanes using a single staging buffer"
+)]
+fn resolve_constant_xs<'t>(
+    lib: &GpuKernelLibrary,
+    stream: &Arc<CudaStream>,
+    d_tmp: &mut CudaSlice<f64>,
+    t: &'t ResidentTables<'_>,
+    f_emit_src: &'t [f64],
+    shared_xs: Option<&mut Option<SharedConstantXs<'t>>>,
+) -> Result<SharedXsSlices, CudaError> {
+    let (nc, ng, n_bnd) = (t.n_cells, t.n_groups, t.bnd_area.len());
+    let up_prod = |tmp: &mut CudaSlice<f64>| {
+        up_transposed(lib, stream, tmp, t.prod, nc, ng, 1, "prod")
+    };
+    let up_emit = |tmp: &mut CudaSlice<f64>| {
+        up_transposed(lib, stream, tmp, f_emit_src, nc, ng, 1, "fission spectrum")
+    };
+    let up_chi = || up(stream, t.chi_cell, "chi_cell");
+    let up_bnd = |tmp: &mut CudaSlice<f64>| {
+        up_transposed(
+            lib,
+            stream,
+            tmp,
+            t.bnd_h.as_flattened(),
+            n_bnd,
+            ng,
+            2,
+            "bnd_h",
+        )
+    };
+    let up_all = |tmp: &mut CudaSlice<f64>| -> Result<SharedXsSlices, CudaError> {
+        Ok((
+            Arc::new(up_prod(tmp)?),
+            Arc::new(up_emit(tmp)?),
+            Arc::new(up_chi()?),
+            Arc::new(up_bnd(tmp)?),
+        ))
+    };
+    let Some(slot) = shared_xs else {
+        return up_all(d_tmp);
+    };
+    if let Some(s) = slot.as_ref() {
+        let prod = if f64_slice_bits_eq(t.prod, s.prod_src) {
+            Arc::clone(&s.prod)
+        } else {
+            Arc::new(up_prod(d_tmp)?)
+        };
+        let f_emit = if f64_slice_bits_eq(f_emit_src, s.f_emit_src) {
+            Arc::clone(&s.f_emit)
+        } else {
+            Arc::new(up_emit(d_tmp)?)
+        };
+        let chi_cell = if f64_slice_bits_eq(t.chi_cell, s.chi_cell_src) {
+            Arc::clone(&s.chi_cell)
+        } else {
+            Arc::new(up_chi()?)
+        };
+        let bnd_h = if bnd_h_bits_eq(&t.bnd_h, s.bnd_h_src) {
+            Arc::clone(&s.bnd_h)
+        } else {
+            Arc::new(up_bnd(d_tmp)?)
+        };
+        return Ok((prod, f_emit, chi_cell, bnd_h));
+    }
+    let (prod, f_emit, chi_cell, bnd_h) = up_all(d_tmp)?;
+    *slot = Some(SharedConstantXs {
+        prod_src: t.prod,
+        prod: Arc::clone(&prod),
+        f_emit_src,
+        f_emit: Arc::clone(&f_emit),
+        chi_cell_src: t.chi_cell,
+        chi_cell: Arc::clone(&chi_cell),
+        bnd_h_src: &t.bnd_h,
+        bnd_h: Arc::clone(&bnd_h),
+    });
+    Ok((prod, f_emit, chi_cell, bnd_h))
+}
+
 impl DevTables {
     // constructors
     /// Uploads static restriction, coarse-face, boundary, and fission cross-section tables; swaps
@@ -485,114 +574,8 @@ impl DevTables {
             None
         };
         let f_emit_src = if t.adjoint { t.nu_sig_f } else { t.chi };
-        let (prod, f_emit, chi_cell, bnd_h) = if let Some(slot) = shared_xs {
-            if let Some(s) = slot.as_ref() {
-                let prod = if f64_slice_bits_eq(t.prod, s.prod_src) {
-                    Arc::clone(&s.prod)
-                } else {
-                    Arc::new(up_transposed(
-                        lib, stream, &mut d_tmp, t.prod, nc, ng, 1, "prod",
-                    )?)
-                };
-                let f_emit = if f64_slice_bits_eq(f_emit_src, s.f_emit_src) {
-                    Arc::clone(&s.f_emit)
-                } else {
-                    Arc::new(up_transposed(
-                        lib,
-                        stream,
-                        &mut d_tmp,
-                        f_emit_src,
-                        nc,
-                        ng,
-                        1,
-                        "fission spectrum",
-                    )?)
-                };
-                let chi_cell = if f64_slice_bits_eq(t.chi_cell, s.chi_cell_src) {
-                    Arc::clone(&s.chi_cell)
-                } else {
-                    Arc::new(up(stream, t.chi_cell, "chi_cell")?)
-                };
-                let bnd_h = if bnd_h_bits_eq(&t.bnd_h, s.bnd_h_src) {
-                    Arc::clone(&s.bnd_h)
-                } else {
-                    Arc::new(up_transposed(
-                        lib,
-                        stream,
-                        &mut d_tmp,
-                        t.bnd_h.as_flattened(),
-                        n_bnd,
-                        ng,
-                        2,
-                        "bnd_h",
-                    )?)
-                };
-                (prod, f_emit, chi_cell, bnd_h)
-            } else {
-                let prod = Arc::new(up_transposed(
-                    lib, stream, &mut d_tmp, t.prod, nc, ng, 1, "prod",
-                )?);
-                let f_emit = Arc::new(up_transposed(
-                    lib,
-                    stream,
-                    &mut d_tmp,
-                    f_emit_src,
-                    nc,
-                    ng,
-                    1,
-                    "fission spectrum",
-                )?);
-                let chi_cell = Arc::new(up(stream, t.chi_cell, "chi_cell")?);
-                let bnd_h = Arc::new(up_transposed(
-                    lib,
-                    stream,
-                    &mut d_tmp,
-                    t.bnd_h.as_flattened(),
-                    n_bnd,
-                    ng,
-                    2,
-                    "bnd_h",
-                )?);
-                *slot = Some(SharedConstantXs {
-                    prod_src: t.prod,
-                    prod: Arc::clone(&prod),
-                    f_emit_src,
-                    f_emit: Arc::clone(&f_emit),
-                    chi_cell_src: t.chi_cell,
-                    chi_cell: Arc::clone(&chi_cell),
-                    bnd_h_src: &t.bnd_h,
-                    bnd_h: Arc::clone(&bnd_h),
-                });
-                (prod, f_emit, chi_cell, bnd_h)
-            }
-        } else {
-            (
-                Arc::new(up_transposed(
-                    lib, stream, &mut d_tmp, t.prod, nc, ng, 1, "prod",
-                )?),
-                Arc::new(up_transposed(
-                    lib,
-                    stream,
-                    &mut d_tmp,
-                    f_emit_src,
-                    nc,
-                    ng,
-                    1,
-                    "fission spectrum",
-                )?),
-                Arc::new(up(stream, t.chi_cell, "chi_cell")?),
-                Arc::new(up_transposed(
-                    lib,
-                    stream,
-                    &mut d_tmp,
-                    t.bnd_h.as_flattened(),
-                    n_bnd,
-                    ng,
-                    2,
-                    "bnd_h",
-                )?),
-            )
-        };
+        let (prod, f_emit, chi_cell, bnd_h) =
+            resolve_constant_xs(lib, stream, &mut d_tmp, t, f_emit_src, shared_xs)?;
         Ok(Self {
             geom,
             sig_t: up_transposed(lib, stream, &mut d_tmp, t.sig_t, nc, ng, 1, "sig_t")?,
@@ -817,6 +800,28 @@ fn device_residual_sq(
         }
     }
     Ok(sum)
+}
+
+/// Accumulates coarse eigensolve counters into `stats`.
+pub(super) fn record_coarse_outcome(
+    stats: &mut ResidentGpuStats,
+    outcome: CoarseOutcome,
+) {
+    match outcome {
+        CoarseOutcome::Solved {
+            outers,
+            inner_iters,
+            ..
+        } => {
+            stats.coarse_outers = stats.coarse_outers.saturating_add(outers);
+            stats.coarse_inner_iters =
+                stats.coarse_inner_iters.saturating_add(inner_iters);
+        }
+        CoarseOutcome::Failed => {
+            stats.coarse_failed = stats.coarse_failed.saturating_add(1);
+        }
+        CoarseOutcome::NotOffered => {}
+    }
 }
 
 // - resident solver section                                                          - //
@@ -1706,6 +1711,16 @@ impl<'a> GpuResidentCmfd<'a> {
         k.launch_dot3_partials(&self.q, &self.q, &mut self.part)
     }
 
+    /// Returns any deferred error from a prior [`ResidentCmfdBackend::commit`].
+    fn check_commit_err(&self) -> Result<(), atome_neutronics::NeutronicsError> {
+        if let Some(err) = self.commit_err.as_ref() {
+            return Err(atome_neutronics::NeutronicsError::Backend(format!(
+                "prior resident CMFD commit failed: {err}"
+            )));
+        }
+        Ok(())
+    }
+
     /// Completes a residual evaluation after [`Self::launch_residual_fnorm_async`].
     pub(super) fn finish_residual(
         &mut self,
@@ -1891,22 +1906,14 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
     }
 
     fn save_best(&mut self) -> Result<(), atome_neutronics::NeutronicsError> {
-        if let Some(err) = self.commit_err.as_ref() {
-            return Err(atome_neutronics::NeutronicsError::Backend(format!(
-                "prior resident CMFD commit failed: {err}"
-            )));
-        }
+        self.check_commit_err()?;
         self.stream
             .memcpy_dtod(&self.phi, &mut self.best)
             .map_err(|e| dev_err("best copy", e).into())
     }
 
     fn residual(&mut self, k_eig: f64) -> Result<f64, atome_neutronics::NeutronicsError> {
-        if let Some(err) = self.commit_err.as_ref() {
-            return Err(atome_neutronics::NeutronicsError::Backend(format!(
-                "prior resident CMFD commit failed: {err}"
-            )));
-        }
+        self.check_commit_err()?;
         let g = self.launch_residual_fnorm_async()?;
         self.finish_residual(k_eig, g)
     }
@@ -1916,11 +1923,7 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
         best: bool,
         out: &mut [f64],
     ) -> Result<(), atome_neutronics::NeutronicsError> {
-        if let Some(err) = self.commit_err.as_ref() {
-            return Err(atome_neutronics::NeutronicsError::Backend(format!(
-                "prior resident CMFD commit failed: {err}"
-            )));
-        }
+        self.check_commit_err()?;
         if out.len() != self.c.total {
             return Err(atome_neutronics::NeutronicsError::InvalidInput(
                 "resident CMFD download length mismatch".to_owned(),
@@ -2026,22 +2029,7 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
         let outcome = coarse_eigen_iterate(&mut la, sys, req, phi_out)?;
         self.stats.bytes_moved = self.stats.bytes_moved.saturating_add(bytes);
         self.stats.coarse_ns = self.stats.coarse_ns.saturating_add(elapsed_ns(t0));
-        match outcome {
-            CoarseOutcome::Solved {
-                outers,
-                inner_iters,
-                ..
-            } => {
-                self.stats.coarse_outers =
-                    self.stats.coarse_outers.saturating_add(outers);
-                self.stats.coarse_inner_iters =
-                    self.stats.coarse_inner_iters.saturating_add(inner_iters);
-            }
-            CoarseOutcome::Failed => {
-                self.stats.coarse_failed = self.stats.coarse_failed.saturating_add(1);
-            }
-            CoarseOutcome::NotOffered => {}
-        }
+        record_coarse_outcome(self.stats, outcome);
         Ok(outcome)
     }
 }

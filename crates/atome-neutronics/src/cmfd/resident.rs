@@ -1056,6 +1056,68 @@ fn resident_fallback<B: ResidentCmfdBackend>(
     )
 }
 
+/// Initializes cycle bookkeeping state for a cold/warm resident `odCMFD` run.
+fn new_state() -> ResidentState {
+    ResidentState {
+        k: 1.0,
+        outer_rel: 1.0,
+        omega_level: 0,
+        inner_tighten: 1.0,
+        prev_dq: f64::INFINITY,
+        stall_count: 0,
+        best_dq: f64::INFINITY,
+        best_k: 1.0,
+        best_cycle: 0,
+        best_check_res: f64::INFINITY,
+        cmfd_cycles: 0,
+        fine_sweeps: 0,
+        cmfd_wall_ns: 0,
+        fine_wall_ns: 0,
+    }
+}
+
+/// Inner-solve settings of one resident cycle (Eisenstat-Walker forcing schedule).
+fn cycle_inner_cfg(
+    st: &ResidentState,
+    tol: &EigenTol,
+    eigen_cfg: &EigenConfig,
+) -> (f64, bool, usize) {
+    let eff_inner_floor = (tol.inner_floor.min(1.0e-3) * st.inner_tighten).max(1.0e-13);
+    let inner_tol = if st.outer_rel > 1.0e-3 {
+        (0.05 * st.outer_rel).clamp(eff_inner_floor, 5.0e-3)
+    } else {
+        (0.02 * st.outer_rel * st.inner_tighten).clamp(eff_inner_floor, 1.0e-3)
+    };
+    (inner_tol, eigen_cfg.allow_upscatter, eigen_cfg.max_inner)
+}
+
+/// Computes damped node prolongation ratios after a coarse eigensolve returns `solved`.
+fn finalize_coarse_prolong(
+    agg: &AggState,
+    cell_volumes: &[f64],
+    cmfd_cfg: &CmfdConfig,
+    st: &ResidentState,
+    solved: Option<f64>,
+    ratio: &mut [f64],
+) -> (f64, bool) {
+    let Some(k_c) = solved else {
+        return (st.k, false);
+    };
+    let omega = damping_omega(st.omega_level);
+    if node_prolong_ratios(
+        cell_volumes,
+        agg.spatial_agg(),
+        agg.node_fluxes(),
+        cmfd_cfg,
+        omega,
+        ratio,
+    ) {
+        (k_c, true)
+    } else {
+        (st.k, false)
+    }
+}
+
 /// Coarse half of one cycle: restriction, node solve, node prolongation ratios.
 /// Returns `(k_est, prolonged)`; on `prolonged` the ratios are in `ratio`.
 #[allow(
@@ -1107,22 +1169,14 @@ fn resident_coarse_half<B: ResidentCmfdBackend>(
     } else {
         coarse_solve_state(agg, p.group_map, cmfd_cfg, sched, st.k)
     };
-    let Some(k_c) = solved else {
-        return Ok((st.k, false));
-    };
-    let omega = damping_omega(st.omega_level);
-    if node_prolong_ratios(
+    Ok(finalize_coarse_prolong(
+        agg,
         &p.cache.cell_volumes,
-        agg.spatial_agg(),
-        agg.node_fluxes(),
         cmfd_cfg,
-        omega,
+        st,
+        solved,
         ratio,
-    ) {
-        Ok((k_c, true))
-    } else {
-        Ok((st.k, false))
-    }
+    ))
 }
 
 /// One resident cycle (mirror of `run_one_cmfd_cycle`); `Some` when converged.
@@ -1153,13 +1207,7 @@ fn resident_cycle<B: ResidentCmfdBackend>(
     if prolonged && !normalized {
         k_est = st.k;
     }
-    let eff_inner_floor = (tol.inner_floor.min(1.0e-3) * st.inner_tighten).max(1.0e-13);
-    let inner_tol = if st.outer_rel > 1.0e-3 {
-        (0.05 * st.outer_rel).clamp(eff_inner_floor, 5.0e-3)
-    } else {
-        (0.02 * st.outer_rel * st.inner_tighten).clamp(eff_inner_floor, 1.0e-3)
-    };
-    let inner_cfg = (inner_tol, eigen_cfg.allow_upscatter, eigen_cfg.max_inner);
+    let inner_cfg = cycle_inner_cfg(st, tol, eigen_cfg);
     for _ in 0..cmfd_cfg.fine_sweeps_per_cycle.max(1) {
         backend.sweep_work(&mut k_est, inner_cfg)?;
     }
@@ -1282,22 +1330,7 @@ where
         ratio: vec![1.0_f64; agg.coarse().n_cells],
         node_phi: vec![0.0_f64; agg.n_nodes()],
     };
-    let mut st = ResidentState {
-        k: 1.0,
-        outer_rel: 1.0,
-        omega_level: 0,
-        inner_tighten: 1.0,
-        prev_dq: f64::INFINITY,
-        stall_count: 0,
-        best_dq: f64::INFINITY,
-        best_k: 1.0,
-        best_cycle: 0,
-        best_check_res: f64::INFINITY,
-        cmfd_cycles: 0,
-        fine_sweeps: 0,
-        cmfd_wall_ns: 0,
-        fine_wall_ns: 0,
-    };
+    let mut st = new_state();
     resident_init(&p, eigen_cfg, cmfd_cfg, tol, guess, &mut backend, &mut st)?;
     st.best_k = st.k;
     backend.save_best()?;

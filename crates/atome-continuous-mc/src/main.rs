@@ -226,42 +226,23 @@ fn init_logging(cfg: &LogConfig) -> Result<(), McCliError> {
     };
     let filter = EnvFilter::try_new(&spec)
         .map_err(|e| McCliError::Usage(format!("invalid log filter '{spec}': {e}")))?;
+    let builder = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(io::stderr)
+        .with_ansi(false)
+        .with_target(true);
     match (cfg.format, cfg.no_time) {
         (LogFormat::Text, false) => {
-            let _ = tracing_subscriber::fmt()
-                .with_env_filter(filter)
-                .with_writer(io::stderr)
-                .with_ansi(false)
-                .with_target(true)
-                .try_init();
+            let _ = builder.try_init();
         }
         (LogFormat::Text, true) => {
-            let _ = tracing_subscriber::fmt()
-                .with_env_filter(filter)
-                .with_writer(io::stderr)
-                .with_ansi(false)
-                .with_target(true)
-                .without_time()
-                .try_init();
+            let _ = builder.without_time().try_init();
         }
         (LogFormat::Json, false) => {
-            let _ = tracing_subscriber::fmt()
-                .json()
-                .with_env_filter(filter)
-                .with_writer(io::stderr)
-                .with_ansi(false)
-                .with_target(true)
-                .try_init();
+            let _ = builder.json().try_init();
         }
         (LogFormat::Json, true) => {
-            let _ = tracing_subscriber::fmt()
-                .json()
-                .with_env_filter(filter)
-                .with_writer(io::stderr)
-                .with_ansi(false)
-                .with_target(true)
-                .without_time()
-                .try_init();
+            let _ = builder.json().without_time().try_init();
         }
     }
     Ok(())

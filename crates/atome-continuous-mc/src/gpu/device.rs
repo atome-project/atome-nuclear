@@ -911,35 +911,22 @@ impl GpuTransportEngine {
         Ok(())
     }
 
-    /// Executes the persistent zero-host-copy fixed-source event loop.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`McTransportError::History`] on capacity overflow, unsupported
-    /// geometry, or CUDA kernel failure.
     #[allow(
         clippy::too_many_lines,
         clippy::too_many_arguments,
-        reason = "single flat GPU transport driver avoids per-round wrapper overhead"
+        reason = "uploads flattened geometry and nuclear data once per run"
     )]
-    pub fn run_fixed_source(
-        &mut self,
+    fn upload_gpu_model(
+        &self,
         ctx: &TransportContext,
         regions: Option<&RegionMap>,
         woodcock_zone: Option<&SpxWoodcockPinZone>,
         tallies: &[TallyRequest],
         ce_mats: Option<&[CeMaterialData]>,
+        n_hist: usize,
         opts: &EventRunOptions,
         physics_mode: PhysicsMode,
-    ) -> Result<GpuFixedSourceRun, McTransportError> {
-        ctx.config.validate()?;
-        let n_hist = usize::try_from(ctx.config.histories_per_batch)
-            .map_err(|_| McTransportError::History("histories overflow usize".into()))?;
-        if n_hist > self.max_histories || tallies.len() > self.max_tallies {
-            return Err(McTransportError::History(
-                "batch size or tally count exceeds GpuTransportEngine capacity".into(),
-            ));
-        }
+    ) -> Result<UploadedGpuModel, McTransportError> {
         let geom = GpuGeometrySpec::from_geometry(
             &ctx.geometry,
             regions,
@@ -947,648 +934,6 @@ impl GpuTransportEngine {
             &ctx.materials,
         )?;
         let nd = GpuNuclearData::build(&ctx.materials, &ctx.tables, ce_mats, tallies)?;
-        let t_start = Instant::now();
-        let enc_src = encode_source(&ctx.source)?;
-        let (src_kind, src_x, src_y, src_z, src_u, src_v, src_w, src_e) = (
-            enc_src.kind,
-            enc_src.x,
-            enc_src.y,
-            enc_src.z,
-            enc_src.u,
-            enc_src.v,
-            enc_src.w,
-            enc_src.energy,
-        );
-
-        let d_surf = self
-            .rt
-            .htod(&self.stream, &geom.surf_params)
-            .map_err(mc_err)?;
-        let d_cmat = self
-            .rt
-            .htod(&self.stream, &geom.cell_mats)
-            .map_err(mc_err)?;
-        let d_hex = self
-            .rt
-            .htod(&self.stream, &geom.hex_params)
-            .map_err(mc_err)?;
-        let d_grid = self.rt.htod(&self.stream, &nd.union_grid).map_err(mc_err)?;
-        let d_mst = self
-            .rt
-            .htod(&self.stream, &nd.mat_sigma_t)
-            .map_err(mc_err)?;
-        let d_msa = self
-            .rt
-            .htod(&self.stream, &nd.mat_sigma_a)
-            .map_err(mc_err)?;
-        let d_msf = self
-            .rt
-            .htod(&self.stream, &nd.mat_sigma_f)
-            .map_err(mc_err)?;
-        let d_maj = self
-            .rt
-            .htod(&self.stream, &nd.majorant_grid)
-            .map_err(mc_err)?;
-        let d_awr = self.rt.htod(&self.stream, &nd.mat_awr).map_err(mc_err)?;
-        let d_wa = self.rt.htod(&self.stream, &nd.mat_watt_a).map_err(mc_err)?;
-        let d_wb = self.rt.htod(&self.stream, &nd.mat_watt_b).map_err(mc_err)?;
-        let d_mnu = self.rt.htod(&self.stream, &nd.mat_nu).map_err(mc_err)?;
-        let d_tkind = self.rt.htod(&self.stream, &nd.tally_kind).map_err(mc_err)?;
-        let d_tcell = self.rt.htod(&self.stream, &nd.tally_cell).map_err(mc_err)?;
-        let d_tsurf = self
-            .rt
-            .htod(&self.stream, &nd.tally_surface)
-            .map_err(mc_err)?;
-        let d_txs = self
-            .rt
-            .htod(&self.stream, &nd.mat_tally_xs)
-            .map_err(mc_err)?;
-        let d_hash = if let Some(hg) = &nd.hash_grid {
-            Some((
-                self.rt.htod(&self.stream, hg.offsets()).map_err(mc_err)?,
-                hg.ln_e_min(),
-                hg.inv_dln(),
-                GPU_HASH_BINS,
-            ))
-        } else {
-            None
-        };
-
-        let n_hist_u32 = u32_of(n_hist, "n_hist")?;
-        let n_grid_u32 = u32_of(nd.union_grid.len(), "n_grid")?;
-        let n_mats_u32 = u32_of(nd.n_mats, "n_mats")?;
-        let n_tallies_u32 = u32_of(nd.n_tallies, "n_tallies")?;
-        let n_tbuf_u32 = u32_of(nd.tally_kind.len(), "n_tallies_buf")?;
-        let n_txs_u32 = u32_of(nd.mat_tally_xs.len(), "n_tally_xs")?;
-        let n_cells_u32 = u32_of(geom.cell_mats.len(), "n_cells")?;
-        let n_sbuf_u32 = u32_of(geom.surf_params.len(), "n_surf_buf")?;
-        let n_red_slots = nd.n_tallies + 3;
-        let scratch_len = n_red_slots * n_hist;
-        let scratch_u32 = u32_of(scratch_len, "scratch_len")?;
-        let e_min = nd.union_grid.first().copied().unwrap_or(1.0e-5);
-        let e_max = nd.union_grid.last().copied().unwrap_or(2.0e7);
-        let ln_e_min_sort = e_min.max(1.0e-30).ln();
-        let ln_e_span = (e_max.max(e_min * 1.001).ln() - ln_e_min_sort).max(1.0e-9);
-        let inv_dln_16 = 16.0 / ln_e_span;
-        let phys_u32 = u32::from(physics_mode == PhysicsMode::ContinuousEnergy);
-        let xs_bytes = (nd.union_grid.len()
-            + nd.mat_sigma_t.len()
-            + nd.mat_sigma_a.len()
-            + nd.mat_sigma_f.len()
-            + nd.majorant_grid.len()
-            + nd.mat_nu.len()
-            + nd.mat_tally_xs.len())
-        .saturating_mul(8);
-        let sort_stride: u64 =
-            match opts.dispatch {
-                crate::gpu::queues::DispatchOrder::ByEnergy => 1,
-                crate::gpu::queues::DispatchOrder::Auto => {
-                    if xs_bytes <= 24 * 1024 * 1024 { 0 } else { 8 }
-                }
-                _ => 0,
-            };
-
-        let mut batch_tally = BatchTally::default();
-        for req in tallies {
-            batch_tally.register(req)?;
-        }
-        let total_batches =
-            u64::from(ctx.config.inactive_batches) + u64::from(ctx.config.active_batches);
-        let norm = count_to_f64(ctx.config.histories_per_batch);
-        let mut active_histories = 0_u64;
-        let mut active_leaked = 0_u64;
-        let mut active_absorbed = 0_u64;
-        let mut total_rounds = 0_u64;
-        let seed = ctx.config.seed;
-        let mut d_leaked_f64 = self
-            .rt
-            .alloc_zeros::<f64>(&self.stream, n_hist)
-            .map_err(mc_err)?;
-        let mut d_absorbed_f64 = self
-            .rt
-            .alloc_zeros::<f64>(&self.stream, n_hist)
-            .map_err(mc_err)?;
-        let mut d_fission_f64 = self
-            .rt
-            .alloc_zeros::<f64>(&self.stream, n_hist)
-            .map_err(mc_err)?;
-
-        for batch in 0..total_batches {
-            self.rt
-                .memset_zeros(&self.stream, &mut self.d_tally_scratch)
-                .map_err(mc_err)?;
-            self.rt
-                .memset_zeros(&self.stream, &mut d_leaked_f64)
-                .map_err(mc_err)?;
-            self.rt
-                .memset_zeros(&self.stream, &mut d_absorbed_f64)
-                .map_err(mc_err)?;
-            self.rt
-                .memset_zeros(&self.stream, &mut d_fission_f64)
-                .map_err(mc_err)?;
-            self.rt
-                .memset_zeros(&self.stream, &mut self.d_secondaries)
-                .map_err(mc_err)?;
-
-            let batch_base = batch
-                .saturating_mul(ctx.config.histories_per_batch)
-                .saturating_mul(HISTORY_RNG_STRIDE);
-            let seed_grid = n_hist_u32.div_ceil(DEFAULT_BLOCK_DIM);
-            GpuLaunch::new(
-                &self.stream,
-                &self.kernels.seed_source_bank,
-                desc_of("seed_source_bank").map_err(mc_err)?,
-            )
-            .mut_f64(&mut self.bank.x, n_hist)
-            .mut_f64(&mut self.bank.y, n_hist)
-            .mut_f64(&mut self.bank.z, n_hist)
-            .mut_f64(&mut self.bank.u, n_hist)
-            .mut_f64(&mut self.bank.v, n_hist)
-            .mut_f64(&mut self.bank.w, n_hist)
-            .mut_f64(&mut self.bank.energy, n_hist)
-            .mut_f64(&mut self.bank.weight, n_hist)
-            .mut_u32(&mut self.bank.cell, n_hist)
-            .mut_u32(&mut self.bank.mat, n_hist)
-            .mut_u64(&mut self.bank.rng_base, n_hist)
-            .mut_u64(&mut self.bank.rng_stride, n_hist)
-            .mut_u64(&mut self.bank.rng_ctr, n_hist)
-            .mut_u32(&mut self.d_history_id, n_hist)
-            .mut_u32(&mut self.d_crossings, n_hist)
-            .mut_u32(&mut self.d_collisions, n_hist)
-            .mut_u32(&mut self.d_route, n_hist)
-            .mut_u32(&mut self.d_queue_a, n_hist)
-            .const_f64(&d_surf, geom.surf_params.len())
-            .const_u32(&d_cmat, geom.cell_mats.len())
-            .mut_u32(&mut self.d_status, n_hist)
-            .f64(&src_x)
-            .f64(&src_y)
-            .f64(&src_z)
-            .f64(&src_u)
-            .f64(&src_v)
-            .f64(&src_w)
-            .f64(&src_e)
-            .u64(&seed)
-            .u64(&batch_base)
-            .u64(&HISTORY_RNG_STRIDE)
-            .u32(&src_kind)
-            .u32(&geom.geom_kind)
-            .u32(&geom.n_surf)
-            .u32(&n_sbuf_u32)
-            .u32(&n_cells_u32)
-            .u32(&n_hist_u32)
-            .launch_1d(seed_grid, DEFAULT_BLOCK_DIM)
-            .map_err(mc_err)?;
-
-            let mut batch_rounds = 0_u64;
-            let mut n_active = n_hist_u32;
-            let mut active_a = true;
-            while n_active > 0 {
-                if batch_rounds >= MAX_BATCH_ROUNDS {
-                    self.check_status(n_hist, "fixed_source_round_cap")?;
-                    return Err(McTransportError::History(format!(
-                        "GPU batch exceeded {MAX_BATCH_ROUNDS} rounds \
-                         with {n_active} active"
-                    )));
-                }
-                batch_rounds = batch_rounds.saturating_add(1);
-                if sort_stride != 0
-                    && n_active >= DEFAULT_BLOCK_DIM
-                    && (batch_rounds - 1).is_multiple_of(sort_stride)
-                {
-                    self.sort_active_queue_by_energy(
-                        active_a,
-                        n_active,
-                        n_hist,
-                        ln_e_min_sort,
-                        inv_dln_16,
-                    )?;
-                }
-                let n_act = usize::try_from(n_active)
-                    .map_err(|_| McTransportError::History("active overflow".into()))?;
-                let grid_dim = n_active.div_ceil(DEFAULT_BLOCK_DIM);
-                let (q_in, q_out) = if active_a {
-                    (&self.d_queue_a, &mut self.d_queue_b)
-                } else {
-                    (&self.d_queue_b, &mut self.d_queue_a)
-                };
-
-                if let Some((d_ho, ln_min, inv_dln, n_bins)) = &d_hash {
-                    GpuLaunch::new(
-                        &self.stream,
-                        &self.kernels.xs_lookup_hashed,
-                        desc_of("xs_lookup_hashed").map_err(mc_err)?,
-                    )
-                    .const_u32(q_in, n_act)
-                    .const_f64(&self.bank.energy, n_hist)
-                    .const_u32(&self.bank.mat, n_hist)
-                    .const_f64(&d_grid, nd.union_grid.len())
-                    .const_u32(d_ho, d_ho.len())
-                    .const_f64(&d_mst, nd.mat_sigma_t.len())
-                    .const_f64(&d_msa, nd.mat_sigma_a.len())
-                    .const_f64(&d_msf, nd.mat_sigma_f.len())
-                    .mut_f64(&mut self.d_sigma_t, n_hist)
-                    .mut_f64(&mut self.d_sigma_a, n_hist)
-                    .mut_f64(&mut self.d_sigma_f, n_hist)
-                    .mut_u32(&mut self.d_lo, n_hist)
-                    .mut_f64(&mut self.d_t, n_hist)
-                    .mut_u32(q_out, n_act)
-                    .mut_u32(&mut self.d_status, n_hist)
-                    .f64(ln_min)
-                    .f64(inv_dln)
-                    .u32(n_bins)
-                    .u32(&n_grid_u32)
-                    .u32(&n_mats_u32)
-                    .u32(&n_hist_u32)
-                    .u32(&n_active)
-                    .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                    .map_err(mc_err)?;
-                } else {
-                    GpuLaunch::new(
-                        &self.stream,
-                        &self.kernels.xs_lookup,
-                        desc_of("xs_lookup").map_err(mc_err)?,
-                    )
-                    .const_u32(q_in, n_act)
-                    .const_f64(&self.bank.energy, n_hist)
-                    .const_u32(&self.bank.mat, n_hist)
-                    .const_f64(&d_grid, nd.union_grid.len())
-                    .const_f64(&d_mst, nd.mat_sigma_t.len())
-                    .const_f64(&d_msa, nd.mat_sigma_a.len())
-                    .const_f64(&d_msf, nd.mat_sigma_f.len())
-                    .mut_f64(&mut self.d_sigma_t, n_hist)
-                    .mut_f64(&mut self.d_sigma_a, n_hist)
-                    .mut_f64(&mut self.d_sigma_f, n_hist)
-                    .mut_u32(&mut self.d_lo, n_hist)
-                    .mut_f64(&mut self.d_t, n_hist)
-                    .mut_u32(q_out, n_act)
-                    .mut_u32(&mut self.d_status, n_hist)
-                    .u32(&n_grid_u32)
-                    .u32(&n_mats_u32)
-                    .u32(&n_hist_u32)
-                    .u32(&n_active)
-                    .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                    .map_err(mc_err)?;
-                }
-
-                GpuLaunch::new(
-                    &self.stream,
-                    &self.kernels.geom_distance_csg,
-                    desc_of("geom_distance_csg").map_err(mc_err)?,
-                )
-                .const_u32(q_in, n_act)
-                .const_f64(&self.bank.x, n_hist)
-                .const_f64(&self.bank.y, n_hist)
-                .const_f64(&self.bank.z, n_hist)
-                .const_f64(&self.bank.u, n_hist)
-                .const_f64(&self.bank.v, n_hist)
-                .const_f64(&self.bank.w, n_hist)
-                .const_u32(&self.bank.cell, n_hist)
-                .const_u32(&self.d_lo, n_hist)
-                .const_f64(&self.d_t, n_hist)
-                .const_f64(&d_surf, geom.surf_params.len())
-                .const_f64(&d_maj, nd.majorant_grid.len())
-                .mut_f64(&mut self.d_dist_b, n_hist)
-                .mut_u8(&mut self.d_hit_sense, n_hist)
-                .mut_u32(&mut self.d_hit_surface, n_hist)
-                .mut_u8(&mut self.d_zone, n_hist)
-                .mut_f64(&mut self.d_sigma_maj, n_hist)
-                .mut_u32(&mut self.d_status, n_hist)
-                .u32(&geom.geom_kind)
-                .u32(&geom.n_surf)
-                .u32(&n_sbuf_u32)
-                .u32(&n_grid_u32)
-                .u32(&n_hist_u32)
-                .u32(&n_active)
-                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                .map_err(mc_err)?;
-
-                let n_mg_u32 = u32_of(nd.mat_sigma_t.len(), "n_mat_grid")?;
-                GpuLaunch::new(
-                    &self.stream,
-                    &self.kernels.advance_track_and_tally,
-                    desc_of("advance_track_and_tally").map_err(mc_err)?,
-                )
-                .const_u32(q_in, n_act)
-                .mut_f64(&mut self.bank.x, n_hist)
-                .mut_f64(&mut self.bank.y, n_hist)
-                .mut_f64(&mut self.bank.z, n_hist)
-                .const_f64(&self.bank.u, n_hist)
-                .const_f64(&self.bank.v, n_hist)
-                .const_f64(&self.bank.w, n_hist)
-                .const_f64(&self.bank.weight, n_hist)
-                .const_u32(&self.bank.cell, n_hist)
-                .mut_u32(&mut self.bank.mat, n_hist)
-                .const_u64(&self.bank.rng_base, n_hist)
-                .const_u64(&self.bank.rng_stride, n_hist)
-                .mut_u64(&mut self.bank.rng_ctr, n_hist)
-                .const_u32(&self.d_history_id, n_hist)
-                .const_u8(&self.d_zone, n_hist)
-                .mut_f64(&mut self.d_sigma_t, n_hist)
-                .mut_f64(&mut self.d_sigma_a, n_hist)
-                .mut_f64(&mut self.d_sigma_f, n_hist)
-                .const_f64(&self.d_sigma_maj, n_hist)
-                .const_f64(&self.d_dist_b, n_hist)
-                .const_u32(&self.d_lo, n_hist)
-                .const_f64(&self.d_t, n_hist)
-                .const_f64(&d_mst, nd.mat_sigma_t.len())
-                .const_f64(&d_msa, nd.mat_sigma_a.len())
-                .const_f64(&d_msf, nd.mat_sigma_f.len())
-                .const_f64(&d_hex, 7)
-                .const_u32(&d_tkind, nd.tally_kind.len())
-                .const_u32(&d_tcell, nd.tally_cell.len())
-                .const_f64(&d_txs, nd.mat_tally_xs.len())
-                .mut_f64(&mut self.d_tally_scratch, scratch_len)
-                .mut_f64(&mut self.d_flight_dist, n_hist)
-                .mut_u32(&mut self.d_route, n_hist)
-                .mut_u32(&mut self.d_status, n_hist)
-                .u64(&seed)
-                .u32(&geom.geom_kind)
-                .u32(&n_grid_u32)
-                .u32(&n_mats_u32)
-                .u32(&n_mg_u32)
-                .u32(&n_tallies_u32)
-                .u32(&n_tbuf_u32)
-                .u32(&n_txs_u32)
-                .u32(&n_hist_u32)
-                .u32(&scratch_u32)
-                .u32(&n_hist_u32)
-                .u32(&n_active)
-                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                .map_err(mc_err)?;
-
-                GpuLaunch::new(
-                    &self.stream,
-                    &self.kernels.surface_cross_csg,
-                    desc_of("surface_cross_csg").map_err(mc_err)?,
-                )
-                .const_u32(q_in, n_act)
-                .mut_f64(&mut self.bank.x, n_hist)
-                .mut_f64(&mut self.bank.y, n_hist)
-                .mut_f64(&mut self.bank.z, n_hist)
-                .const_f64(&self.bank.u, n_hist)
-                .const_f64(&self.bank.v, n_hist)
-                .const_f64(&self.bank.w, n_hist)
-                .const_f64(&self.bank.weight, n_hist)
-                .mut_u32(&mut self.bank.cell, n_hist)
-                .mut_u32(&mut self.bank.mat, n_hist)
-                .const_u32(&self.d_history_id, n_hist)
-                .mut_u32(&mut self.d_crossings, n_hist)
-                .mut_u32(&mut self.d_route, n_hist)
-                .const_f64(&self.d_dist_b, n_hist)
-                .const_u8(&self.d_hit_sense, n_hist)
-                .const_u32(&self.d_hit_surface, n_hist)
-                .const_f64(&d_surf, geom.surf_params.len())
-                .const_u32(&d_cmat, geom.cell_mats.len())
-                .const_f64(&d_hex, 7)
-                .const_u32(&d_tkind, nd.tally_kind.len())
-                .const_u32(&d_tcell, nd.tally_cell.len())
-                .const_u32(&d_tsurf, nd.tally_surface.len())
-                .mut_f64(&mut self.d_tally_scratch, scratch_len)
-                .mut_f64(&mut d_leaked_f64, n_hist)
-                .mut_u32(&mut self.d_status, n_hist)
-                .u32(&geom.geom_kind)
-                .u32(&geom.n_surf)
-                .u32(&n_sbuf_u32)
-                .u32(&n_cells_u32)
-                .u32(&n_tallies_u32)
-                .u32(&n_tbuf_u32)
-                .u32(&n_hist_u32)
-                .u32(&scratch_u32)
-                .u32(&n_hist_u32)
-                .u32(&n_active)
-                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                .map_err(mc_err)?;
-
-                let zero_nu = 0.0_f64;
-                let (coll_q, coll_n, coll_grid) =
-                    if n_active >= COLLISION_COMPACT_MIN_ACTIVE {
-                        GpuLaunch::new(
-                            &self.stream,
-                            &self.kernels.build_collision_flags,
-                            desc_of("build_collision_flags").map_err(mc_err)?,
-                        )
-                        .const_u32(q_in, n_act)
-                        .const_u32(&self.d_route, n_hist)
-                        .mut_u8(&mut self.d_keep_flags, n_act)
-                        .u32(&n_hist_u32)
-                        .u32(&n_active)
-                        .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                        .map_err(mc_err)?;
-                        let nc = self
-                            .compact_ws
-                            .compact_device(
-                                &self.rt,
-                                &self.stream,
-                                q_in,
-                                &self.d_keep_flags,
-                                &mut self.d_coll_queue,
-                                n_act,
-                            )
-                            .map_err(mc_err)?;
-                        (&self.d_coll_queue, nc, nc.div_ceil(DEFAULT_BLOCK_DIM))
-                    } else {
-                        (q_in, n_active, grid_dim)
-                    };
-                if coll_n > 0 {
-                    let coll_act = usize::try_from(coll_n).map_err(|_| {
-                        McTransportError::History("coll active overflow".into())
-                    })?;
-                    GpuLaunch::new(
-                        &self.stream,
-                        &self.kernels.collision_ce,
-                        desc_of("collision_ce").map_err(mc_err)?,
-                    )
-                    .const_u32(coll_q, coll_act)
-                    .mut_f64(&mut self.bank.u, n_hist)
-                    .mut_f64(&mut self.bank.v, n_hist)
-                    .mut_f64(&mut self.bank.w, n_hist)
-                    .mut_f64(&mut self.bank.energy, n_hist)
-                    .const_u32(&self.bank.mat, n_hist)
-                    .const_u64(&self.bank.rng_base, n_hist)
-                    .const_u64(&self.bank.rng_stride, n_hist)
-                    .mut_u64(&mut self.bank.rng_ctr, n_hist)
-                    .const_u32(&self.d_history_id, n_hist)
-                    .mut_u32(&mut self.d_collisions, n_hist)
-                    .mut_u32(&mut self.d_route, n_hist)
-                    .const_f64(&self.d_sigma_t, n_hist)
-                    .const_f64(&self.d_sigma_a, n_hist)
-                    .const_f64(&self.d_sigma_f, n_hist)
-                    .const_u32(&self.d_lo, n_hist)
-                    .const_f64(&self.d_t, n_hist)
-                    .const_f64(&d_awr, nd.n_mats)
-                    .const_f64(&d_wa, nd.n_mats)
-                    .const_f64(&d_wb, nd.n_mats)
-                    .const_f64(&d_mnu, nd.mat_nu.len())
-                    .mut_u32(&mut self.d_secondaries, n_hist)
-                    .mut_f64(&mut self.d_fission_e, n_hist)
-                    .mut_f64(&mut d_fission_f64, n_hist)
-                    .mut_f64(&mut d_absorbed_f64, n_hist)
-                    .mut_u32(&mut self.d_status, n_hist)
-                    .f64(&zero_nu)
-                    .f64(&e_min)
-                    .f64(&e_max)
-                    .u64(&seed)
-                    .u32(&phys_u32)
-                    .u32(&n_grid_u32)
-                    .u32(&n_mats_u32)
-                    .u32(&n_mg_u32)
-                    .u32(&n_hist_u32)
-                    .u32(&n_hist_u32)
-                    .u32(&coll_n)
-                    .launch_1d(coll_grid, DEFAULT_BLOCK_DIM)
-                    .map_err(mc_err)?;
-                }
-
-                GpuLaunch::new(
-                    &self.stream,
-                    &self.kernels.build_round_flags,
-                    desc_of("build_round_flags").map_err(mc_err)?,
-                )
-                .const_u32(q_in, n_act)
-                .const_u32(&self.d_route, n_hist)
-                .mut_u8(&mut self.d_keep_flags, n_act)
-                .u32(&n_hist_u32)
-                .u32(&n_active)
-                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                .map_err(mc_err)?;
-
-                n_active = self
-                    .compact_ws
-                    .compact_device(
-                        &self.rt,
-                        &self.stream,
-                        q_in,
-                        &self.d_keep_flags,
-                        q_out,
-                        n_act,
-                    )
-                    .map_err(mc_err)?;
-                active_a = !active_a;
-                total_rounds = total_rounds.saturating_add(1);
-            }
-
-            self.check_status(n_hist, "fixed_source_batch")?;
-            self.compact_ws
-                .check_last_compact_status(&self.rt, &self.stream, n_hist)
-                .map_err(mc_err)?;
-
-            let red_vals = self
-                .reduce_ws
-                .reduce_device_tallies(
-                    &self.rt,
-                    &self.stream,
-                    &self.d_tally_scratch,
-                    n_hist,
-                    nd.n_tallies.max(1),
-                )
-                .map_err(mc_err)?
-                .to_vec();
-            let leaked_sum = self
-                .reduce_ws
-                .reduce_device_tallies(&self.rt, &self.stream, &d_leaked_f64, n_hist, 1)
-                .map_err(mc_err)?[0];
-            let absorbed_sum = self
-                .reduce_ws
-                .reduce_device_tallies(&self.rt, &self.stream, &d_absorbed_f64, n_hist, 1)
-                .map_err(mc_err)?[0];
-
-            if batch >= u64::from(ctx.config.inactive_batches) {
-                active_histories =
-                    active_histories.saturating_add(ctx.config.histories_per_batch);
-                #[allow(
-                    clippy::as_conversions,
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "exact integer counts summed in f64 fit u64"
-                )]
-                {
-                    active_leaked =
-                        active_leaked.saturating_add(leaked_sum.round() as u64);
-                    active_absorbed =
-                        active_absorbed.saturating_add(absorbed_sum.round() as u64);
-                }
-                let mut scores = Vec::with_capacity(nd.n_tallies);
-                for val in red_vals.iter().take(nd.n_tallies) {
-                    scores.push(*val / norm);
-                }
-                batch_tally.record_batch(&scores)?;
-            }
-        }
-
-        let wall_s = t_start.elapsed().as_secs_f64().max(1.0e-9);
-        let leakage_fraction = if active_histories == 0 {
-            0.0
-        } else {
-            count_to_f64(active_leaked) / count_to_f64(active_histories)
-        };
-        Ok(GpuFixedSourceRun {
-            summary: FixedSourceSummary {
-                histories: active_histories,
-                leaked: active_leaked,
-                absorbed: active_absorbed,
-                leakage_fraction,
-                tallies: batch_tally.summarize(),
-            },
-            wall_s,
-            active_particles_per_s: count_to_f64(active_histories) / wall_s,
-            total_rounds,
-        })
-    }
-
-    /// Executes the persistent zero-host-copy power-iteration `k_eff`
-    /// eigenvalue loop with on-device prefix scan and fission-bank resampling.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`McTransportError::History`] on capacity overflow, empty
-    /// production bank, unsupported geometry, or CUDA failure.
-    #[allow(
-        clippy::too_many_lines,
-        clippy::too_many_arguments,
-        reason = "single flat GPU eigenvalue driver avoids per-batch host staging"
-    )]
-    pub fn run_eigenvalue(
-        &mut self,
-        ctx: &TransportContext,
-        regions: Option<&RegionMap>,
-        woodcock_zone: Option<&SpxWoodcockPinZone>,
-        ce_mats: Option<&[CeMaterialData]>,
-        fission: &FissionModel,
-        eig_cfg: EigenvalueConfig,
-        total_batches: u64,
-        inactive_batches: u64,
-        opts: &EventRunOptions,
-        physics_mode: PhysicsMode,
-    ) -> Result<GpuEigenvalueRun, McTransportError> {
-        let _ = eig_cfg;
-        ctx.config.validate()?;
-        let n_hist = usize::try_from(ctx.config.histories_per_batch)
-            .map_err(|_| McTransportError::History("histories overflow usize".into()))?;
-        if n_hist > self.max_histories || total_batches == 0 {
-            return Err(McTransportError::History(
-                "invalid batch count or histories exceed GPU capacity".into(),
-            ));
-        }
-        let geom = GpuGeometrySpec::from_geometry(
-            &ctx.geometry,
-            regions,
-            woodcock_zone,
-            &ctx.materials,
-        )?;
-        let nd = GpuNuclearData::build(&ctx.materials, &ctx.tables, ce_mats, &[])?;
-        let t_start = Instant::now();
-        let enc_src = encode_source(&ctx.source)?;
-        let (src_kind, src_x, src_y, src_z, src_u, src_v, src_w, src_e) = (
-            enc_src.kind,
-            enc_src.x,
-            enc_src.y,
-            enc_src.z,
-            enc_src.u,
-            enc_src.v,
-            enc_src.w,
-            enc_src.energy,
-        );
-
         let d_surf = self
             .rt
             .htod(&self.stream, &geom.surf_params)
@@ -1649,15 +994,12 @@ impl GpuTransportEngine {
         let n_mg_u32 = u32_of(nd.mat_sigma_t.len(), "n_mat_grid")?;
         let n_cells_u32 = u32_of(geom.cell_mats.len(), "n_cells")?;
         let n_sbuf_u32 = u32_of(geom.surf_params.len(), "n_surf_buf")?;
-        let n_blocks = n_hist_u32.div_ceil(DEFAULT_BLOCK_DIM);
         let e_min = nd.union_grid.first().copied().unwrap_or(1.0e-5);
         let e_max = nd.union_grid.last().copied().unwrap_or(2.0e7);
         let ln_e_min_sort = e_min.max(1.0e-30).ln();
         let ln_e_span = (e_max.max(e_min * 1.001).ln() - ln_e_min_sort).max(1.0e-9);
         let inv_dln_16 = 16.0 / ln_e_span;
-        let nu = fission.nu();
         let phys_u32 = u32::from(physics_mode == PhysicsMode::ContinuousEnergy);
-        let seed = ctx.config.seed;
         let xs_bytes = (nd.union_grid.len()
             + nd.mat_sigma_t.len()
             + nd.mat_sigma_a.len()
@@ -1675,6 +1017,676 @@ impl GpuTransportEngine {
                 _ => 0,
             };
 
+        Ok(UploadedGpuModel {
+            geom,
+            nd,
+            d_surf,
+            d_cmat,
+            d_hex,
+            d_grid,
+            d_mst,
+            d_msa,
+            d_msf,
+            d_maj,
+            d_awr,
+            d_wa,
+            d_wb,
+            d_mnu,
+            d_tkind,
+            d_tcell,
+            d_tsurf,
+            d_txs,
+            d_hash,
+            n_hist,
+            n_hist_u32,
+            n_grid_u32,
+            n_mats_u32,
+            n_mg_u32,
+            n_cells_u32,
+            n_sbuf_u32,
+            e_min,
+            e_max,
+            ln_e_min_sort,
+            inv_dln_16,
+            phys_u32,
+            sort_stride,
+            seed: ctx.config.seed,
+        })
+    }
+
+    fn launch_seed_source_bank(
+        &mut self,
+        model: &UploadedGpuModel,
+        enc_src: &EncodedSource,
+        batch_base: u64,
+    ) -> Result<(), McTransportError> {
+        let seed_grid = model.n_hist_u32.div_ceil(DEFAULT_BLOCK_DIM);
+        GpuLaunch::new(
+            &self.stream,
+            &self.kernels.seed_source_bank,
+            desc_of("seed_source_bank").map_err(mc_err)?,
+        )
+        .mut_f64(&mut self.bank.x, model.n_hist)
+        .mut_f64(&mut self.bank.y, model.n_hist)
+        .mut_f64(&mut self.bank.z, model.n_hist)
+        .mut_f64(&mut self.bank.u, model.n_hist)
+        .mut_f64(&mut self.bank.v, model.n_hist)
+        .mut_f64(&mut self.bank.w, model.n_hist)
+        .mut_f64(&mut self.bank.energy, model.n_hist)
+        .mut_f64(&mut self.bank.weight, model.n_hist)
+        .mut_u32(&mut self.bank.cell, model.n_hist)
+        .mut_u32(&mut self.bank.mat, model.n_hist)
+        .mut_u64(&mut self.bank.rng_base, model.n_hist)
+        .mut_u64(&mut self.bank.rng_stride, model.n_hist)
+        .mut_u64(&mut self.bank.rng_ctr, model.n_hist)
+        .mut_u32(&mut self.d_history_id, model.n_hist)
+        .mut_u32(&mut self.d_crossings, model.n_hist)
+        .mut_u32(&mut self.d_collisions, model.n_hist)
+        .mut_u32(&mut self.d_route, model.n_hist)
+        .mut_u32(&mut self.d_queue_a, model.n_hist)
+        .const_f64(&model.d_surf, model.geom.surf_params.len())
+        .const_u32(&model.d_cmat, model.geom.cell_mats.len())
+        .mut_u32(&mut self.d_status, model.n_hist)
+        .f64(&enc_src.x)
+        .f64(&enc_src.y)
+        .f64(&enc_src.z)
+        .f64(&enc_src.u)
+        .f64(&enc_src.v)
+        .f64(&enc_src.w)
+        .f64(&enc_src.energy)
+        .u64(&model.seed)
+        .u64(&batch_base)
+        .u64(&HISTORY_RNG_STRIDE)
+        .u32(&enc_src.kind)
+        .u32(&model.geom.geom_kind)
+        .u32(&model.geom.n_surf)
+        .u32(&model.n_sbuf_u32)
+        .u32(&model.n_cells_u32)
+        .u32(&model.n_hist_u32)
+        .launch_1d(seed_grid, DEFAULT_BLOCK_DIM)
+        .map_err(mc_err)
+    }
+
+    #[allow(
+        clippy::too_many_lines,
+        clippy::too_many_arguments,
+        reason = "shared flat GPU event-loop driver avoids per-round wrapper overhead"
+    )]
+    fn run_batch_event_loop(
+        &mut self,
+        model: &UploadedGpuModel,
+        tallies: &EventLoopTallies,
+        d_leaked_f64: &mut CudaSlice<f64>,
+        d_absorbed_f64: &mut CudaSlice<f64>,
+        d_fission_f64: &mut CudaSlice<f64>,
+        collision_nu: f64,
+        round_cap_label: &str,
+    ) -> Result<u64, McTransportError> {
+        let n_hist = model.n_hist;
+        let mut batch_rounds = 0_u64;
+        let mut n_active = model.n_hist_u32;
+        let mut active_a = true;
+        while n_active > 0 {
+            if batch_rounds >= MAX_BATCH_ROUNDS {
+                self.check_status(n_hist, round_cap_label)?;
+                return Err(McTransportError::History(format!(
+                    "GPU batch exceeded {MAX_BATCH_ROUNDS} rounds \
+                     with {n_active} active"
+                )));
+            }
+            batch_rounds = batch_rounds.saturating_add(1);
+            if model.sort_stride != 0
+                && n_active >= DEFAULT_BLOCK_DIM
+                && (batch_rounds - 1).is_multiple_of(model.sort_stride)
+            {
+                self.sort_active_queue_by_energy(
+                    active_a,
+                    n_active,
+                    n_hist,
+                    model.ln_e_min_sort,
+                    model.inv_dln_16,
+                )?;
+            }
+            let n_act = usize::try_from(n_active)
+                .map_err(|_| McTransportError::History("active overflow".into()))?;
+            let grid_dim = n_active.div_ceil(DEFAULT_BLOCK_DIM);
+            let (q_in, q_out) = if active_a {
+                (&self.d_queue_a, &mut self.d_queue_b)
+            } else {
+                (&self.d_queue_b, &mut self.d_queue_a)
+            };
+
+            if let Some((d_ho, ln_min, inv_dln, n_bins)) = &model.d_hash {
+                GpuLaunch::new(
+                    &self.stream,
+                    &self.kernels.xs_lookup_hashed,
+                    desc_of("xs_lookup_hashed").map_err(mc_err)?,
+                )
+                .const_u32(q_in, n_act)
+                .const_f64(&self.bank.energy, n_hist)
+                .const_u32(&self.bank.mat, n_hist)
+                .const_f64(&model.d_grid, model.nd.union_grid.len())
+                .const_u32(d_ho, d_ho.len())
+                .const_f64(&model.d_mst, model.nd.mat_sigma_t.len())
+                .const_f64(&model.d_msa, model.nd.mat_sigma_a.len())
+                .const_f64(&model.d_msf, model.nd.mat_sigma_f.len())
+                .mut_f64(&mut self.d_sigma_t, n_hist)
+                .mut_f64(&mut self.d_sigma_a, n_hist)
+                .mut_f64(&mut self.d_sigma_f, n_hist)
+                .mut_u32(&mut self.d_lo, n_hist)
+                .mut_f64(&mut self.d_t, n_hist)
+                .mut_u32(q_out, n_act)
+                .mut_u32(&mut self.d_status, n_hist)
+                .f64(ln_min)
+                .f64(inv_dln)
+                .u32(n_bins)
+                .u32(&model.n_grid_u32)
+                .u32(&model.n_mats_u32)
+                .u32(&model.n_hist_u32)
+                .u32(&n_active)
+                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
+                .map_err(mc_err)?;
+            } else {
+                GpuLaunch::new(
+                    &self.stream,
+                    &self.kernels.xs_lookup,
+                    desc_of("xs_lookup").map_err(mc_err)?,
+                )
+                .const_u32(q_in, n_act)
+                .const_f64(&self.bank.energy, n_hist)
+                .const_u32(&self.bank.mat, n_hist)
+                .const_f64(&model.d_grid, model.nd.union_grid.len())
+                .const_f64(&model.d_mst, model.nd.mat_sigma_t.len())
+                .const_f64(&model.d_msa, model.nd.mat_sigma_a.len())
+                .const_f64(&model.d_msf, model.nd.mat_sigma_f.len())
+                .mut_f64(&mut self.d_sigma_t, n_hist)
+                .mut_f64(&mut self.d_sigma_a, n_hist)
+                .mut_f64(&mut self.d_sigma_f, n_hist)
+                .mut_u32(&mut self.d_lo, n_hist)
+                .mut_f64(&mut self.d_t, n_hist)
+                .mut_u32(q_out, n_act)
+                .mut_u32(&mut self.d_status, n_hist)
+                .u32(&model.n_grid_u32)
+                .u32(&model.n_mats_u32)
+                .u32(&model.n_hist_u32)
+                .u32(&n_active)
+                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
+                .map_err(mc_err)?;
+            }
+
+            GpuLaunch::new(
+                &self.stream,
+                &self.kernels.geom_distance_csg,
+                desc_of("geom_distance_csg").map_err(mc_err)?,
+            )
+            .const_u32(q_in, n_act)
+            .const_f64(&self.bank.x, n_hist)
+            .const_f64(&self.bank.y, n_hist)
+            .const_f64(&self.bank.z, n_hist)
+            .const_f64(&self.bank.u, n_hist)
+            .const_f64(&self.bank.v, n_hist)
+            .const_f64(&self.bank.w, n_hist)
+            .const_u32(&self.bank.cell, n_hist)
+            .const_u32(&self.d_lo, n_hist)
+            .const_f64(&self.d_t, n_hist)
+            .const_f64(&model.d_surf, model.geom.surf_params.len())
+            .const_f64(&model.d_maj, model.nd.majorant_grid.len())
+            .mut_f64(&mut self.d_dist_b, n_hist)
+            .mut_u8(&mut self.d_hit_sense, n_hist)
+            .mut_u32(&mut self.d_hit_surface, n_hist)
+            .mut_u8(&mut self.d_zone, n_hist)
+            .mut_f64(&mut self.d_sigma_maj, n_hist)
+            .mut_u32(&mut self.d_status, n_hist)
+            .u32(&model.geom.geom_kind)
+            .u32(&model.geom.n_surf)
+            .u32(&model.n_sbuf_u32)
+            .u32(&model.n_grid_u32)
+            .u32(&model.n_hist_u32)
+            .u32(&n_active)
+            .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
+            .map_err(mc_err)?;
+
+            GpuLaunch::new(
+                &self.stream,
+                &self.kernels.advance_track_and_tally,
+                desc_of("advance_track_and_tally").map_err(mc_err)?,
+            )
+            .const_u32(q_in, n_act)
+            .mut_f64(&mut self.bank.x, n_hist)
+            .mut_f64(&mut self.bank.y, n_hist)
+            .mut_f64(&mut self.bank.z, n_hist)
+            .const_f64(&self.bank.u, n_hist)
+            .const_f64(&self.bank.v, n_hist)
+            .const_f64(&self.bank.w, n_hist)
+            .const_f64(&self.bank.weight, n_hist)
+            .const_u32(&self.bank.cell, n_hist)
+            .mut_u32(&mut self.bank.mat, n_hist)
+            .const_u64(&self.bank.rng_base, n_hist)
+            .const_u64(&self.bank.rng_stride, n_hist)
+            .mut_u64(&mut self.bank.rng_ctr, n_hist)
+            .const_u32(&self.d_history_id, n_hist)
+            .const_u8(&self.d_zone, n_hist)
+            .mut_f64(&mut self.d_sigma_t, n_hist)
+            .mut_f64(&mut self.d_sigma_a, n_hist)
+            .mut_f64(&mut self.d_sigma_f, n_hist)
+            .const_f64(&self.d_sigma_maj, n_hist)
+            .const_f64(&self.d_dist_b, n_hist)
+            .const_u32(&self.d_lo, n_hist)
+            .const_f64(&self.d_t, n_hist)
+            .const_f64(&model.d_mst, model.nd.mat_sigma_t.len())
+            .const_f64(&model.d_msa, model.nd.mat_sigma_a.len())
+            .const_f64(&model.d_msf, model.nd.mat_sigma_f.len())
+            .const_f64(&model.d_hex, 7)
+            .const_u32(&model.d_tkind, tallies.tkind_len)
+            .const_u32(&model.d_tcell, tallies.tcell_len)
+            .const_f64(&model.d_txs, model.nd.mat_tally_xs.len())
+            .mut_f64(&mut self.d_tally_scratch, tallies.scratch_len)
+            .mut_f64(&mut self.d_flight_dist, n_hist)
+            .mut_u32(&mut self.d_route, n_hist)
+            .mut_u32(&mut self.d_status, n_hist)
+            .u64(&model.seed)
+            .u32(&model.geom.geom_kind)
+            .u32(&model.n_grid_u32)
+            .u32(&model.n_mats_u32)
+            .u32(&model.n_mg_u32)
+            .u32(&tallies.n_tallies_u32)
+            .u32(&tallies.n_tbuf_u32)
+            .u32(&tallies.n_txs_u32)
+            .u32(&model.n_hist_u32)
+            .u32(&tallies.scratch_u32)
+            .u32(&model.n_hist_u32)
+            .u32(&n_active)
+            .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
+            .map_err(mc_err)?;
+
+            GpuLaunch::new(
+                &self.stream,
+                &self.kernels.surface_cross_csg,
+                desc_of("surface_cross_csg").map_err(mc_err)?,
+            )
+            .const_u32(q_in, n_act)
+            .mut_f64(&mut self.bank.x, n_hist)
+            .mut_f64(&mut self.bank.y, n_hist)
+            .mut_f64(&mut self.bank.z, n_hist)
+            .const_f64(&self.bank.u, n_hist)
+            .const_f64(&self.bank.v, n_hist)
+            .const_f64(&self.bank.w, n_hist)
+            .const_f64(&self.bank.weight, n_hist)
+            .mut_u32(&mut self.bank.cell, n_hist)
+            .mut_u32(&mut self.bank.mat, n_hist)
+            .const_u32(&self.d_history_id, n_hist)
+            .mut_u32(&mut self.d_crossings, n_hist)
+            .mut_u32(&mut self.d_route, n_hist)
+            .const_f64(&self.d_dist_b, n_hist)
+            .const_u8(&self.d_hit_sense, n_hist)
+            .const_u32(&self.d_hit_surface, n_hist)
+            .const_f64(&model.d_surf, model.geom.surf_params.len())
+            .const_u32(&model.d_cmat, model.geom.cell_mats.len())
+            .const_f64(&model.d_hex, 7)
+            .const_u32(&model.d_tkind, tallies.tkind_len)
+            .const_u32(&model.d_tcell, tallies.tcell_len)
+            .const_u32(&model.d_tsurf, tallies.tsurf_len)
+            .mut_f64(&mut self.d_tally_scratch, tallies.scratch_len)
+            .mut_f64(d_leaked_f64, n_hist)
+            .mut_u32(&mut self.d_status, n_hist)
+            .u32(&model.geom.geom_kind)
+            .u32(&model.geom.n_surf)
+            .u32(&model.n_sbuf_u32)
+            .u32(&model.n_cells_u32)
+            .u32(&tallies.n_tallies_u32)
+            .u32(&tallies.n_tbuf_u32)
+            .u32(&model.n_hist_u32)
+            .u32(&tallies.scratch_u32)
+            .u32(&model.n_hist_u32)
+            .u32(&n_active)
+            .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
+            .map_err(mc_err)?;
+
+            let (coll_q, coll_n, coll_grid) = if n_active >= COLLISION_COMPACT_MIN_ACTIVE
+            {
+                GpuLaunch::new(
+                    &self.stream,
+                    &self.kernels.build_collision_flags,
+                    desc_of("build_collision_flags").map_err(mc_err)?,
+                )
+                .const_u32(q_in, n_act)
+                .const_u32(&self.d_route, n_hist)
+                .mut_u8(&mut self.d_keep_flags, n_act)
+                .u32(&model.n_hist_u32)
+                .u32(&n_active)
+                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
+                .map_err(mc_err)?;
+                let nc = self
+                    .compact_ws
+                    .compact_device(
+                        &self.rt,
+                        &self.stream,
+                        q_in,
+                        &self.d_keep_flags,
+                        &mut self.d_coll_queue,
+                        n_act,
+                    )
+                    .map_err(mc_err)?;
+                (&self.d_coll_queue, nc, nc.div_ceil(DEFAULT_BLOCK_DIM))
+            } else {
+                (q_in, n_active, grid_dim)
+            };
+            if coll_n > 0 {
+                let coll_act = usize::try_from(coll_n).map_err(|_| {
+                    McTransportError::History("coll active overflow".into())
+                })?;
+                GpuLaunch::new(
+                    &self.stream,
+                    &self.kernels.collision_ce,
+                    desc_of("collision_ce").map_err(mc_err)?,
+                )
+                .const_u32(coll_q, coll_act)
+                .mut_f64(&mut self.bank.u, n_hist)
+                .mut_f64(&mut self.bank.v, n_hist)
+                .mut_f64(&mut self.bank.w, n_hist)
+                .mut_f64(&mut self.bank.energy, n_hist)
+                .const_u32(&self.bank.mat, n_hist)
+                .const_u64(&self.bank.rng_base, n_hist)
+                .const_u64(&self.bank.rng_stride, n_hist)
+                .mut_u64(&mut self.bank.rng_ctr, n_hist)
+                .const_u32(&self.d_history_id, n_hist)
+                .mut_u32(&mut self.d_collisions, n_hist)
+                .mut_u32(&mut self.d_route, n_hist)
+                .const_f64(&self.d_sigma_t, n_hist)
+                .const_f64(&self.d_sigma_a, n_hist)
+                .const_f64(&self.d_sigma_f, n_hist)
+                .const_u32(&self.d_lo, n_hist)
+                .const_f64(&self.d_t, n_hist)
+                .const_f64(&model.d_awr, model.nd.n_mats)
+                .const_f64(&model.d_wa, model.nd.n_mats)
+                .const_f64(&model.d_wb, model.nd.n_mats)
+                .const_f64(&model.d_mnu, model.nd.mat_nu.len())
+                .mut_u32(&mut self.d_secondaries, n_hist)
+                .mut_f64(&mut self.d_fission_e, n_hist)
+                .mut_f64(d_fission_f64, n_hist)
+                .mut_f64(d_absorbed_f64, n_hist)
+                .mut_u32(&mut self.d_status, n_hist)
+                .f64(&collision_nu)
+                .f64(&model.e_min)
+                .f64(&model.e_max)
+                .u64(&model.seed)
+                .u32(&model.phys_u32)
+                .u32(&model.n_grid_u32)
+                .u32(&model.n_mats_u32)
+                .u32(&model.n_mg_u32)
+                .u32(&model.n_hist_u32)
+                .u32(&model.n_hist_u32)
+                .u32(&coll_n)
+                .launch_1d(coll_grid, DEFAULT_BLOCK_DIM)
+                .map_err(mc_err)?;
+            }
+
+            GpuLaunch::new(
+                &self.stream,
+                &self.kernels.build_round_flags,
+                desc_of("build_round_flags").map_err(mc_err)?,
+            )
+            .const_u32(q_in, n_act)
+            .const_u32(&self.d_route, n_hist)
+            .mut_u8(&mut self.d_keep_flags, n_act)
+            .u32(&model.n_hist_u32)
+            .u32(&n_active)
+            .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
+            .map_err(mc_err)?;
+
+            n_active = self
+                .compact_ws
+                .compact_device(
+                    &self.rt,
+                    &self.stream,
+                    q_in,
+                    &self.d_keep_flags,
+                    q_out,
+                    n_act,
+                )
+                .map_err(mc_err)?;
+            active_a = !active_a;
+        }
+        Ok(batch_rounds)
+    }
+
+    /// Executes the persistent zero-host-copy fixed-source event loop.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McTransportError::History`] on capacity overflow, unsupported
+    /// geometry, or CUDA kernel failure.
+    #[allow(
+        clippy::too_many_lines,
+        clippy::too_many_arguments,
+        reason = "single flat GPU transport driver avoids per-round wrapper overhead"
+    )]
+    pub fn run_fixed_source(
+        &mut self,
+        ctx: &TransportContext,
+        regions: Option<&RegionMap>,
+        woodcock_zone: Option<&SpxWoodcockPinZone>,
+        tallies: &[TallyRequest],
+        ce_mats: Option<&[CeMaterialData]>,
+        opts: &EventRunOptions,
+        physics_mode: PhysicsMode,
+    ) -> Result<GpuFixedSourceRun, McTransportError> {
+        ctx.config.validate()?;
+        let n_hist = usize::try_from(ctx.config.histories_per_batch)
+            .map_err(|_| McTransportError::History("histories overflow usize".into()))?;
+        if n_hist > self.max_histories || tallies.len() > self.max_tallies {
+            return Err(McTransportError::History(
+                "batch size or tally count exceeds GpuTransportEngine capacity".into(),
+            ));
+        }
+        let t_start = Instant::now();
+        let enc_src = encode_source(&ctx.source)?;
+        let model = self.upload_gpu_model(
+            ctx,
+            regions,
+            woodcock_zone,
+            tallies,
+            ce_mats,
+            n_hist,
+            opts,
+            physics_mode,
+        )?;
+        let n_red_slots = model.nd.n_tallies + 3;
+        let scratch_len = n_red_slots * n_hist;
+        let tally_args = EventLoopTallies {
+            tkind_len: model.nd.tally_kind.len(),
+            tcell_len: model.nd.tally_cell.len(),
+            tsurf_len: model.nd.tally_surface.len(),
+            scratch_len,
+            n_tallies_u32: u32_of(model.nd.n_tallies, "n_tallies")?,
+            n_tbuf_u32: u32_of(model.nd.tally_kind.len(), "n_tallies_buf")?,
+            n_txs_u32: u32_of(model.nd.mat_tally_xs.len(), "n_tally_xs")?,
+            scratch_u32: u32_of(scratch_len, "scratch_len")?,
+        };
+
+        let mut batch_tally = BatchTally::default();
+        for req in tallies {
+            batch_tally.register(req)?;
+        }
+        let total_batches =
+            u64::from(ctx.config.inactive_batches) + u64::from(ctx.config.active_batches);
+        let norm = count_to_f64(ctx.config.histories_per_batch);
+        let mut active_histories = 0_u64;
+        let mut active_leaked = 0_u64;
+        let mut active_absorbed = 0_u64;
+        let mut total_rounds = 0_u64;
+        let mut d_leaked_f64 = self
+            .rt
+            .alloc_zeros::<f64>(&self.stream, n_hist)
+            .map_err(mc_err)?;
+        let mut d_absorbed_f64 = self
+            .rt
+            .alloc_zeros::<f64>(&self.stream, n_hist)
+            .map_err(mc_err)?;
+        let mut d_fission_f64 = self
+            .rt
+            .alloc_zeros::<f64>(&self.stream, n_hist)
+            .map_err(mc_err)?;
+
+        for batch in 0..total_batches {
+            self.rt
+                .memset_zeros(&self.stream, &mut self.d_tally_scratch)
+                .map_err(mc_err)?;
+            self.rt
+                .memset_zeros(&self.stream, &mut d_leaked_f64)
+                .map_err(mc_err)?;
+            self.rt
+                .memset_zeros(&self.stream, &mut d_absorbed_f64)
+                .map_err(mc_err)?;
+            self.rt
+                .memset_zeros(&self.stream, &mut d_fission_f64)
+                .map_err(mc_err)?;
+            self.rt
+                .memset_zeros(&self.stream, &mut self.d_secondaries)
+                .map_err(mc_err)?;
+
+            let batch_base = batch
+                .saturating_mul(ctx.config.histories_per_batch)
+                .saturating_mul(HISTORY_RNG_STRIDE);
+            self.launch_seed_source_bank(&model, &enc_src, batch_base)?;
+            let batch_rounds = self.run_batch_event_loop(
+                &model,
+                &tally_args,
+                &mut d_leaked_f64,
+                &mut d_absorbed_f64,
+                &mut d_fission_f64,
+                0.0,
+                "fixed_source_round_cap",
+            )?;
+            total_rounds = total_rounds.saturating_add(batch_rounds);
+
+            self.check_status(n_hist, "fixed_source_batch")?;
+            self.compact_ws
+                .check_last_compact_status(&self.rt, &self.stream, n_hist)
+                .map_err(mc_err)?;
+
+            let red_vals = self
+                .reduce_ws
+                .reduce_device_tallies(
+                    &self.rt,
+                    &self.stream,
+                    &self.d_tally_scratch,
+                    n_hist,
+                    model.nd.n_tallies.max(1),
+                )
+                .map_err(mc_err)?
+                .to_vec();
+            let leaked_sum = self
+                .reduce_ws
+                .reduce_device_tallies(&self.rt, &self.stream, &d_leaked_f64, n_hist, 1)
+                .map_err(mc_err)?[0];
+            let absorbed_sum = self
+                .reduce_ws
+                .reduce_device_tallies(&self.rt, &self.stream, &d_absorbed_f64, n_hist, 1)
+                .map_err(mc_err)?[0];
+
+            if batch >= u64::from(ctx.config.inactive_batches) {
+                active_histories =
+                    active_histories.saturating_add(ctx.config.histories_per_batch);
+                #[allow(
+                    clippy::as_conversions,
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    reason = "exact integer counts summed in f64 fit u64"
+                )]
+                {
+                    active_leaked =
+                        active_leaked.saturating_add(leaked_sum.round() as u64);
+                    active_absorbed =
+                        active_absorbed.saturating_add(absorbed_sum.round() as u64);
+                }
+                let mut scores = Vec::with_capacity(model.nd.n_tallies);
+                for val in red_vals.iter().take(model.nd.n_tallies) {
+                    scores.push(*val / norm);
+                }
+                batch_tally.record_batch(&scores)?;
+            }
+        }
+
+        let wall_s = t_start.elapsed().as_secs_f64().max(1.0e-9);
+        let leakage_fraction = if active_histories == 0 {
+            0.0
+        } else {
+            count_to_f64(active_leaked) / count_to_f64(active_histories)
+        };
+        Ok(GpuFixedSourceRun {
+            summary: FixedSourceSummary {
+                histories: active_histories,
+                leaked: active_leaked,
+                absorbed: active_absorbed,
+                leakage_fraction,
+                tallies: batch_tally.summarize(),
+            },
+            wall_s,
+            active_particles_per_s: count_to_f64(active_histories) / wall_s,
+            total_rounds,
+        })
+    }
+
+    /// Executes the persistent zero-host-copy power-iteration `k_eff`
+    /// eigenvalue loop with on-device prefix scan and fission-bank resampling.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`McTransportError::History`] on capacity overflow, empty
+    /// production bank, unsupported geometry, or CUDA failure.
+    #[allow(
+        clippy::too_many_lines,
+        clippy::too_many_arguments,
+        reason = "single flat GPU eigenvalue driver avoids per-batch host staging"
+    )]
+    pub fn run_eigenvalue(
+        &mut self,
+        ctx: &TransportContext,
+        regions: Option<&RegionMap>,
+        woodcock_zone: Option<&SpxWoodcockPinZone>,
+        ce_mats: Option<&[CeMaterialData]>,
+        fission: &FissionModel,
+        eig_cfg: EigenvalueConfig,
+        total_batches: u64,
+        inactive_batches: u64,
+        opts: &EventRunOptions,
+        physics_mode: PhysicsMode,
+    ) -> Result<GpuEigenvalueRun, McTransportError> {
+        let _ = eig_cfg;
+        ctx.config.validate()?;
+        let n_hist = usize::try_from(ctx.config.histories_per_batch)
+            .map_err(|_| McTransportError::History("histories overflow usize".into()))?;
+        if n_hist > self.max_histories || total_batches == 0 {
+            return Err(McTransportError::History(
+                "invalid batch count or histories exceed GPU capacity".into(),
+            ));
+        }
+        let t_start = Instant::now();
+        let enc_src = encode_source(&ctx.source)?;
+        let model = self.upload_gpu_model(
+            ctx,
+            regions,
+            woodcock_zone,
+            &[],
+            ce_mats,
+            n_hist,
+            opts,
+            physics_mode,
+        )?;
+        let tally_args = EventLoopTallies {
+            tkind_len: 1,
+            tcell_len: 1,
+            tsurf_len: 1,
+            scratch_len: n_hist,
+            n_tallies_u32: 0,
+            n_tbuf_u32: 1,
+            n_txs_u32: model.n_mg_u32,
+            scratch_u32: model.n_hist_u32,
+        };
+        let n_blocks = model.n_hist_u32.div_ceil(DEFAULT_BLOCK_DIM);
+        let nu = fission.nu();
+
         let mut d_leaked_f64 = self
             .rt
             .alloc_zeros::<f64>(&self.stream, n_hist)
@@ -1689,57 +1701,11 @@ impl GpuTransportEngine {
             .map_err(mc_err)?;
 
         // Seed batch 0 on-device (subsequent batches resample purely on-device).
-        GpuLaunch::new(
-            &self.stream,
-            &self.kernels.seed_source_bank,
-            desc_of("seed_source_bank").map_err(mc_err)?,
-        )
-        .mut_f64(&mut self.bank.x, n_hist)
-        .mut_f64(&mut self.bank.y, n_hist)
-        .mut_f64(&mut self.bank.z, n_hist)
-        .mut_f64(&mut self.bank.u, n_hist)
-        .mut_f64(&mut self.bank.v, n_hist)
-        .mut_f64(&mut self.bank.w, n_hist)
-        .mut_f64(&mut self.bank.energy, n_hist)
-        .mut_f64(&mut self.bank.weight, n_hist)
-        .mut_u32(&mut self.bank.cell, n_hist)
-        .mut_u32(&mut self.bank.mat, n_hist)
-        .mut_u64(&mut self.bank.rng_base, n_hist)
-        .mut_u64(&mut self.bank.rng_stride, n_hist)
-        .mut_u64(&mut self.bank.rng_ctr, n_hist)
-        .mut_u32(&mut self.d_history_id, n_hist)
-        .mut_u32(&mut self.d_crossings, n_hist)
-        .mut_u32(&mut self.d_collisions, n_hist)
-        .mut_u32(&mut self.d_route, n_hist)
-        .mut_u32(&mut self.d_queue_a, n_hist)
-        .const_f64(&d_surf, geom.surf_params.len())
-        .const_u32(&d_cmat, geom.cell_mats.len())
-        .mut_u32(&mut self.d_status, n_hist)
-        .f64(&src_x)
-        .f64(&src_y)
-        .f64(&src_z)
-        .f64(&src_u)
-        .f64(&src_v)
-        .f64(&src_w)
-        .f64(&src_e)
-        .u64(&seed)
-        .u64(&0_u64)
-        .u64(&HISTORY_RNG_STRIDE)
-        .u32(&src_kind)
-        .u32(&geom.geom_kind)
-        .u32(&geom.n_surf)
-        .u32(&n_sbuf_u32)
-        .u32(&n_cells_u32)
-        .u32(&n_hist_u32)
-        .launch_1d(n_blocks, DEFAULT_BLOCK_DIM)
-        .map_err(mc_err)?;
+        self.launch_seed_source_bank(&model, &enc_src, 0)?;
 
         let mut k_history =
             Vec::with_capacity(usize::try_from(total_batches).unwrap_or(0));
         let mut total_rounds = 0_u64;
-        let zero_u32 = 0_u32;
-        let one_u32 = 1_u32;
-        let n_hist_u32_copy = n_hist_u32;
 
         for batch in 0..total_batches {
             self.rt
@@ -1755,331 +1721,16 @@ impl GpuTransportEngine {
                 .memset_zeros(&self.stream, &mut d_fission_f64)
                 .map_err(mc_err)?;
 
-            let mut batch_rounds = 0_u64;
-            let mut n_active = n_hist_u32;
-            let mut active_a = true;
-            while n_active > 0 {
-                if batch_rounds >= MAX_BATCH_ROUNDS {
-                    self.check_status(n_hist, "eigenvalue_round_cap")?;
-                    return Err(McTransportError::History(format!(
-                        "GPU batch exceeded {MAX_BATCH_ROUNDS} rounds \
-                         with {n_active} active"
-                    )));
-                }
-                batch_rounds = batch_rounds.saturating_add(1);
-                if sort_stride != 0
-                    && n_active >= DEFAULT_BLOCK_DIM
-                    && (batch_rounds - 1).is_multiple_of(sort_stride)
-                {
-                    self.sort_active_queue_by_energy(
-                        active_a,
-                        n_active,
-                        n_hist,
-                        ln_e_min_sort,
-                        inv_dln_16,
-                    )?;
-                }
-                let n_act = usize::try_from(n_active)
-                    .map_err(|_| McTransportError::History("active overflow".into()))?;
-                let grid_dim = n_active.div_ceil(DEFAULT_BLOCK_DIM);
-                let (q_in, q_out) = if active_a {
-                    (&self.d_queue_a, &mut self.d_queue_b)
-                } else {
-                    (&self.d_queue_b, &mut self.d_queue_a)
-                };
-
-                if let Some((d_ho, ln_min, inv_dln, n_bins)) = &d_hash {
-                    GpuLaunch::new(
-                        &self.stream,
-                        &self.kernels.xs_lookup_hashed,
-                        desc_of("xs_lookup_hashed").map_err(mc_err)?,
-                    )
-                    .const_u32(q_in, n_act)
-                    .const_f64(&self.bank.energy, n_hist)
-                    .const_u32(&self.bank.mat, n_hist)
-                    .const_f64(&d_grid, nd.union_grid.len())
-                    .const_u32(d_ho, d_ho.len())
-                    .const_f64(&d_mst, nd.mat_sigma_t.len())
-                    .const_f64(&d_msa, nd.mat_sigma_a.len())
-                    .const_f64(&d_msf, nd.mat_sigma_f.len())
-                    .mut_f64(&mut self.d_sigma_t, n_hist)
-                    .mut_f64(&mut self.d_sigma_a, n_hist)
-                    .mut_f64(&mut self.d_sigma_f, n_hist)
-                    .mut_u32(&mut self.d_lo, n_hist)
-                    .mut_f64(&mut self.d_t, n_hist)
-                    .mut_u32(q_out, n_act)
-                    .mut_u32(&mut self.d_status, n_hist)
-                    .f64(ln_min)
-                    .f64(inv_dln)
-                    .u32(n_bins)
-                    .u32(&n_grid_u32)
-                    .u32(&n_mats_u32)
-                    .u32(&n_hist_u32)
-                    .u32(&n_active)
-                    .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                    .map_err(mc_err)?;
-                } else {
-                    GpuLaunch::new(
-                        &self.stream,
-                        &self.kernels.xs_lookup,
-                        desc_of("xs_lookup").map_err(mc_err)?,
-                    )
-                    .const_u32(q_in, n_act)
-                    .const_f64(&self.bank.energy, n_hist)
-                    .const_u32(&self.bank.mat, n_hist)
-                    .const_f64(&d_grid, nd.union_grid.len())
-                    .const_f64(&d_mst, nd.mat_sigma_t.len())
-                    .const_f64(&d_msa, nd.mat_sigma_a.len())
-                    .const_f64(&d_msf, nd.mat_sigma_f.len())
-                    .mut_f64(&mut self.d_sigma_t, n_hist)
-                    .mut_f64(&mut self.d_sigma_a, n_hist)
-                    .mut_f64(&mut self.d_sigma_f, n_hist)
-                    .mut_u32(&mut self.d_lo, n_hist)
-                    .mut_f64(&mut self.d_t, n_hist)
-                    .mut_u32(q_out, n_act)
-                    .mut_u32(&mut self.d_status, n_hist)
-                    .u32(&n_grid_u32)
-                    .u32(&n_mats_u32)
-                    .u32(&n_hist_u32)
-                    .u32(&n_active)
-                    .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                    .map_err(mc_err)?;
-                }
-
-                GpuLaunch::new(
-                    &self.stream,
-                    &self.kernels.geom_distance_csg,
-                    desc_of("geom_distance_csg").map_err(mc_err)?,
-                )
-                .const_u32(q_in, n_act)
-                .const_f64(&self.bank.x, n_hist)
-                .const_f64(&self.bank.y, n_hist)
-                .const_f64(&self.bank.z, n_hist)
-                .const_f64(&self.bank.u, n_hist)
-                .const_f64(&self.bank.v, n_hist)
-                .const_f64(&self.bank.w, n_hist)
-                .const_u32(&self.bank.cell, n_hist)
-                .const_u32(&self.d_lo, n_hist)
-                .const_f64(&self.d_t, n_hist)
-                .const_f64(&d_surf, geom.surf_params.len())
-                .const_f64(&d_maj, nd.majorant_grid.len())
-                .mut_f64(&mut self.d_dist_b, n_hist)
-                .mut_u8(&mut self.d_hit_sense, n_hist)
-                .mut_u32(&mut self.d_hit_surface, n_hist)
-                .mut_u8(&mut self.d_zone, n_hist)
-                .mut_f64(&mut self.d_sigma_maj, n_hist)
-                .mut_u32(&mut self.d_status, n_hist)
-                .u32(&geom.geom_kind)
-                .u32(&geom.n_surf)
-                .u32(&n_sbuf_u32)
-                .u32(&n_grid_u32)
-                .u32(&n_hist_u32)
-                .u32(&n_active)
-                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                .map_err(mc_err)?;
-
-                GpuLaunch::new(
-                    &self.stream,
-                    &self.kernels.advance_track_and_tally,
-                    desc_of("advance_track_and_tally").map_err(mc_err)?,
-                )
-                .const_u32(q_in, n_act)
-                .mut_f64(&mut self.bank.x, n_hist)
-                .mut_f64(&mut self.bank.y, n_hist)
-                .mut_f64(&mut self.bank.z, n_hist)
-                .const_f64(&self.bank.u, n_hist)
-                .const_f64(&self.bank.v, n_hist)
-                .const_f64(&self.bank.w, n_hist)
-                .const_f64(&self.bank.weight, n_hist)
-                .const_u32(&self.bank.cell, n_hist)
-                .mut_u32(&mut self.bank.mat, n_hist)
-                .const_u64(&self.bank.rng_base, n_hist)
-                .const_u64(&self.bank.rng_stride, n_hist)
-                .mut_u64(&mut self.bank.rng_ctr, n_hist)
-                .const_u32(&self.d_history_id, n_hist)
-                .const_u8(&self.d_zone, n_hist)
-                .mut_f64(&mut self.d_sigma_t, n_hist)
-                .mut_f64(&mut self.d_sigma_a, n_hist)
-                .mut_f64(&mut self.d_sigma_f, n_hist)
-                .const_f64(&self.d_sigma_maj, n_hist)
-                .const_f64(&self.d_dist_b, n_hist)
-                .const_u32(&self.d_lo, n_hist)
-                .const_f64(&self.d_t, n_hist)
-                .const_f64(&d_mst, nd.mat_sigma_t.len())
-                .const_f64(&d_msa, nd.mat_sigma_a.len())
-                .const_f64(&d_msf, nd.mat_sigma_f.len())
-                .const_f64(&d_hex, 7)
-                .const_u32(&d_tkind, 1)
-                .const_u32(&d_tcell, 1)
-                .const_f64(&d_txs, nd.mat_tally_xs.len())
-                .mut_f64(&mut self.d_tally_scratch, n_hist)
-                .mut_f64(&mut self.d_flight_dist, n_hist)
-                .mut_u32(&mut self.d_route, n_hist)
-                .mut_u32(&mut self.d_status, n_hist)
-                .u64(&seed)
-                .u32(&geom.geom_kind)
-                .u32(&n_grid_u32)
-                .u32(&n_mats_u32)
-                .u32(&n_mg_u32)
-                .u32(&zero_u32)
-                .u32(&one_u32)
-                .u32(&n_mg_u32)
-                .u32(&n_hist_u32)
-                .u32(&n_hist_u32_copy)
-                .u32(&n_hist_u32)
-                .u32(&n_active)
-                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                .map_err(mc_err)?;
-
-                GpuLaunch::new(
-                    &self.stream,
-                    &self.kernels.surface_cross_csg,
-                    desc_of("surface_cross_csg").map_err(mc_err)?,
-                )
-                .const_u32(q_in, n_act)
-                .mut_f64(&mut self.bank.x, n_hist)
-                .mut_f64(&mut self.bank.y, n_hist)
-                .mut_f64(&mut self.bank.z, n_hist)
-                .const_f64(&self.bank.u, n_hist)
-                .const_f64(&self.bank.v, n_hist)
-                .const_f64(&self.bank.w, n_hist)
-                .const_f64(&self.bank.weight, n_hist)
-                .mut_u32(&mut self.bank.cell, n_hist)
-                .mut_u32(&mut self.bank.mat, n_hist)
-                .const_u32(&self.d_history_id, n_hist)
-                .mut_u32(&mut self.d_crossings, n_hist)
-                .mut_u32(&mut self.d_route, n_hist)
-                .const_f64(&self.d_dist_b, n_hist)
-                .const_u8(&self.d_hit_sense, n_hist)
-                .const_u32(&self.d_hit_surface, n_hist)
-                .const_f64(&d_surf, geom.surf_params.len())
-                .const_u32(&d_cmat, geom.cell_mats.len())
-                .const_f64(&d_hex, 7)
-                .const_u32(&d_tkind, 1)
-                .const_u32(&d_tcell, 1)
-                .const_u32(&d_tsurf, 1)
-                .mut_f64(&mut self.d_tally_scratch, n_hist)
-                .mut_f64(&mut d_leaked_f64, n_hist)
-                .mut_u32(&mut self.d_status, n_hist)
-                .u32(&geom.geom_kind)
-                .u32(&geom.n_surf)
-                .u32(&n_sbuf_u32)
-                .u32(&n_cells_u32)
-                .u32(&zero_u32)
-                .u32(&one_u32)
-                .u32(&n_hist_u32)
-                .u32(&n_hist_u32_copy)
-                .u32(&n_hist_u32)
-                .u32(&n_active)
-                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                .map_err(mc_err)?;
-
-                let (coll_q, coll_n, coll_grid) =
-                    if n_active >= COLLISION_COMPACT_MIN_ACTIVE {
-                        GpuLaunch::new(
-                            &self.stream,
-                            &self.kernels.build_collision_flags,
-                            desc_of("build_collision_flags").map_err(mc_err)?,
-                        )
-                        .const_u32(q_in, n_act)
-                        .const_u32(&self.d_route, n_hist)
-                        .mut_u8(&mut self.d_keep_flags, n_act)
-                        .u32(&n_hist_u32)
-                        .u32(&n_active)
-                        .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                        .map_err(mc_err)?;
-                        let nc = self
-                            .compact_ws
-                            .compact_device(
-                                &self.rt,
-                                &self.stream,
-                                q_in,
-                                &self.d_keep_flags,
-                                &mut self.d_coll_queue,
-                                n_act,
-                            )
-                            .map_err(mc_err)?;
-                        (&self.d_coll_queue, nc, nc.div_ceil(DEFAULT_BLOCK_DIM))
-                    } else {
-                        (q_in, n_active, grid_dim)
-                    };
-                if coll_n > 0 {
-                    let coll_act = usize::try_from(coll_n).map_err(|_| {
-                        McTransportError::History("coll active overflow".into())
-                    })?;
-                    GpuLaunch::new(
-                        &self.stream,
-                        &self.kernels.collision_ce,
-                        desc_of("collision_ce").map_err(mc_err)?,
-                    )
-                    .const_u32(coll_q, coll_act)
-                    .mut_f64(&mut self.bank.u, n_hist)
-                    .mut_f64(&mut self.bank.v, n_hist)
-                    .mut_f64(&mut self.bank.w, n_hist)
-                    .mut_f64(&mut self.bank.energy, n_hist)
-                    .const_u32(&self.bank.mat, n_hist)
-                    .const_u64(&self.bank.rng_base, n_hist)
-                    .const_u64(&self.bank.rng_stride, n_hist)
-                    .mut_u64(&mut self.bank.rng_ctr, n_hist)
-                    .const_u32(&self.d_history_id, n_hist)
-                    .mut_u32(&mut self.d_collisions, n_hist)
-                    .mut_u32(&mut self.d_route, n_hist)
-                    .const_f64(&self.d_sigma_t, n_hist)
-                    .const_f64(&self.d_sigma_a, n_hist)
-                    .const_f64(&self.d_sigma_f, n_hist)
-                    .const_u32(&self.d_lo, n_hist)
-                    .const_f64(&self.d_t, n_hist)
-                    .const_f64(&d_awr, nd.n_mats)
-                    .const_f64(&d_wa, nd.n_mats)
-                    .const_f64(&d_wb, nd.n_mats)
-                    .const_f64(&d_mnu, nd.mat_nu.len())
-                    .mut_u32(&mut self.d_secondaries, n_hist)
-                    .mut_f64(&mut self.d_fission_e, n_hist)
-                    .mut_f64(&mut d_fission_f64, n_hist)
-                    .mut_f64(&mut d_absorbed_f64, n_hist)
-                    .mut_u32(&mut self.d_status, n_hist)
-                    .f64(&nu)
-                    .f64(&e_min)
-                    .f64(&e_max)
-                    .u64(&seed)
-                    .u32(&phys_u32)
-                    .u32(&n_grid_u32)
-                    .u32(&n_mats_u32)
-                    .u32(&n_mg_u32)
-                    .u32(&n_hist_u32)
-                    .u32(&n_hist_u32)
-                    .u32(&coll_n)
-                    .launch_1d(coll_grid, DEFAULT_BLOCK_DIM)
-                    .map_err(mc_err)?;
-                }
-
-                GpuLaunch::new(
-                    &self.stream,
-                    &self.kernels.build_round_flags,
-                    desc_of("build_round_flags").map_err(mc_err)?,
-                )
-                .const_u32(q_in, n_act)
-                .const_u32(&self.d_route, n_hist)
-                .mut_u8(&mut self.d_keep_flags, n_act)
-                .u32(&n_hist_u32)
-                .u32(&n_active)
-                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                .map_err(mc_err)?;
-
-                n_active = self
-                    .compact_ws
-                    .compact_device(
-                        &self.rt,
-                        &self.stream,
-                        q_in,
-                        &self.d_keep_flags,
-                        q_out,
-                        n_act,
-                    )
-                    .map_err(mc_err)?;
-                active_a = !active_a;
-                total_rounds = total_rounds.saturating_add(1);
-            }
+            let batch_rounds = self.run_batch_event_loop(
+                &model,
+                &tally_args,
+                &mut d_leaked_f64,
+                &mut d_absorbed_f64,
+                &mut d_fission_f64,
+                nu,
+                "eigenvalue_round_cap",
+            )?;
+            total_rounds = total_rounds.saturating_add(batch_rounds);
 
             self.check_status(n_hist, "eigenvalue_batch")?;
             let nb_usize = usize::try_from(n_blocks)
@@ -2092,7 +1743,7 @@ impl GpuTransportEngine {
             .const_u32(&self.d_secondaries, n_hist)
             .mut_u32(&mut self.d_fis_prefix, n_hist + 1)
             .mut_u32(&mut self.d_scan_block_sums, nb_usize)
-            .u32(&n_hist_u32)
+            .u32(&model.n_hist_u32)
             .u32(&n_blocks)
             .launch_1d(n_blocks, DEFAULT_BLOCK_DIM)
             .map_err(mc_err)?;
@@ -2115,7 +1766,7 @@ impl GpuTransportEngine {
             .const_u32(&self.d_scan_block_offsets, nb_usize)
             .const_u32(&self.d_scan_total, 1)
             .mut_u32(&mut self.d_fis_prefix, n_hist + 1)
-            .u32(&n_hist_u32)
+            .u32(&model.n_hist_u32)
             .u32(&n_blocks)
             .launch_1d(n_blocks, DEFAULT_BLOCK_DIM)
             .map_err(mc_err)?;
@@ -2170,18 +1821,18 @@ impl GpuTransportEngine {
                 .mut_u32(&mut self.d_collisions, n_hist)
                 .mut_u32(&mut self.d_route, n_hist)
                 .mut_u32(&mut self.d_queue_a, n_hist)
-                .const_f64(&d_surf, geom.surf_params.len())
-                .const_u32(&d_cmat, geom.cell_mats.len())
+                .const_f64(&model.d_surf, model.geom.surf_params.len())
+                .const_u32(&model.d_cmat, model.geom.cell_mats.len())
                 .mut_u32(&mut self.d_status, n_hist)
-                .u64(&seed)
+                .u64(&model.seed)
                 .u64(&bank_rng_base)
                 .u64(&next_batch_base)
                 .u64(&HISTORY_RNG_STRIDE)
-                .u32(&geom.geom_kind)
-                .u32(&geom.n_surf)
-                .u32(&n_sbuf_u32)
-                .u32(&n_cells_u32)
-                .u32(&n_hist_u32)
+                .u32(&model.geom.geom_kind)
+                .u32(&model.geom.n_surf)
+                .u32(&model.n_sbuf_u32)
+                .u32(&model.n_cells_u32)
+                .u32(&model.n_hist_u32)
                 .launch_1d(n_blocks, DEFAULT_BLOCK_DIM)
                 .map_err(mc_err)?;
                 core::mem::swap(&mut self.bank, &mut self.next_bank);
@@ -2219,6 +1870,55 @@ impl GpuTransportEngine {
             total_rounds,
         })
     }
+}
+
+#[cfg(feature = "cuda")]
+struct UploadedGpuModel {
+    geom: GpuGeometrySpec,
+    nd: GpuNuclearData,
+    d_surf: CudaSlice<f64>,
+    d_cmat: CudaSlice<u32>,
+    d_hex: CudaSlice<f64>,
+    d_grid: CudaSlice<f64>,
+    d_mst: CudaSlice<f64>,
+    d_msa: CudaSlice<f64>,
+    d_msf: CudaSlice<f64>,
+    d_maj: CudaSlice<f64>,
+    d_awr: CudaSlice<f64>,
+    d_wa: CudaSlice<f64>,
+    d_wb: CudaSlice<f64>,
+    d_mnu: CudaSlice<f64>,
+    d_tkind: CudaSlice<u32>,
+    d_tcell: CudaSlice<u32>,
+    d_tsurf: CudaSlice<u32>,
+    d_txs: CudaSlice<f64>,
+    d_hash: Option<(CudaSlice<u32>, f64, f64, u32)>,
+    n_hist: usize,
+    n_hist_u32: u32,
+    n_grid_u32: u32,
+    n_mats_u32: u32,
+    n_mg_u32: u32,
+    n_cells_u32: u32,
+    n_sbuf_u32: u32,
+    e_min: f64,
+    e_max: f64,
+    ln_e_min_sort: f64,
+    inv_dln_16: f64,
+    phys_u32: u32,
+    sort_stride: u64,
+    seed: u64,
+}
+
+#[cfg(feature = "cuda")]
+struct EventLoopTallies {
+    tkind_len: usize,
+    tcell_len: usize,
+    tsurf_len: usize,
+    scratch_len: usize,
+    n_tallies_u32: u32,
+    n_tbuf_u32: u32,
+    n_txs_u32: u32,
+    scratch_u32: u32,
 }
 
 #[cfg(feature = "cuda")]

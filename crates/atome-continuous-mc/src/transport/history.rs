@@ -786,6 +786,22 @@ impl CpuTransport {
         &mut self,
         ctx: &TransportContext,
     ) -> Result<FixedSourceSummary, McTransportError> {
+        self.run_fixed_source_campaign(ctx, |this, batch, hashed| {
+            this.run_batch_with_hash(ctx, batch, hashed)
+        })
+    }
+
+    /// Shared fixed-source campaign driver (validation, tally reservation,
+    /// optional hash-grid construction, batch loop, and summary).
+    fn run_fixed_source_campaign(
+        &mut self,
+        ctx: &TransportContext,
+        mut run_batch: impl FnMut(
+            &mut Self,
+            u64,
+            Option<&HashedTableLookup>,
+        ) -> Result<BatchResult, McTransportError>,
+    ) -> Result<FixedSourceSummary, McTransportError> {
         ctx.config.validate()?;
         if let Ok(active_cap) = usize::try_from(ctx.config.active_batches) {
             self.tallies.reserve_batches(active_cap);
@@ -794,7 +810,7 @@ impl CpuTransport {
         let total_batches =
             u64::from(ctx.config.inactive_batches) + u64::from(ctx.config.active_batches);
         for batch in 0..total_batches {
-            self.run_batch_with_hash(ctx, batch, hashed.as_ref())?;
+            let _ = run_batch(self, batch, hashed.as_ref())?;
         }
         Ok(self.build_fixed_source_summary())
     }
@@ -1902,23 +1918,9 @@ impl CpuTransport {
         majorant: &Majorant,
         total_xs: &T,
     ) -> Result<FixedSourceSummary, McTransportError> {
-        ctx.config.validate()?;
-        if let Ok(active_cap) = usize::try_from(ctx.config.active_batches) {
-            self.tallies.reserve_batches(active_cap);
-        }
-        let hashed = maybe_build_hashed_lookup(&ctx.tables);
-        let total_batches =
-            u64::from(ctx.config.inactive_batches) + u64::from(ctx.config.active_batches);
-        for batch in 0..total_batches {
-            self.run_delta_batch_with_hash(
-                ctx,
-                majorant,
-                total_xs,
-                batch,
-                hashed.as_ref(),
-            )?;
-        }
-        Ok(self.build_fixed_source_summary())
+        self.run_fixed_source_campaign(ctx, |this, batch, hashed| {
+            this.run_delta_batch_with_hash(ctx, majorant, total_xs, batch, hashed)
+        })
     }
 
     fn run_batch_worker(

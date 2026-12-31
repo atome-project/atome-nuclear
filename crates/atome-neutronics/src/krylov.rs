@@ -157,6 +157,34 @@ fn bsr_rows_matvec_dot(
     d
 }
 
+/// Deterministic fixed-chunk parallel reduction over `y_chunks`, using a stack buffer when
+/// `n_slabs <= MAX_PAR_SLABS`.
+#[inline]
+fn parallel_slab_sum<T: Send>(
+    y: &mut [T],
+    n_rows: usize,
+    f: impl Fn(&mut [T], usize) -> f64 + Sync,
+) -> f64 {
+    let chunk_rows = n_rows.div_ceil(parallel_slab_count()).max(2048);
+    let n_slabs = n_rows.div_ceil(chunk_rows);
+    if n_slabs <= MAX_PAR_SLABS {
+        let mut partial = [0.0_f64; MAX_PAR_SLABS];
+        y.par_chunks_mut(chunk_rows)
+            .zip(partial[..n_slabs].par_iter_mut())
+            .enumerate()
+            .for_each(|(blk_idx, (y_chunk, p_out))| {
+                *p_out = f(y_chunk, blk_idx * chunk_rows);
+            });
+        return partial[..n_slabs].iter().sum();
+    }
+    let partial: Vec<f64> = y
+        .par_chunks_mut(chunk_rows)
+        .enumerate()
+        .map(|(blk_idx, y_chunk)| f(y_chunk, blk_idx * chunk_rows))
+        .collect();
+    partial.into_iter().sum()
+}
+
 /// Computes `y = A * x` and returns `x . y` in the same pass (fused PCG curvature `p^T A p`),
 /// with a deterministic fixed-chunk reduction on large meshes.
 ///
@@ -175,28 +203,9 @@ pub(crate) fn sp3_matvec_dot(mat: &Bsr2x2MatrixF64, x: &[f64], y: &mut [f64]) ->
     if nc < PAR_CELL_THRESHOLD {
         return bsr_rows_matvec_dot(mat, x_pairs, y_pairs, 0);
     }
-    let chunk_cells = nc.div_ceil(parallel_slab_count()).max(2048);
-    let n_slabs = nc.div_ceil(chunk_cells);
-    if n_slabs <= MAX_PAR_SLABS {
-        let mut partial = [0.0_f64; MAX_PAR_SLABS];
-        y_pairs
-            .par_chunks_mut(chunk_cells)
-            .zip(partial[..n_slabs].par_iter_mut())
-            .enumerate()
-            .for_each(|(blk_idx, (y_chunk, p_out))| {
-                *p_out =
-                    bsr_rows_matvec_dot(mat, x_pairs, y_chunk, blk_idx * chunk_cells);
-            });
-        return partial[..n_slabs].iter().sum();
-    }
-    let partial: Vec<f64> = y_pairs
-        .par_chunks_mut(chunk_cells)
-        .enumerate()
-        .map(|(blk_idx, y_chunk)| {
-            bsr_rows_matvec_dot(mat, x_pairs, y_chunk, blk_idx * chunk_cells)
-        })
-        .collect();
-    partial.into_iter().sum()
+    parallel_slab_sum(y_pairs, nc, |y_chunk, r_start| {
+        bsr_rows_matvec_dot(mat, x_pairs, y_chunk, r_start)
+    })
 }
 
 /// Row-range kernel `y_r = (A x)_r` returning the partial dot product `sum_r x_r y_r`.
@@ -239,26 +248,9 @@ pub(crate) fn p1_matvec_dot(mat: &CsrMatrixF64, x: &[f64], y: &mut [f64]) -> f64
     if nr < PAR_CELL_THRESHOLD {
         return csr_rows_matvec_dot(mat, x, y, 0);
     }
-    let chunk_rows = nr.div_ceil(parallel_slab_count()).max(2048);
-    let n_slabs = nr.div_ceil(chunk_rows);
-    if n_slabs <= MAX_PAR_SLABS {
-        let mut partial = [0.0_f64; MAX_PAR_SLABS];
-        y.par_chunks_mut(chunk_rows)
-            .zip(partial[..n_slabs].par_iter_mut())
-            .enumerate()
-            .for_each(|(blk_idx, (y_chunk, p_out))| {
-                *p_out = csr_rows_matvec_dot(mat, x, y_chunk, blk_idx * chunk_rows);
-            });
-        return partial[..n_slabs].iter().sum();
-    }
-    let partial: Vec<f64> = y
-        .par_chunks_mut(chunk_rows)
-        .enumerate()
-        .map(|(blk_idx, y_chunk)| {
-            csr_rows_matvec_dot(mat, x, y_chunk, blk_idx * chunk_rows)
-        })
-        .collect();
-    partial.into_iter().sum()
+    parallel_slab_sum(y, nr, |y_chunk, r_start| {
+        csr_rows_matvec_dot(mat, x, y_chunk, r_start)
+    })
 }
 
 // - compact sp3 view section                                                         - //

@@ -361,6 +361,63 @@ impl DhatThreadScratch {
 
 // - face update kernels section                                                      - //
 
+/// Evaluates one side's `M1`/`M2` scattering+fission sources across selected or all groups.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "non-hot per-side source dispatch avoids duplicating selective vs full-group wiring"
+)]
+#[inline]
+fn compute_side_source_m12(
+    ctx: &CellNodalContext<'_>,
+    sc: &super::dhat::NemStaticsCache,
+    cell: usize,
+    fiss: [f64; 2],
+    moments: &[[f64; 2]],
+    ng: usize,
+    is_selective: bool,
+    groups: &[usize],
+    out: &mut [[f64; 2]],
+) {
+    if is_selective {
+        ctx.scat_flat.compute_source_m12_for_groups(
+            cell,
+            sc.chi_row(cell),
+            fiss,
+            moments,
+            ng,
+            groups,
+            out,
+        );
+    } else {
+        ctx.scat_flat.compute_source_m12_all_groups(
+            cell,
+            sc.chi_row(cell),
+            fiss,
+            moments,
+            ng,
+            out,
+        );
+    }
+}
+
+/// Evaluates whether a cell needs fission moment reconstruction for `groups`.
+#[inline]
+fn cell_needs_fission(
+    ctx: &CellNodalContext<'_>,
+    cell: usize,
+    is_selective: bool,
+    groups: &[usize],
+) -> bool {
+    if !is_selective {
+        ctx.statics
+            .map_or(ctx.cell_has_fission[cell], |sc| sc.has_fission(cell))
+    } else if let Some(sc) = ctx.statics {
+        sc.has_fission(cell) && groups.iter().any(|&g| sc.chi_row(cell)[g] != 0.0)
+    } else {
+        ctx.cell_has_fission[cell]
+    }
+}
+
 /// Pass 4 per-face kernel: reconstructs owner/neighbor Legendre & TL moments, solves all
 /// requested `groups` of face `f_idx`, updates `val_slice`/`meta_slice`, and writes packed
 /// `[tile][group][local_f]` terms into `asm_tile`.
@@ -398,14 +455,7 @@ pub(super) fn update_one_face_all_groups(
     }
     let ng = ctx.xs.n_groups;
     let max_ag = groups.last().copied().unwrap_or(0);
-    let need_fiss_own = if !is_selective {
-        ctx.statics
-            .map_or(ctx.cell_has_fission[f.owner], |sc| sc.has_fission(f.owner))
-    } else if let Some(sc) = ctx.statics {
-        sc.has_fission(f.owner) && groups.iter().any(|&g| sc.chi_row(f.owner)[g] != 0.0)
-    } else {
-        ctx.cell_has_fission[f.owner]
-    };
+    let need_fiss_own = cell_needs_fission(ctx, f.owner, is_selective, groups);
     let use_quad_tl =
         ctx.tl_order == TransverseLeakageOrder::Quadratic && side_o.is_axial;
     let opt_groups = is_selective.then_some(groups);
@@ -463,16 +513,7 @@ pub(super) fn update_one_face_all_groups(
                     "missing neighbor side topology".to_string(),
                 )
             })?;
-            let need_fiss_nei = if !is_selective {
-                ctx.statics.map_or(ctx.cell_has_fission[*neighbor], |sc| {
-                    sc.has_fission(*neighbor)
-                })
-            } else if let Some(sc) = ctx.statics {
-                sc.has_fission(*neighbor)
-                    && groups.iter().any(|&g| sc.chi_row(*neighbor)[g] != 0.0)
-            } else {
-                ctx.cell_has_fission[*neighbor]
-            };
+            let need_fiss_nei = cell_needs_fission(ctx, *neighbor, is_selective, groups);
             let n_quad_tl =
                 ctx.tl_order == TransverseLeakageOrder::Quadratic && n_side.is_axial;
             let ax_sign_nei: f64 =
@@ -535,48 +576,30 @@ pub(super) fn update_one_face_all_groups(
             };
             if let Some((sc, own_st, nei_st, pair_inv)) = fast_sp3 {
                 if ax_sign_own == 0.0 {
-                    if is_selective {
-                        ctx.scat_flat.compute_source_m12_for_groups(
-                            f.owner,
-                            sc.chi_row(f.owner),
-                            fiss_own,
-                            &ts.m_own,
-                            ng,
-                            groups,
-                            &mut ts.q12_own,
-                        );
-                    } else {
-                        ctx.scat_flat.compute_source_m12_all_groups(
-                            f.owner,
-                            sc.chi_row(f.owner),
-                            fiss_own,
-                            &ts.m_own,
-                            ng,
-                            &mut ts.q12_own,
-                        );
-                    }
+                    compute_side_source_m12(
+                        ctx,
+                        sc,
+                        f.owner,
+                        fiss_own,
+                        &ts.m_own,
+                        ng,
+                        is_selective,
+                        groups,
+                        &mut ts.q12_own,
+                    );
                 }
                 if ax_sign_nei == 0.0 {
-                    if is_selective {
-                        ctx.scat_flat.compute_source_m12_for_groups(
-                            *neighbor,
-                            sc.chi_row(*neighbor),
-                            fiss_nei,
-                            &ts.m_nei,
-                            ng,
-                            groups,
-                            &mut ts.q12_nei,
-                        );
-                    } else {
-                        ctx.scat_flat.compute_source_m12_all_groups(
-                            *neighbor,
-                            sc.chi_row(*neighbor),
-                            fiss_nei,
-                            &ts.m_nei,
-                            ng,
-                            &mut ts.q12_nei,
-                        );
-                    }
+                    compute_side_source_m12(
+                        ctx,
+                        sc,
+                        *neighbor,
+                        fiss_nei,
+                        &ts.m_nei,
+                        ng,
+                        is_selective,
+                        groups,
+                        &mut ts.q12_nei,
+                    );
                 }
                 let cf_o = &ctx.cell_fields[f.owner * ng..(f.owner + 1) * ng];
                 let cf_n = &ctx.cell_fields[*neighbor * ng..(*neighbor + 1) * ng];
@@ -931,26 +954,17 @@ pub(super) fn update_one_face_all_groups(
             };
             if let Some((sc, own_st)) = own_st_opt {
                 if ax_sign_own == 0.0 {
-                    if is_selective {
-                        ctx.scat_flat.compute_source_m12_for_groups(
-                            f.owner,
-                            sc.chi_row(f.owner),
-                            fiss_own,
-                            &ts.m_own,
-                            ng,
-                            groups,
-                            &mut ts.q12_own,
-                        );
-                    } else {
-                        ctx.scat_flat.compute_source_m12_all_groups(
-                            f.owner,
-                            sc.chi_row(f.owner),
-                            fiss_own,
-                            &ts.m_own,
-                            ng,
-                            &mut ts.q12_own,
-                        );
-                    }
+                    compute_side_source_m12(
+                        ctx,
+                        sc,
+                        f.owner,
+                        fiss_own,
+                        &ts.m_own,
+                        ng,
+                        is_selective,
+                        groups,
+                        &mut ts.q12_own,
+                    );
                 }
                 let cf_o = &ctx.cell_fields[f.owner * ng..(f.owner + 1) * ng];
                 let q0_o = &ctx.q0_cell[f.owner * ng..(f.owner + 1) * ng];

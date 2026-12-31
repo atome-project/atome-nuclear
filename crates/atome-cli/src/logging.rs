@@ -175,42 +175,23 @@ fn resolve_filter(cfg: &LogConfig) -> Result<EnvFilter, LogConfigError> {
 /// Returns [`LogConfigError::InvalidFilter`] if the effective filter expression is invalid.
 pub fn init_logging(cfg: &LogConfig) -> Result<(), LogConfigError> {
     let filter = resolve_filter(cfg)?;
+    let builder = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(io::stderr)
+        .with_ansi(false)
+        .with_target(true);
     match (cfg.format, cfg.no_time) {
         (LogFormat::Text, false) => {
-            let _ = tracing_subscriber::fmt()
-                .with_env_filter(filter)
-                .with_writer(io::stderr)
-                .with_ansi(false)
-                .with_target(true)
-                .try_init();
+            let _ = builder.try_init();
         }
         (LogFormat::Text, true) => {
-            let _ = tracing_subscriber::fmt()
-                .with_env_filter(filter)
-                .with_writer(io::stderr)
-                .with_ansi(false)
-                .with_target(true)
-                .without_time()
-                .try_init();
+            let _ = builder.without_time().try_init();
         }
         (LogFormat::Json, false) => {
-            let _ = tracing_subscriber::fmt()
-                .json()
-                .with_env_filter(filter)
-                .with_writer(io::stderr)
-                .with_ansi(false)
-                .with_target(true)
-                .try_init();
+            let _ = builder.json().try_init();
         }
         (LogFormat::Json, true) => {
-            let _ = tracing_subscriber::fmt()
-                .json()
-                .with_env_filter(filter)
-                .with_writer(io::stderr)
-                .with_ansi(false)
-                .with_target(true)
-                .without_time()
-                .try_init();
+            let _ = builder.json().without_time().try_init();
         }
     }
     Ok(())
