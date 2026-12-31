@@ -118,6 +118,39 @@ pub enum HistoryOutcome {
     },
 }
 
+/// Compact outcome of one eigenvalue history (fits in registers; avoids the
+/// overlapping `ldur q0` stack copy of `HistoryOutcome::Fission`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EigenOutcome {
+    Absorbed,
+    Leaked,
+    Fission(u32),
+}
+
+/// Scans `geo.surfaces` for the nearest positive ray intersection without
+/// materializing a `Ray` struct or computing `surface.level(&past)` on
+/// non-crossing collision steps (`0`-ULP bit-identical to `CsTracker`).
+#[inline]
+fn nearest_surface_distance(
+    geo: &Geometry,
+    origin: &Point,
+    dir: &Direction,
+) -> Option<f64> {
+    let mut best: Option<f64> = None;
+    for surface in &geo.surfaces {
+        if let Some(t) = surface.intersect(origin, dir) {
+            let better = match best {
+                None => true,
+                Some(best_t) => t < best_t,
+            };
+            if better {
+                best = Some(t);
+            }
+        }
+    }
+    best
+}
+
 /// Batch-level diagnostics.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BatchResult {
@@ -1226,6 +1259,124 @@ impl CpuTransport {
             let (_, direction) =
                 self.sample_secondary(&SecondaryDist::TwoBody, state.energy, rng)?;
             state.direction = direction;
+        }
+    }
+
+    /// Zero-copy eigenvalue history loop avoiding `SourceParticle`, `Ray`, and
+    /// `HistoryOutcome::Fission` stack copies (`STLF`-clean) while staying
+    /// `0`-ULP bit-identical to [`Self::run_history_with_accum`] with empty
+    /// tally accumulators.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "register-friendly eigenvalue loop eliminates stack STLF hazards"
+    )]
+    pub(crate) fn run_history_eigen_fast(
+        &self,
+        ctx: &TransportContext,
+        pos: &Point,
+        dir: &Direction,
+        energy: f64,
+        rng: &mut SplitMix64,
+        fission_nu: f64,
+        xs_cache: &mut StepXsCache,
+        hashed: Option<&HashedTableLookup>,
+        out_pos: &mut Point,
+    ) -> Result<EigenOutcome, McTransportError> {
+        let mut cell = self.locate_cell(&ctx.geometry, pos).ok_or_else(|| {
+            McTransportError::Source("birth point outside geometry".into())
+        })?;
+        if !energy.is_finite() || energy <= 0.0 {
+            return Err(McTransportError::History(
+                "birth state: tracking error: non-positive or non-finite energy/weight"
+                    .into(),
+            ));
+        }
+        let mut cur_pos = Point::new(pos.x, pos.y, pos.z);
+        let mut cur_dir = Direction {
+            u: dir.u,
+            v: dir.v,
+            w: dir.w,
+        };
+        let mut crossings = 0_u32;
+        let mut collisions = 0_u32;
+        loop {
+            let (macro_xs, p_fission, p_absorb) =
+                Self::macro_xs_cached(self.lookup, hashed, ctx, cell, energy, xs_cache)?;
+            let boundary = nearest_surface_distance(&ctx.geometry, &cur_pos, &cur_dir);
+            if macro_xs.total <= 0.0 {
+                let Some(hit_t) = boundary else {
+                    return Ok(EigenOutcome::Leaked);
+                };
+                if crossings >= atome_mc_kernel::tracking::MAX_SURFACE_CROSSINGS {
+                    return Err(McTransportError::History(
+                        "cross_surface: tracking error: surface-crossing budget exhausted"
+                            .into(),
+                    ));
+                }
+                if !hit_t.is_finite() || hit_t <= 0.0 {
+                    return Err(McTransportError::History(
+                        "cross_surface: tracking error: invalid boundary hit distance"
+                            .into(),
+                    ));
+                }
+                crossings += 1;
+                let eps = SURFACE_EPS * hit_t.max(1.0);
+                cur_pos = cur_pos.offset(&cur_dir, hit_t + eps);
+                let Some(next_cell) = self.locate_cell(&ctx.geometry, &cur_pos) else {
+                    return Ok(EigenOutcome::Leaked);
+                };
+                cell = next_cell;
+                continue;
+            }
+            let r = rng
+                .next_f64()
+                .map_err(|err| McTransportError::History(format!("rng: {err}")))?;
+            let collision_distance = -(1.0 - r).ln() / macro_xs.total;
+            if let Some(hit_t) = boundary
+                && hit_t < collision_distance
+            {
+                if crossings >= atome_mc_kernel::tracking::MAX_SURFACE_CROSSINGS {
+                    return Err(McTransportError::History(
+                        "cross_surface: tracking error: surface-crossing budget exhausted"
+                            .into(),
+                    ));
+                }
+                if !hit_t.is_finite() || hit_t <= 0.0 {
+                    return Err(McTransportError::History(
+                        "cross_surface: tracking error: invalid boundary hit distance"
+                            .into(),
+                    ));
+                }
+                crossings += 1;
+                let eps = SURFACE_EPS * hit_t.max(1.0);
+                cur_pos = cur_pos.offset(&cur_dir, hit_t + eps);
+                let Some(next_cell) = self.locate_cell(&ctx.geometry, &cur_pos) else {
+                    return Ok(EigenOutcome::Leaked);
+                };
+                cell = next_cell;
+                continue;
+            }
+            cur_pos = cur_pos.offset(&cur_dir, collision_distance);
+            collisions = collisions.saturating_add(1);
+            if collisions >= MAX_COLLISIONS_PER_HISTORY {
+                return Err(McTransportError::History(
+                    "collision budget exhausted".into(),
+                ));
+            }
+            let draw = rng
+                .next_f64()
+                .map_err(|err| McTransportError::Collision(format!("rng: {err}")))?;
+            if draw < p_fission {
+                let secondaries = sample_multiplicity(fission_nu, rng)?;
+                *out_pos = cur_pos;
+                return Ok(EigenOutcome::Fission(secondaries));
+            }
+            if draw < p_absorb {
+                return Ok(EigenOutcome::Absorbed);
+            }
+            let (_, next_dir) =
+                self.sample_secondary(&SecondaryDist::TwoBody, energy, rng)?;
+            cur_dir = next_dir;
         }
     }
 

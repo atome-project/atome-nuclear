@@ -36,8 +36,8 @@ use atome_mc_kernel::rng::{Allocate, CounterRng, SplitMix64, StreamAllocator};
 
 use crate::transport::error::McTransportError;
 use crate::transport::history::{
-    BatchResult, CpuTransport, HISTORY_RNG_STRIDE, HistoryOutcome, SourceParticle,
-    StepXsCache, TransportContext, maybe_build_hashed_lookup, partition_history_range,
+    BatchResult, CpuTransport, EigenOutcome, HISTORY_RNG_STRIDE, StepXsCache,
+    TransportContext, maybe_build_hashed_lookup, partition_history_range,
 };
 use crate::transport::source::{
     IsotropicSource, SourceSampler, sample_isotropic_direction,
@@ -492,6 +492,12 @@ fn transport_range(
     let mut leaked = 0_u64;
     let mut absorbed = 0_u64;
     let mut flown = 0_u64;
+    let mut fis_pos = Point::new(0.0, 0.0, 0.0);
+    let placeholder = Direction {
+        u: 1.0,
+        v: 0.0,
+        w: 0.0,
+    };
     for history in range.0..range.1 {
         let rng_range = allocator
             .allocate(batch, history)
@@ -503,39 +509,27 @@ fn transport_range(
             .ok_or_else(|| {
                 McTransportError::Eigenvalue("bank index out of range".into())
             })?;
-        let birth = SourceParticle {
-            position: parent.position.clone(),
-            direction: parent.direction.clone(),
-            energy: parent.energy,
-        };
-        let outcome = transport.run_history_with_accum(
+        let outcome = transport.run_history_eigen_fast(
             transport_ctx,
-            &birth,
+            &parent.position,
+            &parent.direction,
+            parent.energy,
             &mut rng,
-            Some(nu),
+            nu,
             &mut xs_cache,
             hashed,
-            &mut [],
+            &mut fis_pos,
         )?;
         flown = flown.saturating_add(1);
         match outcome {
-            HistoryOutcome::Leaked => leaked = leaked.saturating_add(1),
-            HistoryOutcome::Absorbed { .. } => absorbed = absorbed.saturating_add(1),
-            HistoryOutcome::Fission {
-                position,
-                secondaries,
-                ..
-            } => {
+            EigenOutcome::Leaked => leaked = leaked.saturating_add(1),
+            EigenOutcome::Absorbed => absorbed = absorbed.saturating_add(1),
+            EigenOutcome::Fission(secondaries) => {
                 absorbed = absorbed.saturating_add(1);
                 // Advance the history stream by two draws per secondary to
                 // preserve the exact RNG stride/exhaustion contract; each
                 // resampled particle draws its live direction in
                 // `resample_bank_into`.
-                let placeholder = Direction {
-                    u: 1.0,
-                    v: 0.0,
-                    w: 0.0,
-                };
                 for _ in 0..secondaries {
                     let _ = next_eigen_f64(&mut rng)?;
                     let _ = next_eigen_f64(&mut rng)?;
@@ -543,7 +537,7 @@ fn transport_range(
                         production,
                         capacity,
                         BankParticle {
-                            position: position.clone(),
+                            position: fis_pos.clone(),
                             energy: sec_energy,
                             direction: placeholder.clone(),
                             weight: 1.0,
@@ -687,7 +681,7 @@ fn transport_and_resample_parallel(
 
     let t = threads.max(1);
     let total_usize = usize::try_from(total).unwrap_or(usize::MAX);
-    let n_chunks = t.saturating_mul(8).clamp(t, 64).min(total_usize).max(1);
+    let n_chunks = t.saturating_mul(16).clamp(t, 128).min(total_usize).max(1);
     let prod_cap_hint = scratch.production.capacity();
     prepare_worker_scratches(&mut scratch.worker_scratches, t, n_chunks, prod_cap_hint);
 
@@ -894,9 +888,26 @@ fn transport_and_resample_parallel(
                             reason = "draw in [0, running], running <= 2^52"
                         )]
                         let p_idx = (draw.floor() as usize).min(last_idx);
-                        let cid = offsets_ref
-                            .partition_point(|&o| o <= p_idx)
-                            .saturating_sub(1);
+                        #[allow(
+                            clippy::as_conversions,
+                            clippy::cast_possible_truncation,
+                            reason = "running > 0 and p_idx < running so guess < n_chunks"
+                        )]
+                        let mut cid = (((p_idx as u128) * (n_chunks as u128))
+                            / (running as u128))
+                            as usize;
+                        if cid >= n_chunks {
+                            cid = n_chunks - 1;
+                        }
+                        while cid + 1 < n_chunks
+                            && offsets_ref.get(cid + 1).is_some_and(|&o| o <= p_idx)
+                        {
+                            cid += 1;
+                        }
+                        while cid > 0 && offsets_ref.get(cid).is_some_and(|&o| o > p_idx)
+                        {
+                            cid -= 1;
+                        }
                         let parent_opt = sources_ref.get(cid).and_then(|&(pwi, ps)| {
                             let base_off = offsets_ref.get(cid).copied().unwrap_or(0);
                             workers_ro
@@ -1014,7 +1025,7 @@ fn transport_batch(
     }
 
     let total_usize = usize::try_from(total).unwrap_or(usize::MAX);
-    let n_chunks = t.saturating_mul(8).clamp(t, 64).min(total_usize).max(1);
+    let n_chunks = t.saturating_mul(16).clamp(t, 128).min(total_usize).max(1);
     prepare_worker_scratches(worker_scratches, t, n_chunks, production.capacity());
 
     let next_chunk = AtomicUsize::new(0);
@@ -1028,11 +1039,7 @@ fn transport_batch(
                     if cid >= n_chunks {
                         break;
                     }
-                    let range = partition_history_range(
-                        total,
-                        n_chunks,
-                        cid,
-                    );
+                    let range = partition_history_range(total, n_chunks, cid);
                     let start = ws.prod.len();
                     match transport_range(
                         ctx,
@@ -1080,10 +1087,7 @@ fn transport_batch(
     }
     // Replay chunks in strict ascending order `0..n_chunks` for bit-exact determinism.
     for (wi, s, e) in chunk_map {
-        if let Some(slice) = active_workers
-            .get(wi)
-            .and_then(|ws| ws.prod.get(s..e))
-        {
+        if let Some(slice) = active_workers.get(wi).and_then(|ws| ws.prod.get(s..e)) {
             for particle in slice {
                 push_banked(production, capacity, particle.clone())?;
             }
