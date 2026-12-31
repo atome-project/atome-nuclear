@@ -6,7 +6,8 @@
 
 use super::operator::StateScatter;
 use super::schur::{
-    real_schur_qr, schur_block_score, schur_frobenius_norm, sort_schur_descending,
+    DenseSq, real_schur_qr, schur_block_score, schur_frobenius_norm,
+    sort_schur_descending,
 };
 use super::*;
 use crate::krylov::dot;
@@ -16,6 +17,8 @@ use atome_kernel::cast::{u32_to_usize, usize_to_f64, usize_to_u32};
 use atome_kernel::csr::csr_row_range;
 use atome_mesh::{BoundaryCond, FaceKind, GeometryEngine, RzMesh};
 use std::sync::Arc;
+
+// - tests section                                                                    - //
 
 fn make_dense_csr(n: usize, mat: &[Vec<f64>]) -> CsrMatrixF64 {
     let mut indptr = Vec::with_capacity(n + 1);
@@ -868,27 +871,30 @@ fn discrete_adjoint_biorthogonality_perturbation_and_kinetics_verification_mode(
 fn schur_qr_rank_deficient_and_sort_with_mixed_2x2_blocks() {
     // Matrix containing two complex conjugate pairs (-2 +- 3i and 1 +- 2i),
     // real eigenvalues (0.5 and 4.0), and a zero block to stress DLAHQR deflation and (1,2)/(2,1)/(2,2) swaps.
-    let a = vec![
-        vec![-2.0, -3.0, 0.3, -0.4, 0.2, 0.1, 0.0],
-        vec![3.0, -2.0, 0.5, 0.2, -0.1, 0.3, 0.0],
-        vec![0.0, 0.0, 0.5, 0.6, -0.2, 0.4, 0.0],
-        vec![0.0, 0.0, 0.0, 1.0, -2.0, 0.7, 0.0],
-        vec![0.0, 0.0, 0.0, 2.0, 1.0, -0.5, 0.0],
-        vec![0.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.2],
-        vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
-    ];
+    let a = DenseSq::from_slice(
+        7,
+        &[
+            -2.0, -3.0, 0.3, -0.4, 0.2, 0.1, 0.0, //
+            3.0, -2.0, 0.5, 0.2, -0.1, 0.3, 0.0, //
+            0.0, 0.0, 0.5, 0.6, -0.2, 0.4, 0.0, //
+            0.0, 0.0, 0.0, 1.0, -2.0, 0.7, 0.0, //
+            0.0, 0.0, 0.0, 2.0, 1.0, -0.5, 0.0, //
+            0.0, 0.0, 0.0, 0.0, 0.0, 4.0, 0.2, //
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        ],
+    );
     let (mut q, mut t) = real_schur_qr(&a).expect("real_schur_qr succeeds");
     sort_schur_descending(&mut q, &mut t);
-    let n = a.len();
+    let n = a.dim();
     let t_norm = schur_frobenius_norm(&t);
 
     // Verify AQ == QT and Q^T Q == I
     for i in 0..n {
         for j in 0..n {
-            let aq: f64 = (0..n).map(|k| a[i][k] * q[k][j]).sum();
-            let qt: f64 = (0..n).map(|k| q[i][k] * t[k][j]).sum();
+            let aq: f64 = (0..n).map(|k| a.get(i, k) * q.get(k, j)).sum();
+            let qt: f64 = (0..n).map(|k| q.get(i, k) * t.get(k, j)).sum();
             assert!((aq - qt).abs() < 1e-10, "AQ!=QT at ({i},{j}): {aq} vs {qt}");
-            let qtq: f64 = (0..n).map(|k| q[k][i] * q[k][j]).sum();
+            let qtq: f64 = (0..n).map(|k| q.get(k, i) * q.get(k, j)).sum();
             let expected = if i == j { 1.0 } else { 0.0 };
             assert!((qtq - expected).abs() < 1e-10, "Q^TQ!=I at ({i},{j})");
         }
@@ -909,24 +915,27 @@ fn schur_qr_rank_deficient_and_sort_with_mixed_2x2_blocks() {
     for i in 2..n {
         for j in 0..(i - 1) {
             assert!(
-                t[i][j].abs() < 1e-10,
+                t.get(i, j).abs() < 1e-10,
                 "nonzero fill at ({i},{j}): {}",
-                t[i][j]
+                t.get(i, j)
             );
         }
     }
 
     // Also test rank-deficient zero-eigenvalue cluster (all 1e-16 perturbations around zero)
-    let rank_def = vec![
-        vec![1.5, 0.2, 0.1, -0.3, 0.05],
-        vec![0.0, 0.0, 1e-16, 0.0, 0.0],
-        vec![0.0, -1e-16, 0.0, 1e-16, 0.0],
-        vec![0.0, 0.0, 0.0, 0.0, 1e-16],
-        vec![0.0, 0.0, 0.0, 0.0, 0.0],
-    ];
+    let rank_def = DenseSq::from_slice(
+        5,
+        &[
+            1.5, 0.2, 0.1, -0.3, 0.05, //
+            0.0, 0.0, 1e-16, 0.0, 0.0, //
+            0.0, -1e-16, 0.0, 1e-16, 0.0, //
+            0.0, 0.0, 0.0, 0.0, 1e-16, //
+            0.0, 0.0, 0.0, 0.0, 0.0,
+        ],
+    );
     let (_qr, tr) =
         real_schur_qr(&rank_def).expect("rank-deficient Schur must deflate cleanly");
-    assert!((tr[0][0] - 1.5).abs() < 1e-12);
+    assert!((tr.get(0, 0) - 1.5).abs() < 1e-12);
 }
 
 #[test]

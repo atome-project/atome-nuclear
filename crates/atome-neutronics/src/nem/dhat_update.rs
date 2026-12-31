@@ -23,13 +23,16 @@ use super::two_node::{
     NemNode1d, TwoNodeSp3Current, boundary_from_v, node_v_add_tl_flat,
     node_v_add_tl_quad, node_v_base_from_statics, node_v_flat_from_statics,
     node_v_quad_from_statics, solve_boundary_p1_current, solve_boundary_sp3_current,
-    solve_two_node_p1_current, solve_two_node_sp3_current, two_node_from_pair_inv,
+    solve_two_node_p1_current, solve_two_node_p1_current_with_adf,
+    solve_two_node_sp3_current, solve_two_node_sp3_current_with_adf,
+    two_node_from_pair_inv,
 };
 use super::{NodalAxisMode, TransverseLeakageOrder, TrigonalNemConfig};
 use crate::NeutronicsError;
+use crate::adf::FaceAdfTable;
 use crate::sp3::TransportMode;
 
-// - functions section                                                                - //
+// - node assembly helpers section                                                    - //
 
 /// Builds a single 1D nodal input [`NemNode1d`] for `cell` and `group` on `side`, negating odd
 /// Legendre moments (`q1`, `l1`) when `is_neighbor = true` to align with the owner's `+u` axis.
@@ -323,7 +326,7 @@ pub(super) fn update_boundary_face_dhat_inplace(
     Ok((err0, err2, (area * j0_phys).abs()))
 }
 
-// - structures section                                                               - //
+// - thread scratch section                                                           - //
 
 /// Per-thread scratch buffers reused across all faces in a parallel `D_hat` fold tile.
 pub(super) struct DhatThreadScratch {
@@ -356,7 +359,64 @@ impl DhatThreadScratch {
     }
 }
 
-// - functions section                                                                - //
+// - face update kernels section                                                      - //
+
+/// Evaluates one side's `M1`/`M2` scattering+fission sources across selected or all groups.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "non-hot per-side source dispatch avoids duplicating selective vs full-group wiring"
+)]
+#[inline]
+fn compute_side_source_m12(
+    ctx: &CellNodalContext<'_>,
+    sc: &super::dhat::NemStaticsCache,
+    cell: usize,
+    fiss: [f64; 2],
+    moments: &[[f64; 2]],
+    ng: usize,
+    is_selective: bool,
+    groups: &[usize],
+    out: &mut [[f64; 2]],
+) {
+    if is_selective {
+        ctx.scat_flat.compute_source_m12_for_groups(
+            cell,
+            sc.chi_row(cell),
+            fiss,
+            moments,
+            ng,
+            groups,
+            out,
+        );
+    } else {
+        ctx.scat_flat.compute_source_m12_all_groups(
+            cell,
+            sc.chi_row(cell),
+            fiss,
+            moments,
+            ng,
+            out,
+        );
+    }
+}
+
+/// Evaluates whether a cell needs fission moment reconstruction for `groups`.
+#[inline]
+fn cell_needs_fission(
+    ctx: &CellNodalContext<'_>,
+    cell: usize,
+    is_selective: bool,
+    groups: &[usize],
+) -> bool {
+    if !is_selective {
+        ctx.statics
+            .map_or(ctx.cell_has_fission[cell], |sc| sc.has_fission(cell))
+    } else if let Some(sc) = ctx.statics {
+        sc.has_fission(cell) && groups.iter().any(|&g| sc.chi_row(cell)[g] != 0.0)
+    } else {
+        ctx.cell_has_fission[cell]
+    }
+}
 
 /// Pass 4 per-face kernel: reconstructs owner/neighbor Legendre & TL moments, solves all
 /// requested `groups` of face `f_idx`, updates `val_slice`/`meta_slice`, and writes packed
@@ -395,14 +455,7 @@ pub(super) fn update_one_face_all_groups(
     }
     let ng = ctx.xs.n_groups;
     let max_ag = groups.last().copied().unwrap_or(0);
-    let need_fiss_own = if !is_selective {
-        ctx.statics
-            .map_or(ctx.cell_has_fission[f.owner], |sc| sc.has_fission(f.owner))
-    } else if let Some(sc) = ctx.statics {
-        sc.has_fission(f.owner) && groups.iter().any(|&g| sc.chi_row(f.owner)[g] != 0.0)
-    } else {
-        ctx.cell_has_fission[f.owner]
-    };
+    let need_fiss_own = cell_needs_fission(ctx, f.owner, is_selective, groups);
     let use_quad_tl =
         ctx.tl_order == TransverseLeakageOrder::Quadratic && side_o.is_axial;
     let opt_groups = is_selective.then_some(groups);
@@ -460,16 +513,7 @@ pub(super) fn update_one_face_all_groups(
                     "missing neighbor side topology".to_string(),
                 )
             })?;
-            let need_fiss_nei = if !is_selective {
-                ctx.statics.map_or(ctx.cell_has_fission[*neighbor], |sc| {
-                    sc.has_fission(*neighbor)
-                })
-            } else if let Some(sc) = ctx.statics {
-                sc.has_fission(*neighbor)
-                    && groups.iter().any(|&g| sc.chi_row(*neighbor)[g] != 0.0)
-            } else {
-                ctx.cell_has_fission[*neighbor]
-            };
+            let need_fiss_nei = cell_needs_fission(ctx, *neighbor, is_selective, groups);
             let n_quad_tl =
                 ctx.tl_order == TransverseLeakageOrder::Quadratic && n_side.is_axial;
             let ax_sign_nei: f64 =
@@ -532,48 +576,30 @@ pub(super) fn update_one_face_all_groups(
             };
             if let Some((sc, own_st, nei_st, pair_inv)) = fast_sp3 {
                 if ax_sign_own == 0.0 {
-                    if is_selective {
-                        ctx.scat_flat.compute_source_m12_for_groups(
-                            f.owner,
-                            sc.chi_row(f.owner),
-                            fiss_own,
-                            &ts.m_own,
-                            ng,
-                            groups,
-                            &mut ts.q12_own,
-                        );
-                    } else {
-                        ctx.scat_flat.compute_source_m12_all_groups(
-                            f.owner,
-                            sc.chi_row(f.owner),
-                            fiss_own,
-                            &ts.m_own,
-                            ng,
-                            &mut ts.q12_own,
-                        );
-                    }
+                    compute_side_source_m12(
+                        ctx,
+                        sc,
+                        f.owner,
+                        fiss_own,
+                        &ts.m_own,
+                        ng,
+                        is_selective,
+                        groups,
+                        &mut ts.q12_own,
+                    );
                 }
                 if ax_sign_nei == 0.0 {
-                    if is_selective {
-                        ctx.scat_flat.compute_source_m12_for_groups(
-                            *neighbor,
-                            sc.chi_row(*neighbor),
-                            fiss_nei,
-                            &ts.m_nei,
-                            ng,
-                            groups,
-                            &mut ts.q12_nei,
-                        );
-                    } else {
-                        ctx.scat_flat.compute_source_m12_all_groups(
-                            *neighbor,
-                            sc.chi_row(*neighbor),
-                            fiss_nei,
-                            &ts.m_nei,
-                            ng,
-                            &mut ts.q12_nei,
-                        );
-                    }
+                    compute_side_source_m12(
+                        ctx,
+                        sc,
+                        *neighbor,
+                        fiss_nei,
+                        &ts.m_nei,
+                        ng,
+                        is_selective,
+                        groups,
+                        &mut ts.q12_nei,
+                    );
                 }
                 let cf_o = &ctx.cell_fields[f.owner * ng..(f.owner + 1) * ng];
                 let cf_n = &ctx.cell_fields[*neighbor * ng..(*neighbor + 1) * ng];
@@ -847,18 +873,47 @@ pub(super) fn update_one_face_all_groups(
                     let n_node = build_node_1d(
                         ctx, *neighbor, g, f_idx, n_side, &ts.m_nei, fiss_nei, true,
                     );
-                    let j_nem = match cfg.mode {
-                        TransportMode::TransportSp3 => {
-                            solve_two_node_sp3_current(&o_node, &n_node)?
-                        }
-                        TransportMode::DiffusionP1 => {
-                            solve_two_node_p1_current(&o_node, &n_node)
-                        }
+                    let (j_nem, phi_ij) = if let Some(table) = ctx.adf {
+                        let (f_i, f_j) = table.get(f_idx, g)?;
+                        let jn = match cfg.mode {
+                            TransportMode::TransportSp3 => {
+                                solve_two_node_sp3_current_with_adf(
+                                    &o_node, &n_node, f_i, f_j,
+                                )?
+                            }
+                            TransportMode::DiffusionP1 => {
+                                solve_two_node_p1_current_with_adf(
+                                    &o_node, &n_node, f_i, f_j,
+                                )
+                            }
+                        };
+                        (
+                            jn,
+                            (
+                                f_i * o_node.phi0_hat,
+                                f_j * n_node.phi0_hat,
+                                o_node.phi2,
+                                n_node.phi2,
+                            ),
+                        )
+                    } else {
+                        let jn = match cfg.mode {
+                            TransportMode::TransportSp3 => {
+                                solve_two_node_sp3_current(&o_node, &n_node)?
+                            }
+                            TransportMode::DiffusionP1 => {
+                                solve_two_node_p1_current(&o_node, &n_node)
+                            }
+                        };
+                        (
+                            jn,
+                            (o_node.phi0_hat, n_node.phi0_hat, o_node.phi2, n_node.phi2),
+                        )
                     };
                     let (e0_g, e2_g, r_g) = update_interior_face_dhat_inplace(
                         f.area_cm2,
                         taus[g],
-                        (o_node.phi0_hat, n_node.phi0_hat, o_node.phi2, n_node.phi2),
+                        phi_ij,
                         j_nem,
                         &mut val_slice[g],
                         &mut meta_slice[g],
@@ -899,26 +954,17 @@ pub(super) fn update_one_face_all_groups(
             };
             if let Some((sc, own_st)) = own_st_opt {
                 if ax_sign_own == 0.0 {
-                    if is_selective {
-                        ctx.scat_flat.compute_source_m12_for_groups(
-                            f.owner,
-                            sc.chi_row(f.owner),
-                            fiss_own,
-                            &ts.m_own,
-                            ng,
-                            groups,
-                            &mut ts.q12_own,
-                        );
-                    } else {
-                        ctx.scat_flat.compute_source_m12_all_groups(
-                            f.owner,
-                            sc.chi_row(f.owner),
-                            fiss_own,
-                            &ts.m_own,
-                            ng,
-                            &mut ts.q12_own,
-                        );
-                    }
+                    compute_side_source_m12(
+                        ctx,
+                        sc,
+                        f.owner,
+                        fiss_own,
+                        &ts.m_own,
+                        ng,
+                        is_selective,
+                        groups,
+                        &mut ts.q12_own,
+                    );
                 }
                 let cf_o = &ctx.cell_fields[f.owner * ng..(f.owner + 1) * ng];
                 let q0_o = &ctx.q0_cell[f.owner * ng..(f.owner + 1) * ng];
@@ -1247,7 +1293,7 @@ pub(super) fn accumulate_cell_leakages_into(
                 let s = local_c * ng;
                 let cf_row = &mut cf_tile[s..s + ng];
                 if let Some(ag) = active_groups {
-                    for cf in &topo.cell_faces[cell] {
+                    for cf in topo.cell_faces(cell) {
                         let area_sgn = faces[cf.face_idx].area_cm2
                             * if cf.is_owner { 1.0 } else { -1.0 };
                         let f_off = cf.face_idx * ng;
@@ -1303,7 +1349,7 @@ pub(super) fn accumulate_cell_leakages_into(
                         }
                     }
                 } else {
-                    for cf in &topo.cell_faces[cell] {
+                    for cf in topo.cell_faces(cell) {
                         let area_sgn = faces[cf.face_idx].area_cm2
                             * if cf.is_owner { 1.0 } else { -1.0 };
                         let f_off = cf.face_idx * ng;
@@ -1361,7 +1407,7 @@ pub(super) fn accumulate_cell_leakages_into(
         });
 }
 
-// - structures section                                                               - //
+// - diagnostic structures section                                                    - //
 
 /// Diagnostic record capturing the single `(face, group)` with the largest current mismatch
 /// during a `D_hat` update for `ATOME_NEM_PROFILE` traces.
@@ -1392,7 +1438,7 @@ pub(super) type DhatFoldAcc = (f64, f64, WorstFaceDiag, DhatThreadScratch);
 /// Output of [`perform_dhat_update`]: `(rel_dhat_res, eff_ref, worst_diag, per_group_rel_err)`.
 pub(super) type DhatUpdateOut = (f64, f64, WorstFaceDiag, Vec<f64>);
 
-// - functions section                                                                - //
+// - axial canonical helpers section                                                  - //
 
 /// Executes one 4-pass nonlinear nodal-equivalence `D_hat` update (Pass 1: cell moments & `q0`,
 /// Pass 2: pre-update `NLI` currents, Pass 3: cell leakages, Pass 4: `DHAT_TILE`-tiled two-node
@@ -1416,7 +1462,7 @@ fn build_axial_canon_faces(mesh: &dyn GeometryEngine, topo: &NemMeshTopo) -> Vec
         }
     };
     for (cell, slot) in out.iter_mut().enumerate().take(nc) {
-        let c_faces = &topo.cell_faces[cell];
+        let c_faces = topo.cell_faces(cell);
         let mut ax = [usize::MAX; 2];
         let mut n_ax = 0_usize;
         for cf in c_faces {
@@ -1471,6 +1517,7 @@ pub(super) fn perform_dhat_update(
     active_groups: Option<&[usize]>,
     phi_dirty_groups: Option<&[usize]>,
     ref_floor: f64,
+    adf: Option<&FaceAdfTable>,
     dhat: &mut DhatState,
     scratch: &mut DhatScratch,
     sub_ns: Option<&mut [u64; 4]>,
@@ -1479,10 +1526,15 @@ pub(super) fn perform_dhat_update(
     let nc = mesh.num_cells();
     let mesh_faces = mesh.faces();
     let nf = mesh_faces.len();
-    if dhat.statics.is_none() && cfg.mode == TransportMode::TransportSp3 {
+    if adf.is_none() && dhat.statics.is_none() && cfg.mode == TransportMode::TransportSp3
+    {
         dhat.statics = NemStaticsCache::build(mesh, xs, topo, scat_flat, &dhat.sig_r);
     }
-    let statics = dhat.statics.take();
+    let statics = if adf.is_some() {
+        None
+    } else {
+        dhat.statics.take()
+    };
     let all_groups_buf: Vec<usize> = if active_groups.is_none() {
         (0..ng).collect()
     } else {
@@ -1517,6 +1569,7 @@ pub(super) fn perform_dhat_update(
         xs,
         &scratch.cell_fields,
         active_groups,
+        adf,
         &mut scratch.nli_j0,
         &mut scratch.nli_j2,
     )?;
@@ -1567,6 +1620,7 @@ pub(super) fn perform_dhat_update(
             statics: statics.as_ref(),
             axial_canon_face: &[],
             axial_cache: &[],
+            adf,
         };
         let canon_ref = &scratch.axial_canon_face;
         scratch
@@ -1667,6 +1721,7 @@ pub(super) fn perform_dhat_update(
         } else {
             &[]
         },
+        adf,
     };
     let (max_err, max_ref, worst, mut group_err) = if nf >= 256 {
         // Reductions are all `f64::max` (commutative and associative), so parallel tile folding
@@ -1772,7 +1827,9 @@ pub(super) fn perform_dhat_update(
             u64::try_from(now.duration_since(t4).as_nanos()).unwrap_or(0),
         );
     }
-    dhat.statics = statics;
+    if adf.is_none() {
+        dhat.statics = statics;
+    }
     let eff_ref = max_ref.max(ref_floor).max(1.0e-30);
     for v in &mut group_err {
         *v /= eff_ref;

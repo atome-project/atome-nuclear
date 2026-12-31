@@ -1,8 +1,8 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 165 0 165 49 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 174 0 174 49 *)
 
 let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
 let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
-let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 128 8 128 56
+let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 137 8 137 56
 let%span swell_founded = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/well_founded.rs" 43 8 43 33
 let%span sseq = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/seq.rs" 750 4 750 36
 
@@ -27,7 +27,7 @@ predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [
 
 meta "rewrite_def" predicate ge_log_Real
 
-function clamp_nonneg_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 126 0 126 41] (x: Real.real) : Real.real
+function clamp_nonneg_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 135 0 135 41] (x: Real.real) : Real.real
  = [%#sbateman] if ge_log_Real x Real.zero then x else Real.zero
 
 meta "compute_max_steps" 1000000
@@ -36,7 +36,7 @@ meta "select_lsinst" "all"
 
 constant s : Seq.seq Real.real
 
-function seq_clamped_sum_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 165 0 165 49] (s: Seq.seq Real.real) : Real.real
+function seq_clamped_sum_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 174 0 174 49] (s: Seq.seq Real.real) : Real.real
 
 goal vc_seq_clamped_sum_real: if Seq.length s <= 0 then
     true

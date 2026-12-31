@@ -19,7 +19,7 @@ use crate::coarse_krylov::{
 use crate::krylov::{PAR_CELL_THRESHOLD, dot, eisenstat_walker_tol};
 use crate::sp3::TransportMode;
 
-// - functions section                                                                - //
+// - flux condensation section                                                        - //
 
 /// Collapses fine-group flux `phi` (`TransportSp3` or `DiffusionP1`) into coarse scalar flux
 /// `Phi_C[c * n_cells + i] = sum_{g in C} phi0[g, i]`.
@@ -238,7 +238,7 @@ pub(super) fn apply_precond_slices(
     apply_ilu0_slabs(op.plan, op.pattern(), lu, inv_diag, is_ilu, r, z);
 }
 
-// - structures section                                                               - //
+// - bicgstab scratch section                                                         - //
 
 /// Reusable vector scratch buffers for zero-allocation coarse `BiCGSTAB` solves.
 pub(super) struct BicgScratch {
@@ -272,7 +272,7 @@ impl BicgScratch {
     }
 }
 
-// - functions section                                                                - //
+// - bicgstab kernel section                                                          - //
 
 pub(super) fn bicgstab_inplace<FMat, FPrec>(
     n: usize,
@@ -387,17 +387,25 @@ where
     )))
 }
 
-// - structures section                                                               - //
+// - preconditioner scratch section                                                   - //
 
-/// Reusable slab `ILU(0)` factors (unshifted `M` and shifted `M - F/k_s`) and per-group RHS buffers.
+/// Reusable flat slab `ILU(0)` factors (unshifted `M` and lazily allocated shifted `M - F/k_s`)
+/// and per-group RHS buffers.
+///
+/// Storing all `gc` coarse groups contiguously (`lu: gc * nnz`, `inv_diag: gc * nc`) eliminates
+/// per-group `Vec` indirection, while `shifted_lu`/`shifted_inv_diag` stay empty until a shifted
+/// Wielandt solve calls [`Self::ensure_shifted`].
 pub(super) struct CoarsePrecondScratch {
-    pub(super) lu: Vec<Vec<f64>>,
-    pub(super) inv_diag: Vec<Vec<f64>>,
+    nc: usize,
+    nnz: usize,
+    gc: usize,
+    pub(super) lu: Vec<f64>,
+    pub(super) inv_diag: Vec<f64>,
     pub(super) is_ilu: Vec<bool>,
     pub(super) m_precond_ready: bool,
     pub(super) diag_f: Vec<f64>,
-    pub(super) shifted_lu: Vec<Vec<f64>>,
-    pub(super) shifted_inv_diag: Vec<Vec<f64>>,
+    pub(super) shifted_lu: Vec<f64>,
+    pub(super) shifted_inv_diag: Vec<f64>,
     pub(super) shifted_is_ilu: Vec<bool>,
     pub(super) last_shifted_inv_ks: f64,
     pub(super) group_rhs: Vec<f64>,
@@ -408,18 +416,61 @@ impl CoarsePrecondScratch {
     // constructors
     pub(super) fn new(nc: usize, gc: usize, nnz: usize) -> Self {
         Self {
-            lu: vec![vec![0.0_f64; nnz]; gc],
-            inv_diag: vec![vec![0.0_f64; nc]; gc],
+            nc,
+            nnz,
+            gc,
+            lu: vec![0.0_f64; gc * nnz],
+            inv_diag: vec![0.0_f64; gc * nc],
             is_ilu: vec![false; gc],
             m_precond_ready: false,
             diag_f: vec![0.0_f64; gc * nc],
-            shifted_lu: vec![vec![0.0_f64; nnz]; gc],
-            shifted_inv_diag: vec![vec![0.0_f64; nc]; gc],
+            shifted_lu: Vec::new(),
+            shifted_inv_diag: Vec::new(),
             shifted_is_ilu: vec![false; gc],
             last_shifted_inv_ks: f64::NAN,
             group_rhs: vec![0.0_f64; nc],
             group_corr: vec![0.0_f64; nc],
         }
+    }
+
+    pub(super) fn empty() -> Self {
+        Self::new(0, 0, 0)
+    }
+
+    // functions
+    /// Lazily allocates flat shifted-operator factor buffers (`M - F / k_s`) on first Wielandt use.
+    #[inline]
+    fn ensure_shifted(&mut self) {
+        if self.shifted_lu.len() < self.gc * self.nnz {
+            self.shifted_lu.resize(self.gc * self.nnz, 0.0_f64);
+        }
+        if self.shifted_inv_diag.len() < self.gc * self.nc {
+            self.shifted_inv_diag.resize(self.gc * self.nc, 0.0_f64);
+        }
+    }
+
+    #[inline]
+    fn lu_group(&self, c: usize) -> &[f64] {
+        let s = c * self.nnz;
+        &self.lu[s..s + self.nnz]
+    }
+
+    #[inline]
+    fn inv_diag_group(&self, c: usize) -> &[f64] {
+        let s = c * self.nc;
+        &self.inv_diag[s..s + self.nc]
+    }
+
+    #[inline]
+    fn shifted_lu_group(&self, c: usize) -> &[f64] {
+        let s = c * self.nnz;
+        &self.shifted_lu[s..s + self.nnz]
+    }
+
+    #[inline]
+    fn shifted_inv_diag_group(&self, c: usize) -> &[f64] {
+        let s = c * self.nc;
+        &self.shifted_inv_diag[s..s + self.nc]
     }
 }
 
@@ -453,13 +504,28 @@ impl CoarseSolveWorkspace {
             c_mv: vec![0.0_f64; total],
         }
     }
+
+    /// Zero-allocation placeholder used when spatial aggregation replaces the cell-level solve.
+    pub(super) fn empty() -> Self {
+        Self {
+            precond: CoarsePrecondScratch::empty(),
+            bicg: BicgScratch::new(0),
+            gmres: GmresScratch::new(0, 1),
+            c_phi: Vec::new(),
+            c_q: Vec::new(),
+            c_phi_t: Vec::new(),
+            c_q_t: Vec::new(),
+            c_rhs: Vec::new(),
+            c_mv: Vec::new(),
+        }
+    }
 }
 
 // - enumerations section                                                             - //
 
-/// Borrowed per-coarse-group matrix value storage (assembled slices or owned `CsrMatrixF64`).
+/// Borrowed per-coarse-group matrix value storage (flat strided slice or owned `CsrMatrixF64`).
 pub(super) enum CoarseWithin<'a> {
-    Slices(&'a [Vec<f64>]),
+    Flat { values: &'a [f64], stride: usize },
     Csrs(&'a [CsrMatrixF64]),
 }
 
@@ -468,13 +534,13 @@ impl CoarseWithin<'_> {
     #[inline]
     pub(super) fn values(&self, c: usize) -> &[f64] {
         match self {
-            Self::Slices(v) => &v[c],
+            Self::Flat { values, stride } => &values[c * *stride..(c + 1) * *stride],
             Self::Csrs(m) => &m[c].values,
         }
     }
 }
 
-// - structures section                                                               - //
+// - coarse operator view section                                                     - //
 
 /// Zero-copy borrowed view over an assembled coarse `1G`/`2G` `CMFD` operator.
 pub(super) struct CoarseOpView<'a> {
@@ -635,6 +701,8 @@ impl CoarseOpView<'_> {
         }
         pre.m_precond_ready = true;
         let gc = self.n_coarse;
+        let nnz = pre.nnz;
+        let nc = pre.nc;
         for c in 0..gc {
             pre.is_ilu[c] = factor_ilu0_or_jacobi_inplace(
                 self.plan,
@@ -642,8 +710,8 @@ impl CoarseOpView<'_> {
                 self.within.values(c),
                 None,
                 gc > 1,
-                &mut pre.lu[c],
-                &mut pre.inv_diag[c],
+                &mut pre.lu[c * nnz..(c + 1) * nnz],
+                &mut pre.inv_diag[c * nc..(c + 1) * nc],
             );
         }
     }
@@ -659,8 +727,10 @@ impl CoarseOpView<'_> {
             return;
         }
         pre.last_shifted_inv_ks = inv_ks;
+        pre.ensure_shifted();
         let nc = self.n_cells;
         let gc = self.n_coarse;
+        let nnz = pre.nnz;
         for c in 0..gc {
             let df_c = &pre.diag_f[c * nc..(c + 1) * nc];
             let ok = factor_ilu0_or_jacobi_inplace(
@@ -669,16 +739,18 @@ impl CoarseOpView<'_> {
                 self.within.values(c),
                 Some((df_c, inv_ks)),
                 gc > 1,
-                &mut pre.shifted_lu[c],
-                &mut pre.shifted_inv_diag[c],
+                &mut pre.shifted_lu[c * nnz..(c + 1) * nnz],
+                &mut pre.shifted_inv_diag[c * nc..(c + 1) * nc],
             );
             if ok {
                 pre.shifted_is_ilu[c] = true;
             } else {
                 self.ensure_m_preconds(pre);
                 if pre.is_ilu[c] {
-                    pre.shifted_lu[c].copy_from_slice(&pre.lu[c]);
-                    pre.shifted_inv_diag[c].copy_from_slice(&pre.inv_diag[c]);
+                    pre.shifted_lu[c * nnz..(c + 1) * nnz]
+                        .copy_from_slice(&pre.lu[c * nnz..(c + 1) * nnz]);
+                    pre.shifted_inv_diag[c * nc..(c + 1) * nc]
+                        .copy_from_slice(&pre.inv_diag[c * nc..(c + 1) * nc]);
                     pre.shifted_is_ilu[c] = true;
                 } else {
                     pre.shifted_is_ilu[c] = false;
@@ -697,16 +769,32 @@ impl CoarseOpView<'_> {
     ) {
         let nc = self.n_cells;
         let gc = self.n_coarse;
+        let nnz = pre.nnz;
         let (lus, invs, is_ilus) = if use_shifted {
-            (&pre.shifted_lu, &pre.shifted_inv_diag, &pre.shifted_is_ilu)
+            (
+                pre.shifted_lu.as_slice(),
+                pre.shifted_inv_diag.as_slice(),
+                pre.shifted_is_ilu.as_slice(),
+            )
         } else {
-            (&pre.lu, &pre.inv_diag, &pre.is_ilu)
+            (
+                pre.lu.as_slice(),
+                pre.inv_diag.as_slice(),
+                pre.is_ilu.as_slice(),
+            )
         };
         if gc == 1 {
-            apply_precond_slices(self, &lus[0], &invs[0], is_ilus[0], r, z);
+            apply_precond_slices(self, &lus[..nnz], &invs[..nc], is_ilus[0], r, z);
             return;
         }
-        apply_precond_slices(self, &lus[0], &invs[0], is_ilus[0], &r[..nc], &mut z[..nc]);
+        apply_precond_slices(
+            self,
+            &lus[..nnz],
+            &invs[..nc],
+            is_ilus[0],
+            &r[..nc],
+            &mut z[..nc],
+        );
         for c in 1..gc {
             let off = c * nc;
             pre.group_rhs[..nc].copy_from_slice(&r[off..off + nc]);
@@ -727,8 +815,8 @@ impl CoarseOpView<'_> {
             }
             apply_precond_slices(
                 self,
-                &lus[c],
-                &invs[c],
+                &lus[c * nnz..(c + 1) * nnz],
+                &invs[off..off + nc],
                 is_ilus[c],
                 &pre.group_rhs[..nc],
                 &mut z[off..off + nc],
@@ -749,8 +837,8 @@ impl CoarseOpView<'_> {
             }
             apply_precond_slices(
                 self,
-                &lus[0],
-                &invs[0],
+                &lus[..nnz],
+                &invs[..nc],
                 is_ilus[0],
                 &pre.group_rhs[..nc],
                 &mut pre.group_corr[..nc],
@@ -762,7 +850,7 @@ impl CoarseOpView<'_> {
     }
 }
 
-// - functions section                                                                - //
+// - within group solve section                                                       - //
 
 /// Solves one coarse within-group linear system via slab-`ILU(0)` `BiCGSTAB`, falling back to `GMRES`.
 #[allow(
@@ -880,8 +968,8 @@ pub(super) fn solve_m_inv_ws(
             let used_bicg = solve_within_group_ws(
                 op,
                 c,
-                &ws.precond.lu[c],
-                &ws.precond.inv_diag[c],
+                ws.precond.lu_group(c),
+                ws.precond.inv_diag_group(c),
                 ws.precond.is_ilu[c],
                 &ws.precond.group_rhs[..nc],
                 g_x0,
@@ -951,8 +1039,8 @@ pub(super) fn try_shifted_krylov_step(
         let apply_prec = |r: &[f64], z: &mut [f64]| {
             apply_precond_slices(
                 op,
-                &pre.shifted_lu[0],
-                &pre.shifted_inv_diag[0],
+                pre.shifted_lu_group(0),
+                pre.shifted_inv_diag_group(0),
                 pre.shifted_is_ilu[0],
                 r,
                 z,
@@ -1261,7 +1349,7 @@ pub(super) fn solve_coarse_eigenvalue_ws(
     )))
 }
 
-// - structures section                                                               - //
+// - coarse operator section                                                          - //
 
 /// Condensed `1`-group or `2`-group non-symmetric CMFD operator preserving exact fine-group
 /// reaction rates, net face currents, and boundary currents.

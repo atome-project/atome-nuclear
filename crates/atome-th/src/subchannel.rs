@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 //! Flat-`SoA` Cheng–Todreas wire-wrapped subchannel enthalpy, swirl mixing, radial `TDMA` pin
-//! conduction, and [`SubchannelThModel`] (`ThermalHydraulicsModel`) for Milestone 8a/8b.
+//! conduction, and [`SubchannelThModel`] (`ThermalHydraulicsModel`).
 //!
 //! All axial sweeps and per-pin `TDMA` solves operate strictly on immutable flat `i32` CSR
 //! adjacency tables ([`SubchannelGraph`]) and contiguous `Vec<f64>` `SoA` slices ordered as
@@ -14,8 +14,8 @@ use crate::coupling::MultiChannelThModel;
 use crate::eos::SodiumFinkLeibowitz;
 use crate::materials::{Clad316TiSpec, GapModel, MoxFuelSpec, NusseltModel};
 use crate::pin::{
-    PinSolution, PinSolverConfig, PinSteadyWorkspace, RadialMesh,
-    solve_pin_steady_with_ws, solve_pin_step,
+    PinSolverConfig, PinSteadyWorkspace, RadialMesh, solve_pin_steady_with_ws,
+    solve_pin_step,
 };
 use crate::subchannel_graph::SubchannelGraph;
 use atome_data::{
@@ -37,7 +37,7 @@ use std::cmp::Ordering;
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "explicit M8a physics feature flags map directly to Cheng-Todreas subchannel closures"
+    reason = "explicit physics feature flags map directly to Cheng-Todreas subchannel closures"
 )]
 pub struct SubchannelConfig {
     /// Enable turbulent Cheng–Todreas wire-sweep cross-flow mixing (`eps_1_star`).
@@ -54,6 +54,8 @@ pub struct SubchannelConfig {
     pub pin_cfg: PinSolverConfig,
     /// Whether to solve all explicit radial pins (`271` MOX / `91` RB) per axial plane.
     pub solve_all_pins: bool,
+    /// Multiplicative sensitivity scale on liquid-sodium wall heat-transfer coefficient (`1.0`).
+    pub h_conv_scale: f64,
 }
 
 impl Default for SubchannelConfig {
@@ -67,6 +69,7 @@ impl Default for SubchannelConfig {
             max_layer_iters: 2048,
             pin_cfg: PinSolverConfig::default(),
             solve_all_pins: true,
+            h_conv_scale: 1.0,
         }
     }
 }
@@ -576,10 +579,13 @@ fn solve_subchannel_layer_enthalpy(
     cp_cur: &mut [f64],
 ) -> Result<(), ThError> {
     let n_sub = graph.n_sub;
+    let (h_lo_b, h_hi_b) = SodiumFinkLeibowitz::enthalpy_bounds();
+    let h_lo_lim = h_lo_b.get();
+    let h_hi_lim = h_hi_b.get();
     for i in 0..n_sub {
         t_cur[i] = c
             .eos
-            .temp_from_hp(JPerKg::new(h_cur[i]), c.p_layer_pa)?
+            .temp_from_hp_with_guess(JPerKg::new(h_cur[i]), c.p_layer_pa, t_cur[i])?
             .get();
         cp_cur[i] = c.eos.specific_heat(Kelvin::new(t_cur[i]))?;
     }
@@ -633,13 +639,12 @@ fn solve_subchannel_layer_enthalpy(
                 )));
             }
             let raw_dh = -res / diag;
-            let (h_lo_b, h_hi_b) = SodiumFinkLeibowitz::enthalpy_bounds();
             let mut alpha = 1.0_f64;
             let h_cand = h_cur[i] + raw_dh;
-            if h_cand < h_lo_b.get() && raw_dh < 0.0 {
-                alpha = 0.5 * (h_lo_b.get() - h_cur[i]) / raw_dh;
-            } else if h_cand > h_hi_b.get() && raw_dh > 0.0 {
-                alpha = 0.5 * (h_hi_b.get() - h_cur[i]) / raw_dh;
+            if h_cand < h_lo_lim && raw_dh < 0.0 {
+                alpha = 0.5 * (h_lo_lim - h_cur[i]) / raw_dh;
+            } else if h_cand > h_hi_lim && raw_dh > 0.0 {
+                alpha = 0.5 * (h_hi_lim - h_cur[i]) / raw_dh;
             }
             let dh = alpha * raw_dh;
             h_cur[i] += dh;
@@ -671,7 +676,11 @@ fn solve_subchannel_layer_enthalpy(
                     *h_slot += dh_bal;
                     *t_slot = c
                         .eos
-                        .temp_from_hp(JPerKg::new(*h_slot), c.p_layer_pa)?
+                        .temp_from_hp_with_guess(
+                            JPerKg::new(*h_slot),
+                            c.p_layer_pa,
+                            *t_slot,
+                        )?
                         .get();
                 }
             }
@@ -750,6 +759,7 @@ fn eval_pin_layer_h_conv(
     p_ref: Pascal,
     t_na_pin: &[f64],
     rho_na_sub: &[f64],
+    h_conv_scale: f64,
 ) -> Result<Vec<f64>, ThError> {
     let n_pins = spec.graph.n_pins;
     let n_axial = spec.dz_m.len();
@@ -770,7 +780,7 @@ fn eval_pin_layer_h_conv(
             k_na,
             spec.graph.bundle.d_h_m,
         )?;
-        *h_slot = h_c;
+        *h_slot = h_c * h_conv_scale;
     }
     Ok(h_conv_layer)
 }
@@ -799,16 +809,15 @@ fn gather_pin_coolant_and_solve_pins(
     let v_fuel_per_m = spec.pin_mesh.area_fuel;
 
     let mut t_na_pin = vec![0.0_f64; n_pins * n_axial];
-    for pin in 0..n_pins {
+    for (pin, pin_row) in t_na_pin.chunks_exact_mut(n_axial).enumerate() {
         let (s, e) = csr_i32_bounds(&spec.graph.pin_sub_row_ptr, pin);
-        for iz in 0..n_axial {
-            let mut t_mix = 0.0_f64;
-            for k in s..e {
-                let sc = usize::try_from(spec.graph.pin_sub_col_idx[k]).unwrap_or(0);
-                let w = spec.graph.pin_sub_weight[k];
-                t_mix += w * t_na_sub_k[sc * n_axial + iz];
+        for k in s..e {
+            let sc = usize::try_from(spec.graph.pin_sub_col_idx[k]).unwrap_or(0);
+            let w = spec.graph.pin_sub_weight[k];
+            let sc_row = &t_na_sub_k[sc * n_axial..(sc + 1) * n_axial];
+            for (dst, &ts) in pin_row.iter_mut().zip(sc_row) {
+                *dst += w * ts;
             }
-            t_na_pin[pin * n_axial + iz] = t_mix;
         }
     }
     if !cfg.solve_all_pins {
@@ -822,8 +831,15 @@ fn gather_pin_coolant_and_solve_pins(
         });
     }
 
-    let h_conv_layer =
-        eval_pin_layer_h_conv(spec, eos, mdot_sa_kg_s, p_ref, &t_na_pin, rho_na_sub)?;
+    let h_conv_layer = eval_pin_layer_h_conv(
+        spec,
+        eos,
+        mdot_sa_kg_s,
+        p_ref,
+        &t_na_pin,
+        rho_na_sub,
+        cfg.h_conv_scale,
+    )?;
     let h_conv_prev_layer = match prev_step {
         Some((prev_sol, _, _)) => Some(eval_pin_layer_h_conv(
             spec,
@@ -832,21 +848,35 @@ fn gather_pin_coolant_and_solve_pins(
             p_ref,
             &prev_sol.t_na_pin_k,
             &prev_sol.rho_na_sub_kg_m3,
+            cfg.h_conv_scale,
         )?),
         None => None,
     };
 
-    let pin_rows: Vec<Result<Vec<PinSolution>, ThError>> = (0..n_pins)
-        .into_par_iter()
-        .map_init(
+    let mut t_fuel_avg = vec![0.0_f64; n_pins * n_axial];
+    let mut t_fuel_max = vec![0.0_f64; n_pins * n_axial];
+    let mut t_clad_in = vec![0.0_f64; n_pins * n_axial];
+    let mut t_clad_out = vec![0.0_f64; n_pins * n_axial];
+    let mut t_shells = vec![0.0_f64; n_pins * n_axial * n_radial];
+
+    // Write pin radial solutions directly into flat SoA output buffers, eliminating
+    // `n_pins * n_axial` temporary `PinSolution` vectors during assembly sweeps.
+    let res: Result<(), ThError> = t_fuel_avg
+        .par_chunks_mut(n_axial)
+        .zip(t_fuel_max.par_chunks_mut(n_axial))
+        .zip(t_clad_in.par_chunks_mut(n_axial))
+        .zip(t_clad_out.par_chunks_mut(n_axial))
+        .zip(t_shells.par_chunks_mut(n_axial * n_radial))
+        .enumerate()
+        .try_for_each_init(
             || PinSteadyWorkspace::new(n_radial),
-            |ws, pin| {
-                let mut row = Vec::with_capacity(n_axial);
+            |ws, (pin, ((((fa_row, fm_row), ci_row), co_row), sh_row))| {
                 for iz in 0..n_axial {
                     let p_idx = pin * n_axial + iz;
                     let inv_v = 1.0 / (v_fuel_per_m * spec.dz_m[iz]);
                     let q_dens = pin_power_w[p_idx] * inv_v;
                     let t_na_k = t_na_pin[p_idx];
+                    let sh_off = iz * n_radial;
                     let sol = if let Some((prev_sol, prev_pow, dt_s)) = prev_step {
                         let off = p_idx * n_radial;
                         let q_prev_dens = prev_pow.map_or(q_dens, |pp| pp[p_idx] * inv_v);
@@ -869,8 +899,12 @@ fn gather_pin_coolant_and_solve_pins(
                             &cfg.pin_cfg,
                         )?
                     } else {
-                        let t_init =
-                            row.last().map(|p: &PinSolution| p.t_shells.as_slice());
+                        let t_init = if iz > 0 {
+                            let prev_off = (iz - 1) * n_radial;
+                            Some(&sh_row[prev_off..prev_off + n_radial])
+                        } else {
+                            None
+                        };
                         solve_pin_steady_with_ws(
                             &spec.pin_mesh,
                             q_dens,
@@ -884,30 +918,16 @@ fn gather_pin_coolant_and_solve_pins(
                             ws,
                         )?
                     };
-                    row.push(sol);
+                    fa_row[iz] = sol.t_eff_k;
+                    fm_row[iz] = sol.t_fuel_max_k;
+                    ci_row[iz] = sol.t_ci_k;
+                    co_row[iz] = sol.t_clad_outer_k;
+                    sh_row[sh_off..sh_off + n_radial].copy_from_slice(&sol.t_shells);
                 }
-                Ok(row)
+                Ok(())
             },
-        )
-        .collect();
-
-    let mut t_fuel_avg = vec![0.0_f64; n_pins * n_axial];
-    let mut t_fuel_max = vec![0.0_f64; n_pins * n_axial];
-    let mut t_clad_in = vec![0.0_f64; n_pins * n_axial];
-    let mut t_clad_out = vec![0.0_f64; n_pins * n_axial];
-    let mut t_shells = vec![0.0_f64; n_pins * n_axial * n_radial];
-    for (pin, row_res) in pin_rows.into_iter().enumerate() {
-        let row = row_res?;
-        for (iz, sol) in row.into_iter().enumerate() {
-            let p_idx = pin * n_axial + iz;
-            t_fuel_avg[p_idx] = sol.t_eff_k;
-            t_fuel_max[p_idx] = sol.t_fuel_max_k;
-            t_clad_in[p_idx] = sol.t_ci_k;
-            t_clad_out[p_idx] = sol.t_clad_outer_k;
-            let sh_off = p_idx * n_radial;
-            t_shells[sh_off..sh_off + n_radial].copy_from_slice(&sol.t_shells);
-        }
-    }
+        );
+    res?;
     Ok(SubchannelPinFields {
         fuel_avg: t_fuel_avg,
         fuel_max: t_fuel_max,
@@ -1165,8 +1185,16 @@ fn march_subchannel_axial_layers(
     let mut h_bot = vec![h_in; n_sub];
     let mut h_cur = vec![h_in; n_sub];
     let mut t_cur = vec![t_in_k; n_sub];
-    let mut h_prev_l = vec![0.0_f64; n_sub];
-    let mut cap_l = vec![0.0_f64; n_sub];
+    let mut h_prev_l = if prev_step.is_some() {
+        vec![0.0_f64; n_sub]
+    } else {
+        Vec::new()
+    };
+    let mut cap_l = if prev_step.is_some() {
+        vec![0.0_f64; n_sub]
+    } else {
+        Vec::new()
+    };
     let mut cp_cur = vec![1270.0_f64; n_sub];
     let adj_g_over_d: Vec<f64> = spec
         .graph
@@ -1267,6 +1295,12 @@ fn solve_subchannel_assembly_impl(
     prev_step: Option<(&SubchannelAssemblySolution, Option<&[f64]>, f64)>,
     cfg: &SubchannelConfig,
 ) -> Result<SubchannelAssemblySolution, ThError> {
+    if !cfg.h_conv_scale.is_finite() || cfg.h_conv_scale <= 0.0 {
+        return Err(ThError::InvalidInput(format!(
+            "invalid h_conv_scale={}",
+            cfg.h_conv_scale
+        )));
+    }
     validate_assembly_spec(spec)?;
     let n_sub = spec.graph.n_sub;
     let n_pins = spec.graph.n_pins;
@@ -1786,5 +1820,70 @@ mod tests {
             "coarse RB balance {} >= 1e-13",
             rb_sol.energy_balance_rel_err
         );
+    }
+
+    #[test]
+    fn subchannel_rejects_invalid_h_conv_scale() {
+        let spec = make_mox_spec(4, 16.5);
+        let nz = spec.dz_m.len();
+        let pin_power = vec![
+            4.0e6_f64 / usize_to_f64(spec.graph.n_pins * nz);
+            spec.graph.n_pins * nz
+        ];
+        for bad in [0.0_f64, -0.5_f64, f64::NAN, f64::INFINITY] {
+            let cfg = SubchannelConfig {
+                h_conv_scale: bad,
+                ..SubchannelConfig::default()
+            };
+            let err = solve_subchannel_assembly_steady(
+                &spec, &pin_power, 32.0, 668.15, 2.0e5, &cfg,
+            )
+            .expect_err("invalid h_conv_scale must fail");
+            assert!(
+                matches!(err, ThError::InvalidInput(_)),
+                "expected InvalidInput for {bad}, got {err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn subchannel_h_conv_scale_shifts_clad_fuel_monotonically() {
+        let spec = make_mox_spec(6, 16.5);
+        let nz = spec.dz_m.len();
+        let pin_power = vec![
+            6.0e6_f64 / usize_to_f64(spec.graph.n_pins * nz);
+            spec.graph.n_pins * nz
+        ];
+        let mut sols = Vec::with_capacity(3);
+        for scale in [0.8_f64, 1.0_f64, 1.2_f64] {
+            let cfg = SubchannelConfig {
+                h_conv_scale: scale,
+                ..SubchannelConfig::default()
+            };
+            let sol = solve_subchannel_assembly_steady(
+                &spec, &pin_power, 42.7, 668.15, 2.0e5, &cfg,
+            )
+            .expect("valid h_conv_scale solve");
+            assert!(
+                sol.energy_balance_rel_err < 1.0e-12,
+                "scale={scale} balance={} >= 1e-12",
+                sol.energy_balance_rel_err
+            );
+            sols.push(sol);
+        }
+        let peak_clad = |s: &SubchannelAssemblySolution| {
+            s.t_clad_in_pin_k
+                .iter()
+                .copied()
+                .fold(f64::NEG_INFINITY, f64::max)
+        };
+        assert!(peak_clad(&sols[0]) > peak_clad(&sols[1]));
+        assert!(peak_clad(&sols[1]) > peak_clad(&sols[2]));
+        assert!(sols[0].t_fuel_peak_k > sols[1].t_fuel_peak_k);
+        assert!(sols[1].t_fuel_peak_k > sols[2].t_fuel_peak_k);
+        let dt_na_01 = (sols[0].t_na_out_mean_k - sols[1].t_na_out_mean_k).abs();
+        let dt_na_12 = (sols[1].t_na_out_mean_k - sols[2].t_na_out_mean_k).abs();
+        assert!(dt_na_01 < 1.0e-6, "outlet Na shifted by {dt_na_01:.3e} K");
+        assert!(dt_na_12 < 1.0e-6, "outlet Na shifted by {dt_na_12:.3e} K");
     }
 }

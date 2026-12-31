@@ -1,0 +1,79 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 55 0 55 88 *)
+
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span snum = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/num.rs" 428 20 429 89
+let%span snum'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/num.rs" 432 26 432 26
+let%span sm20_contracts = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 56 18 56 19
+let%span sm20_contracts'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 56 35 56 36
+let%span sm20_contracts'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 57 15 57 20
+let%span sm20_contracts'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 59 10 59 39
+let%span sm20_contracts'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 61 16 61 21
+let%span sm20_contracts'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 53 10 53 72
+let%span sm20_contracts'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 48 8 48 69
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.Int
+
+type t_Option_usize = None | Some UInt64.t
+
+constant const_MIN: UInt64.t = (0: UInt64.t)
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+constant const_MAX: UInt64.t = (18446744073709551615: UInt64.t)
+
+let checked_mul (self: UInt64.t) (rhs: UInt64.t) (return (x: t_Option_usize)) = any
+  [ return (result: t_Option_usize) ->
+  {[@stop_split] [@expl:checked_mul ensures] ([@stop_split] [@expl:checked_mul ensures #0] [%#snum] (result = None)
+      = (UInt64.t'int self * UInt64.t'int rhs < UInt64.t'int const_MIN
+      \/ gt_log_Int (UInt64.t'int self * UInt64.t'int rhs) (UInt64.t'int const_MAX)))
+    /\ ([@stop_split] [@expl:checked_mul ensures #1] [%#snum'0] forall r: UInt64.t. result = Some r
+      -> UInt64.t'int r = UInt64.t'int self * UInt64.t'int rhs)}
+    (! return {result}) ]
+
+let elim_Some (_x: t_Option_usize) (return (f0: UInt64.t)) = any
+  [ _k (f0: UInt64.t) -> {Some f0 = _x} (! return {f0})
+  | _chk -> (! {[@expl:elim Some] match _x with
+      | Some _ -> true
+      | _ -> false
+      end}
+    any) ]
+
+predicate adf_table_dims_valid [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 46 0 46 79] (n_faces: int) (n_groups: int) (data_len: int) =
+  [%#sm20_contracts'5] gt_log_Int n_faces 0 /\ gt_log_Int n_groups 0 /\ data_len = n_faces * n_groups
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let validate_adf_table_dims [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 55 0 55 88]
+  (n_faces: UInt64.t) (n_groups: UInt64.t) (data_len: UInt64.t) (return (x: bool)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_9 <- n_faces = ([%#sm20_contracts] (0: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_9 = false} (! bb2) | br1 -> {_9} (! bb4) ] ]
+  | bb2 = s0
+    [ s0 = [ &_11 <- n_groups = ([%#sm20_contracts'0] (0: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_11 = false} (! bb5) | br1 -> {_11} (! bb4) ] ]
+  | bb4 = s0 [ s0 = [ &_ret <- [%#sm20_contracts'1] false ] s1 | s1 = return {_ret} ]
+  | bb5 = s0
+    [ s0 = checked_mul [%#sm20_contracts'2] {n_faces} {n_groups} (fun (_x: t_Option_usize) -> [ &_14 <- _x ] s1)
+    | s1 = any [ br0 -> {_14 = None} (! bb9) | br1 (x0: UInt64.t) -> {_14 = Some x0} (! bb10) ] ]
+  | bb10 = s0
+    [ s0 = elim_Some {_14} (fun (r0: UInt64.t) -> [ &expected <- r0 ] s1)
+    | s1 = [ &_ret <- expected = data_len ] s2
+    | s2 = return {_ret} ]
+  | bb9 = s0 [ s0 = [ &_ret <- [%#sm20_contracts'3] false ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l ()
+  | & n_faces: UInt64.t = n_faces
+  | & n_groups: UInt64.t = n_groups
+  | & data_len: UInt64.t = data_len
+  | & _9: bool = Any.any_l ()
+  | & _11: bool = Any.any_l ()
+  | & _14: t_Option_usize = Any.any_l ()
+  | & expected: UInt64.t = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_adf_table_dims ensures] [%#sm20_contracts'4] result
+    = adf_table_dims_valid (UInt64.t'int n_faces) (UInt64.t'int n_groups) (UInt64.t'int data_len)}
+    (! return {result}) ]

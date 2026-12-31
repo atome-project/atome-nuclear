@@ -16,7 +16,7 @@ use crate::NeutronicsError;
 use crate::coarse_krylov::{CsrPattern, SlabIluPlan};
 use crate::sp3::{MeshSparsityPattern, TransportMode};
 
-// - structures section                                                               - //
+// - mesh topology section                                                            - //
 
 /// Mesh-invariant CSR pattern, face slot lookups, and optional fine `SlabIluPlan` shared across
 /// all replica lanes in a batched resident `odCMFD` solve.
@@ -190,7 +190,7 @@ fn resolve_interior_slots(
     }
 }
 
-// - structures section                                                               - //
+// - mesh cache section                                                               - //
 
 /// Precomputed mesh sparsity slots and fine-group face transmissibilities / Marshak boundary tables.
 #[derive(Clone, Debug)]
@@ -210,7 +210,11 @@ pub(super) struct CmfdMeshCache {
     pub(super) interior_faces: Arc<[InteriorFaceSlot]>,
     pub(super) boundary_faces: Arc<[BoundaryFaceSlot]>,
     /// Face-major `[int_idx * n_groups + g]` interior harmonic transmissibilities.
+    /// Empty on resident caches that compute only coarse-interface conductances; populated
+    /// on demand via [`Self::ensure_fine_tau0`] if host restriction is invoked.
     pub(super) fine_tau0_fm: Vec<f64>,
+    /// Lazy fallback backing [`Self::fine_tau0_fm`] for resident caches when host restriction runs.
+    pub(super) fine_tau0_lazy: OnceLock<Vec<f64>>,
     /// Boundary-major `[bnd_idx * n_groups + g]` boundary Marshak `[h00, h02]` entries.
     pub(super) fine_bnd_h_fm: Vec<[f64; 2]>,
     /// Pre-collapsed per-cell scattering column sums `[(i * gc + c_dst) * ng + g_src]`.
@@ -228,7 +232,7 @@ pub(super) struct CmfdMeshCache {
     pub(super) d0_flat: OnceLock<Vec<f64>>,
 }
 
-// - functions section                                                                - //
+// - slot lookup section                                                              - //
 
 /// Looks up entry `(row, col)` in sorted CSR `(indptr, indices)`, returning an error if missing.
 pub(super) fn find_csr_slot(
@@ -270,7 +274,7 @@ pub(super) fn validate_xs_dims(
 /// sums are unchanged, so the tables are bit-identical either way).
 pub(super) const PRECOMPUTE_PAR_MIN_CELL_GROUPS: usize = 65_536;
 
-// - functions section                                                                - //
+// - scatter precompute section                                                       - //
 
 /// Per-cell scattering column sums `scat_col[c_dst][g_src]`, unweighted coarse block sums
 /// `sum_s_unw[c_dst][c_src]` and summed spectrum `chi_coarse[c]` of the solved problem.
@@ -540,6 +544,27 @@ pub(super) fn check_face_cells(
 
 impl CmfdMeshCache {
     // functions
+    /// Returns the interior face conductance table (eager or lazily populated).
+    pub(super) fn fine_tau0_slice(&self) -> &[f64] {
+        if self.fine_tau0_fm.is_empty() {
+            self.fine_tau0_lazy.get().map_or(&[], Vec::as_slice)
+        } else {
+            &self.fine_tau0_fm
+        }
+    }
+
+    /// Lazily materializes fine interior face conductances when omitted during resident setup.
+    pub(super) fn ensure_fine_tau0(
+        &self,
+        xs: &MacroXsField,
+    ) -> Result<(), NeutronicsError> {
+        if self.fine_tau0_fm.is_empty() && self.fine_tau0_lazy.get().is_none() {
+            let v = interior_face_conductances(&self.interior_faces, xs)?;
+            let _ = self.fine_tau0_lazy.set(v);
+        }
+        Ok(())
+    }
+
     /// State-indexed production cross section of the solved problem: `nu_sig_f` (forward) or `chi` (adjoint).
     pub(super) fn production<'x>(&self, xs: &'x MacroXsField) -> &'x [f64] {
         if self.adjoint {
@@ -590,20 +615,6 @@ impl CmfdMeshCache {
         Self::from_topology(mesh, &topo, xs, mode, group_map, dir)
     }
 
-    /// Builds fine-mesh CMFD tables without the unused fine `SlabIluPlan` (resident solves).
-    pub(super) fn build_without_ilu(
-        mesh: &dyn GeometryEngine,
-        xs: &MacroXsField,
-        mode: TransportMode,
-        group_map: &CoarseGroupMap,
-        dir: Direction,
-        op_pattern: Option<(&[u32], &[u32])>,
-    ) -> Result<Self, NeutronicsError> {
-        validate_xs_dims(mesh, xs)?;
-        let topo = CmfdMeshTopology::build(mesh, op_pattern, false)?;
-        Self::from_topology(mesh, &topo, xs, mode, group_map, dir)
-    }
-
     /// Builds a topology-only `CmfdMeshCache` shell (no XS-dependent face/scatter tables) for
     /// constructing a shared [`super::agg::AggPlan`] without allocating `fine_tau0_fm`.
     pub(super) fn shell_from_topology(
@@ -626,6 +637,7 @@ impl CmfdMeshCache {
             interior_faces: Arc::clone(&topo.interior_faces),
             boundary_faces: Arc::clone(&topo.boundary_faces),
             fine_tau0_fm: Vec::new(),
+            fine_tau0_lazy: OnceLock::new(),
             fine_bnd_h_fm: Vec::new(),
             scat_col: Vec::new(),
             sum_s_unw: Vec::new(),
@@ -644,6 +656,32 @@ impl CmfdMeshCache {
         mode: TransportMode,
         group_map: &CoarseGroupMap,
         dir: Direction,
+    ) -> Result<Self, NeutronicsError> {
+        Self::from_topology_inner(mesh, topo, xs, mode, group_map, dir, true)
+    }
+
+    /// Materializes XS-dependent CMFD tables for device-resident solves, skipping the eager
+    /// all-face `fine_tau0_fm` build (only coarse-interface faces are needed on device).
+    pub(super) fn from_topology_resident(
+        mesh: &dyn GeometryEngine,
+        topo: &CmfdMeshTopology,
+        xs: &MacroXsField,
+        mode: TransportMode,
+        group_map: &CoarseGroupMap,
+        dir: Direction,
+    ) -> Result<Self, NeutronicsError> {
+        Self::from_topology_inner(mesh, topo, xs, mode, group_map, dir, false)
+    }
+
+    /// Shared implementation for [`Self::from_topology`] and [`Self::from_topology_resident`].
+    fn from_topology_inner(
+        mesh: &dyn GeometryEngine,
+        topo: &CmfdMeshTopology,
+        xs: &MacroXsField,
+        mode: TransportMode,
+        group_map: &CoarseGroupMap,
+        dir: Direction,
+        eager_fine_tau0: bool,
     ) -> Result<Self, NeutronicsError> {
         validate_xs_dims(mesh, xs)?;
         if mesh.num_cells() != topo.n_cells {
@@ -667,7 +705,11 @@ impl CmfdMeshCache {
                 ))),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let fine_tau0_fm = interior_face_conductances(&topo.interior_faces, xs)?;
+        let fine_tau0_fm = if eager_fine_tau0 {
+            interior_face_conductances(&topo.interior_faces, xs)?
+        } else {
+            Vec::new()
+        };
         let fine_bnd_h_fm = Self::build_boundary_table(&bnd_entries, mode, xs)?;
         let (scat_col, sum_s_unw, chi_coarse) =
             precompute_scatter_and_chi(xs, group_map, dir.is_adjoint());
@@ -685,6 +727,7 @@ impl CmfdMeshCache {
             interior_faces: Arc::clone(&topo.interior_faces),
             boundary_faces: Arc::clone(&topo.boundary_faces),
             fine_tau0_fm,
+            fine_tau0_lazy: OnceLock::new(),
             fine_bnd_h_fm,
             scat_col,
             sum_s_unw,

@@ -5,7 +5,8 @@
 //!
 //! ## Bundle Reaction-Slot Contract (`Manifest::rx_names` & `Manifest::rx_ss_names`)
 //!
-//! Service A and Service B lock the exact semantics of every reaction slot (`CR-X01`):
+//! The nuclear-data bundle producer and reactor-physics consumer lock the exact semantics of
+//! every reaction slot (`CR-X01`):
 //! - `total`: MT1 total cross section (`sigma_t`).
 //! - `capture`: **MT102 `(n,gamma)` radiative capture ONLY** (MUST NOT include MT103 `(n,p)` or
 //!   MT107 `(n,alpha)`, which occupy their own dedicated slots).
@@ -15,7 +16,8 @@
 //! - `nalpha`: MT107 `(n,alpha)` charged-particle disappearance reaction.
 //! - `absorption`: total disappearance absorption
 //!   `sigma_a = sigma_capture(MT102) + sigma_fission(MT18) + sigma_np(MT103) + sigma_nalpha(MT107)`.
-//!   Service B reconstructs self-shielded `sigma_a` from `f_c * capture + f_f * fission + np + nalpha`
+//!   The reactor-physics consumer reconstructs self-shielded `sigma_a` from
+//!   `f_c * capture + f_f * fission + np + nalpha`
 //!   so `(n,p)` and `(n,alpha)` are counted **exactly once**.
 //! - `nu_fission`: total neutron production `nu * sigma_f`.
 //! - `dest`: destruction cross section `sigma_a + sigma_n2n`.
@@ -33,14 +35,14 @@ use atome_kernel::cast::{u32_to_usize, usize_to_u32};
 use atome_kernel::csr::csr_row_range;
 use rayon::prelude::*;
 
-// - constants section                                                                - //
+// - physical constants section                                                       - //
 
 /// Barn-to-cm^2 conversion factor (`1e-24 cm^2 / b`).
 const BARN_TO_CM2: f64 = 1.0e-24;
 /// Density unit `atom/(b*cm)` times `barn` already yields `cm^-1` directly (`1e24 * 1e-24 = 1`).
 const _: () = assert!((BARN_TO_CM2 * 1.0e24 - 1.0).abs() < 1.0e-12);
 
-// - functions section                                                                - //
+// - pchip interpolation section                                                      - //
 
 /// Computes Fritsch-Carlson PCHIP slopes `d[0..n]` in-place without per-lookup allocations.
 fn compute_pchip_slopes(
@@ -99,7 +101,7 @@ fn compute_pchip_slopes(
     };
 }
 
-// - constants section                                                                - //
+// - cache constants section                                                          - //
 
 /// Number of independent shards in [`BondarenkoXsProvider::sigma0_cache`] to avoid write-lock
 /// contention across parallel Rayon threads packing thousands of cells.
@@ -107,7 +109,7 @@ const SIGMA0_CACHE_SHARDS: usize = 64;
 /// Maximum entries per shard before clearing (`64 * 1024 = 65_536` total).
 const SIGMA0_SHARD_MAX_ENTRIES: usize = 1_024;
 
-// - structures section                                                               - //
+// - precomputed scatter section                                                      - //
 
 /// Static per-nuclide scatter tables precomputed once in [`BondarenkoXsProvider::new`].
 ///
@@ -131,33 +133,46 @@ struct PrecomputedNuclideScatter {
 
 impl PrecomputedNuclideScatter {
     // constructors
-    /// Transposes `P0` off-diagonal scatter to column-major CSR by source group and extracts
-    /// `P1` column sums plus `P2`/`P3` diagonal entries for one nuclide.
+    /// Transposes `P0` off-diagonal scatter to column-major CSC by source group in two flat
+    /// passes (`col_counts` prefix sum + cursor scatter, zero per-group `Vec` allocations)
+    /// and extracts `P1` column sums plus `P2`/`P3` diagonal entries for one nuclide.
     fn from_nuclide(nuc: &NuclideData, ng: usize) -> Self {
-        let mut s0_cols: Vec<Vec<(usize, f64)>> = vec![Vec::new(); ng];
+        let mut col_counts = vec![0_usize; ng];
+        if let Some(s0_mat) = nuc.scatter_l.first() {
+            for dst in 0..ng {
+                let (start, end) = csr_row_range(&s0_mat.indptr, dst);
+                for &col in &s0_mat.indices[start..end] {
+                    let src = u32_to_usize(col);
+                    if src < ng && src != dst {
+                        col_counts[src] += 1;
+                    }
+                }
+            }
+        }
+        let mut s0_col_offsets = Vec::with_capacity(ng + 1);
+        let mut total = 0_usize;
+        s0_col_offsets.push(0);
+        for &c in &col_counts {
+            total += c;
+            s0_col_offsets.push(total);
+        }
+        let mut s0_col_dst = vec![0_usize; total];
+        let mut s0_col_val = vec![0.0_f64; total];
+        let mut cursor = s0_col_offsets[..ng].to_vec();
         if let Some(s0_mat) = nuc.scatter_l.first() {
             for dst in 0..ng {
                 let (start, end) = csr_row_range(&s0_mat.indptr, dst);
                 for idx in start..end {
                     let src = u32_to_usize(s0_mat.indices[idx]);
                     if src < ng && src != dst {
-                        s0_cols[src].push((dst, s0_mat.values[idx]));
+                        let p = cursor[src];
+                        s0_col_dst[p] = dst;
+                        s0_col_val[p] = s0_mat.values[idx];
+                        cursor[src] = p + 1;
                     }
                 }
             }
         }
-        let nnz_off: usize = s0_cols.iter().map(Vec::len).sum();
-        let mut s0_col_offsets = Vec::with_capacity(ng + 1);
-        let mut s0_col_dst = Vec::with_capacity(nnz_off);
-        let mut s0_col_val = Vec::with_capacity(nnz_off);
-        for col in &s0_cols {
-            s0_col_offsets.push(s0_col_dst.len());
-            for &(dst, val) in col {
-                s0_col_dst.push(dst);
-                s0_col_val.push(val);
-            }
-        }
-        s0_col_offsets.push(s0_col_dst.len());
 
         let mut s1_out_inf = vec![0.0_f64; ng];
         if let Some(s1_mat) = nuc.scatter_l.get(1) {
@@ -190,7 +205,7 @@ impl PrecomputedNuclideScatter {
 }
 
 /// Exact bit-level key for bit-identical Bondarenko `sigma0` memoization across cells,
-/// depletion substeps, and macro/micro XS evaluations (`toward-m10.md` Decision 3 & Phase D).
+/// depletion substeps, and macro/micro XS evaluations.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Sigma0CellKey {
     region_idx: usize,
@@ -257,8 +272,9 @@ pub struct BondarenkoXsProvider<'a> {
     /// Optional per-region PCHIP slopes and scatter tables matching `bundle.nuclides_for_region`.
     region_tables: Vec<Option<NuclideTablePair>>,
     /// Sharded bit-exact memo cache mapping `(region, zais, dens_bits, temps_bits, sigma_e_bits)`
-    /// to converged flat `[ng * n_mix]` background cross sections `sigma0[g * n_mix + k]`.
-    sigma0_cache: Vec<RwLock<HashMap<Sigma0CellKey, Vec<f64>>>>,
+    /// to shared zero-copy `Arc<[f64]>` flat `[ng * n_mix]` background cross sections
+    /// `sigma0[g * n_mix + k]` (avoids cloning `Vec<f64>` on every cache hit).
+    sigma0_cache: Vec<RwLock<HashMap<Sigma0CellKey, Arc<[f64]>>>>,
     /// Cached reaction-slot indices resolved once from `bundle.manifest()`.
     macro_rx_indices: Option<MacroRxIndices>,
     /// `true` when `bundle.manifest().nuclide_zais` has unique entries matching every nuclide
@@ -274,7 +290,7 @@ pub struct BondarenkoXsProvider<'a> {
     use_0d_fission_spectrum: bool,
 }
 
-// - functions section                                                                - //
+// - mixture validation section                                                       - //
 
 /// Validates matching non-empty lengths, unique `ZAI` entries, non-negative densities
 /// `[atom/(b*cm)]`, and strictly positive temperatures `[K]`.
@@ -322,7 +338,7 @@ fn validate_mixture_inputs(
     Ok(())
 }
 
-// - structures section                                                               - //
+// - temperature stencil section                                                      - //
 
 /// Temperature half of a Bondarenko f-factor stencil: `sqrt(T)` bracket and weight.
 #[derive(Clone, Copy)]
@@ -386,7 +402,7 @@ impl PchipBasis {
     }
 }
 
-// - structures section                                                               - //
+// - dilution stencil section                                                         - //
 
 /// `ln(sigma0)` half of a Bondarenko f-factor stencil with hoisted PCHIP basis.
 #[derive(Clone, Copy)]
@@ -1784,7 +1800,7 @@ impl<'a> BondarenkoXsProvider<'a> {
         temps_k: &[f64],
         rx_t: [usize; 2],
         sigma_e_cm_inv: Option<&[f64]>,
-    ) -> Result<Vec<f64>, NeutronicsError> {
+    ) -> Result<Arc<[f64]>, NeutronicsError> {
         let ng = self.bundle.manifest().num_groups;
         let n_mix = mix.len();
         if !self.use_sigma0_cache {
@@ -1805,7 +1821,7 @@ impl<'a> BondarenkoXsProvider<'a> {
                     contrib,
                 )?;
             }
-            return Ok(all_s0);
+            return Ok(Arc::from(all_s0));
         }
         let key = Sigma0CellKey::new(
             region_idx,
@@ -1818,7 +1834,7 @@ impl<'a> BondarenkoXsProvider<'a> {
         if let Ok(guard) = shard.try_read()
             && let Some(cached) = guard.get(&key)
         {
-            return Ok(cached.clone());
+            return Ok(Arc::clone(cached));
         }
         let mut all_s0 = vec![0.0_f64; ng * n_mix];
         let mut scratch = vec![0.0_f64; 2 * n_mix];
@@ -1837,13 +1853,14 @@ impl<'a> BondarenkoXsProvider<'a> {
                 contrib,
             )?;
         }
+        let shared: Arc<[f64]> = Arc::from(all_s0);
         if let Ok(mut guard) = shard.try_write() {
             if guard.len() >= SIGMA0_SHARD_MAX_ENTRIES {
                 guard.clear();
             }
-            guard.insert(key, all_s0.clone());
+            guard.insert(key, Arc::clone(&shared));
         }
-        Ok(all_s0)
+        Ok(shared)
     }
 
     /// Runs the per-group macroscopic accumulation loop, applies `SPH` equivalence `mu_g`, and
@@ -2388,7 +2405,7 @@ pub struct ShieldedMicroXs {
     pub sigma_dest: Vec<f64>,
 }
 
-// - functions section                                                                - //
+// - analytical kinf section                                                          - //
 
 /// Evaluates the exact closed-form two-group infinite-medium eigenvalue `k_inf`
 /// (`ATOME-SPEC-01` Eq. 7.2: `G = 2`, `chi_1 = 1`, `chi_2 = 0`, zero upscatter).

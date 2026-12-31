@@ -11,7 +11,6 @@
 //! size the kernel does not accept (Creusot `C30`, `atome_kernel::launch`). Its `launch_2d`
 //! holds the crate's single unchecked call into the driver for these launches.
 
-#[cfg(feature = "cuda")]
 use crate::CudaError;
 use atome_kernel::launch::{
     BLOCK_RULE_ANY, BLOCK_RULE_EXACT_256, BLOCK_RULE_POW2_LE_256,
@@ -55,6 +54,17 @@ pub enum ParamKind {
 }
 
 /// Block-size rule of a kernel's shared-memory reductions.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::BlockRule;
+///
+/// assert!(BlockRule::Exact(256).accepts(256));
+/// assert!(!BlockRule::Exact(256).accepts(128));
+/// assert!(BlockRule::Pow2AtMost(256).accepts(128));
+/// assert!(!BlockRule::Pow2AtMost(256).accepts(192));
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockRule {
     /// No block-size constraint beyond the CUDA limit.
@@ -71,9 +81,10 @@ impl BlockRule {
     #[must_use]
     pub fn code(self) -> u8 {
         match self {
-            Self::Any => BLOCK_RULE_ANY,
-            Self::Exact(_) => BLOCK_RULE_EXACT_256,
+            Self::Exact(256) => BLOCK_RULE_EXACT_256,
+            Self::Exact(n) if n <= 256 && n.is_power_of_two() => BLOCK_RULE_POW2_LE_256,
             Self::Pow2AtMost(_) => BLOCK_RULE_POW2_LE_256,
+            Self::Any | Self::Exact(_) => BLOCK_RULE_ANY,
         }
     }
 
@@ -101,7 +112,7 @@ pub enum GridRule {
     SingleBlockX,
 }
 
-// - structures section                                                               - //
+// - kernel signatures section                                                        - //
 
 /// Module, name, block rule, grid rule, and parameter kinds of one embedded kernel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,21 +183,26 @@ pub const KERNEL_SIGS: &[KernelSig] = &[
     KernelSig { module: "sp3_bsr_kernels", name: "sp3_compact_shared_base_spmv_dot_alpha_lanes_f64", block: BlockRule::Exact(256), grid: GridRule::Any, params: &[I32, I32, I32, ConstI32, ConstI32, ConstI32, ConstI32, ConstI32, ConstF64, ConstU64, ConstU64, ConstU64, ConstU64, ConstI32, MutF64, MutF64, MutI32] },
     KernelSig { module: "sp3_bsr_kernels", name: "sp3_shared_base_pcg_xr_precond_dots_beta_lanes_f32_f64", block: BlockRule::Exact(256), grid: GridRule::Any, params: &[I32, I32, I32, ConstI32, ConstF32, ConstU64, ConstU64, ConstU64, ConstU64, ConstU64, ConstU64, ConstI32, MutF64, MutF64, MutI32] },
     KernelSig { module: "cram16_batched", name: "cram16_batched_ipf_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, ConstI32, ConstI32, ConstF64, ConstF64, I32, I32, ConstF64, MutF64, MutF64, MutF64, MutF64, MutF64] },
+    KernelSig { module: "cram16_batched", name: "cram16_batched_ipf_warp_f64", block: BlockRule::Exact(64), grid: GridRule::Any, params: &[I32, I32, I32, ConstI32, ConstI32, ConstF64, ConstF64, I32, I32, ConstF64, MutF64, MutF64, MutF64, MutF64, MutF64] },
     KernelSig { module: "subchannel_th", name: "subchannel_axial_march_block_f64", block: BlockRule::Pow2AtMost(256), grid: GridRule::Any, params: &[I32, I32, I32, F64, F64, F64, F64, I32, F64, ConstI32, ConstI32, ConstF64, ConstF64, ConstI8, ConstI32, ConstI32, ConstF64, I32, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, I32, I32, I32, F64, MutF64, MutF64, MutF64] },
     KernelSig { module: "subchannel_th", name: "subchannel_axial_march_scaled_block_f64", block: BlockRule::Pow2AtMost(256), grid: GridRule::Any, params: &[I32, I32, I32, F64, F64, F64, F64, I32, F64, ConstI32, ConstI32, ConstF64, ConstF64, ConstI8, ConstI32, ConstI32, ConstF64, I32, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, I32, I32, I32, F64, MutF64, MutF64, MutF64, ConstF64] },
     KernelSig { module: "subchannel_th", name: "subchannel_pin_tdma_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, I32, I32, F64, F64, F64, F64, F64, F64, F64, F64, F64, I32, ConstI32, ConstI32, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64, MutF64, MutF64, MutF64] },
     KernelSig { module: "subchannel_th", name: "subchannel_pin_tdma_scaled_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, I32, I32, F64, F64, F64, F64, F64, F64, F64, F64, F64, I32, ConstI32, ConstI32, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64, MutF64, MutF64, MutF64, ConstF64, ConstF64, I32] },
     KernelSig { module: "subchannel_th", name: "subchannel_reduce_sa_feedback_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, F64, F64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64, MutF64, MutF64, MutF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_flat_init_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, MutF64] },
+    KernelSig { module: "cmfd_resident", name: "cmfd_transpose_cg_to_gc_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_fission_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
+    KernelSig { module: "cmfd_resident", name: "cmfd_fission_gm_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_scale_copy_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I64, F64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_scale_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I64, F64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_prolong_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_prolong_var_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, ConstI32, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_collapse_cells_1g_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, F64, F64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
+    KernelSig { module: "cmfd_resident", name: "cmfd_collapse_cells_1g_gm_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, F64, F64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_aggregate_nodes_1g_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, F64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_aggregate_nodes_1g_var_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, F64, ConstI32, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_restrict_faces_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, ConstI32, ConstI32, ConstI32, ConstF64, ConstF64, ConstF64, ConstI32, ConstF64, ConstF64, ConstF64, MutF64] },
+    KernelSig { module: "cmfd_resident", name: "cmfd_restrict_faces_gm_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, ConstI32, ConstI32, ConstI32, ConstF64, ConstF64, ConstF64, ConstI32, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_dot3_partials_f64", block: BlockRule::Exact(256), grid: GridRule::Any, params: &[I64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_delta_partials_f64", block: BlockRule::Exact(256), grid: GridRule::Any, params: &[I64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_sub_sq_partials_f64", block: BlockRule::Exact(256), grid: GridRule::Any, params: &[I64, ConstF64, ConstF64, MutF64] },
@@ -207,11 +223,24 @@ pub const KERNEL_SIGS: &[KernelSig] = &[
     KernelSig { module: "atg_int8_kernels", name: "atg_ozaki_gemm_batched_s8_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, I32, ConstI32, ConstI32, ConstI32, ConstI32, MutF64, MutI64] },
     KernelSig { module: "atg_int8_kernels", name: "atg_ozaki_gemm_tiled_s8_f64", block: BlockRule::Exact(256), grid: GridRule::Any, params: &[I32, I32, I32, I32, I32, ConstI32, ConstI32, ConstI32, ConstI32, MutF64, MutI64] },
     KernelSig { module: "atg_int8_kernels", name: "atg_fp64_gemm_batched_ref", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, ConstF64, ConstF64, MutF64] },
+    KernelSig { module: "moc_2d_kernels", name: "moc_sweep_ray_batch_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, ConstI32, ConstI32, ConstF64, ConstF64, ConstF64, ConstF64, F64, ConstF64, MutF64, MutF64] },
 ];
 
 // - functions section                                                                - //
 
 /// Signature of kernel `name`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::{BlockRule, GridRule, kernel_sig};
+///
+/// let sig = kernel_sig("sp3_vec_axpy_f64").expect("registered kernel");
+/// assert_eq!(sig.module, "sp3_bsr_kernels");
+/// assert_eq!(sig.block, BlockRule::Any);
+/// assert_eq!(sig.grid, GridRule::Any);
+/// assert_eq!(sig.params.len(), 4);
+/// ```
 #[must_use]
 pub fn kernel_sig(name: &str) -> Option<&'static KernelSig> {
     KERNEL_SIGS.iter().find(|s| s.name == name)
@@ -311,7 +340,7 @@ fn strip_c_comments(src: &str) -> String {
 
 /// Finds the end offset (exclusive, after the closing `}`) of the brace-delimited block starting
 /// at `open_brace`.
-fn matching_brace_end(s: &str, open_brace: usize) -> Result<usize, String> {
+fn matching_brace_end(s: &str, open_brace: usize) -> Result<usize, CudaError> {
     let mut depth = 0_i32;
     for (off, ch) in s[open_brace..].char_indices() {
         match ch {
@@ -325,7 +354,9 @@ fn matching_brace_end(s: &str, open_brace: usize) -> Result<usize, String> {
             _ => {}
         }
     }
-    Err("unterminated brace block in CUDA source".to_owned())
+    Err(CudaError::InvalidInput(
+        "unterminated brace block in CUDA source".to_owned(),
+    ))
 }
 
 /// Finds the next occurrence of `first` followed by one or more ASCII whitespace bytes and
@@ -368,7 +399,7 @@ fn find_void_keyword(s: &str) -> Option<usize> {
 
 /// Extracts `(name, body)` for every `__device__ __forceinline__ <ret> name(...) { ... }` helper
 /// in comment-stripped `src` (resilient to whitespace/newlines and leading `[[nodiscard]]`).
-fn device_helper_bodies(stripped: &str) -> Result<Vec<(String, String)>, String> {
+fn device_helper_bodies(stripped: &str) -> Result<Vec<(String, String)>, CudaError> {
     let mut out = Vec::new();
     let mut rest = stripped;
     while let Some((_, after_kw)) = find_token_pair(rest, "__device__", "__forceinline__")
@@ -382,7 +413,9 @@ fn device_helper_bodies(stripped: &str) -> Result<Vec<(String, String)>, String>
         };
         let header = after[..open_paren].trim();
         let Some(name) = header.split_whitespace().last() else {
-            return Err(format!("malformed __device__ helper header: {header:?}"));
+            return Err(CudaError::InvalidInput(format!(
+                "malformed __device__ helper header: {header:?}"
+            )));
         };
         let Some(open) = after[open_paren..].find('{').map(|o| open_paren + o) else {
             break;
@@ -421,16 +454,16 @@ fn expand_helpers_transitive(body: &str, helpers: &[(String, String)]) -> String
 ///
 /// Fails closed: any kernel using `__shared__` or `__syncthreads` without a recognized reduction
 /// pattern returns `Err` instead of silently downgrading to `BlockRule::Any`.
-fn infer_block_rule(name: &str, expanded: &str) -> Result<BlockRule, String> {
+fn infer_block_rule(name: &str, expanded: &str) -> Result<BlockRule, CudaError> {
     let compact: String = expanded.chars().filter(|c| !c.is_whitespace()).collect();
     let uses_sync_or_shmem = expanded.contains("__syncthreads")
         || expanded.contains("__shared__")
         || expanded.contains("atome_subchannel_dyn_shmem");
     if compact.contains("for(ints=128;") || compact.contains("for(atome::int32_ts=128;") {
         if !compact.contains("[256];") {
-            return Err(format!(
+            return Err(CudaError::InvalidInput(format!(
                 "kernel {name}: 128-stride tree reduction missing [256] shared buffer"
-            ));
+            )));
         }
         return Ok(BlockRule::Exact(256));
     }
@@ -438,9 +471,9 @@ fn infer_block_rule(name: &str, expanded: &str) -> Result<BlockRule, String> {
         || compact.contains("for(atome::int32_ts=bdim>>1;")
     {
         if !compact.contains("[256];") {
-            return Err(format!(
+            return Err(CudaError::InvalidInput(format!(
                 "kernel {name}: pow2 tree reduction missing [256] shared buffer"
-            ));
+            )));
         }
         return Ok(BlockRule::Pow2AtMost(256));
     }
@@ -450,10 +483,18 @@ fn infer_block_rule(name: &str, expanded: &str) -> Result<BlockRule, String> {
     {
         return Ok(BlockRule::Exact(256));
     }
+    if compact.contains("if(blockDim.x!=64U)") && compact.contains("s_re[4][16][17]") {
+        return Ok(BlockRule::Exact(64));
+    }
+    if compact.contains("dev_load_pin_geom_smem(")
+        && !compact.contains("atome_subchannel_dyn_shmem")
+    {
+        return Ok(BlockRule::Any);
+    }
     if uses_sync_or_shmem {
-        return Err(format!(
+        return Err(CudaError::InvalidInput(format!(
             "kernel {name}: uses __shared__/__syncthreads without a recognized block-size reduction rule (fail closed)"
-        ));
+        )));
     }
     Ok(BlockRule::Any)
 }
@@ -468,10 +509,24 @@ pub type ParsedKernelSig = (String, Vec<ParamKind>, BlockRule, GridRule);
 /// kernels that use shared memory or `__syncthreads` without a recognized reduction pattern fail
 /// closed instead of silently downgrading to [`BlockRule::Any`].
 ///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::{BlockRule, GridRule, ParamKind, parse_cu_signatures};
+///
+/// let src = r#"extern "C" __global__ void scale(int n, double* __restrict__ y) {}"#;
+/// let sigs = parse_cu_signatures(src)?;
+/// assert_eq!(sigs.len(), 1);
+/// assert_eq!(sigs[0].0, "scale");
+/// assert_eq!(sigs[0].1, vec![ParamKind::I32, ParamKind::MutF64]);
+/// assert_eq!((sigs[0].2, sigs[0].3), (BlockRule::Any, GridRule::Any));
+/// # Ok::<(), atome_cuda::CudaError>(())
+/// ```
+///
 /// # Errors
-/// Returns a message naming the kernel on malformed declarations, unsupported parameter types,
-/// or unrecognized shared-memory/barrier block rules.
-pub fn parse_cu_signatures(src: &str) -> Result<Vec<ParsedKernelSig>, String> {
+/// Returns [`CudaError::InvalidInput`] naming the kernel on malformed declarations, unsupported
+/// parameter types, or unrecognized shared-memory/barrier block rules.
+pub fn parse_cu_signatures(src: &str) -> Result<Vec<ParsedKernelSig>, CudaError> {
     let stripped = strip_c_comments(src);
     let helpers = device_helper_bodies(&stripped)?;
     let mut out = Vec::new();
@@ -481,19 +536,27 @@ pub fn parse_cu_signatures(src: &str) -> Result<Vec<ParsedKernelSig>, String> {
         let mut after = rest[after_mark..].trim_start();
         if let Some(lb) = after.strip_prefix("__launch_bounds__") {
             let lb = lb.trim_start();
-            let close_lb = lb
-                .find(')')
-                .ok_or("kernel __launch_bounds__ missing closing parenthesis")?;
+            let close_lb = lb.find(')').ok_or_else(|| {
+                CudaError::InvalidInput(
+                    "kernel __launch_bounds__ missing closing parenthesis".to_owned(),
+                )
+            })?;
             after = lb[close_lb + 1..].trim_start();
         }
         let after = after
             .strip_prefix("void")
-            .ok_or("expected `void` after `extern \"C\" __global__`")?
+            .ok_or_else(|| {
+                CudaError::InvalidInput(
+                    "expected `void` after `extern \"C\" __global__`".to_owned(),
+                )
+            })?
             .trim_start();
-        let open = after.find('(').ok_or("kernel without parameter list")?;
-        let close = after
-            .find(')')
-            .ok_or("kernel without closing parenthesis")?;
+        let open = after.find('(').ok_or_else(|| {
+            CudaError::InvalidInput("kernel without parameter list".to_owned())
+        })?;
+        let close = after.find(')').ok_or_else(|| {
+            CudaError::InvalidInput("kernel without closing parenthesis".to_owned())
+        })?;
         let name = after[..open].trim().to_owned();
         let mut kinds = Vec::new();
         for decl in after[open + 1..close].split(',') {
@@ -501,15 +564,14 @@ pub fn parse_cu_signatures(src: &str) -> Result<Vec<ParsedKernelSig>, String> {
                 continue;
             }
             let ty = c_param_type(decl);
-            kinds.push(
-                kind_of_c_type(&ty)
-                    .ok_or_else(|| format!("kernel {name}: unsupported type {ty:?}"))?,
-            );
+            kinds.push(kind_of_c_type(&ty).ok_or_else(|| {
+                CudaError::InvalidInput(format!("kernel {name}: unsupported type {ty:?}"))
+            })?);
         }
-        let body_start = after[close..]
-            .find('{')
-            .map(|o| close + o)
-            .ok_or_else(|| format!("kernel {name}: missing body `{{`"))?;
+        let body_start =
+            after[close..].find('{').map(|o| close + o).ok_or_else(|| {
+                CudaError::InvalidInput(format!("kernel {name}: missing body `{{`"))
+            })?;
         let body_end = matching_brace_end(after, body_start)?;
         let direct_body = &after[body_start..body_end];
         let expanded = expand_helpers_transitive(direct_body, &helpers);
@@ -544,7 +606,7 @@ fn sync_check_enabled() -> bool {
     })
 }
 
-// - structures section                                                               - //
+// - checked launch section                                                           - //
 
 /// Launch builder recording every argument's kind, extent, and shared memory (`--features cuda`).
 #[cfg(feature = "cuda")]
@@ -808,12 +870,35 @@ impl<'a> CheckedLaunch<'a> {
         // buffer events, and for lane-batched pointer tables `GpuBatchedResidentCmfd::drop`
         // synchronizes the owning stream before any lane slice can be released.
         unsafe { self.args.launch(cfg) }.map_err(|e| {
-            CudaError::Device(format!("kernel {} launch: {e:?}", self.sig.name))
+            CudaError::Device(format!(
+                "kernel {} launch failed (grid=({},{},{}), block=({},{},{}), \
+                 shared_mem_bytes={}): {e:?}; hint: set ATOME_CUDA_SYNC_CHECK=1 \
+                 for synchronous localization",
+                self.sig.name,
+                cfg.grid_dim.0,
+                cfg.grid_dim.1,
+                cfg.grid_dim.2,
+                cfg.block_dim.0,
+                cfg.block_dim.1,
+                cfg.block_dim.2,
+                cfg.shared_mem_bytes,
+            ))
         })?;
         // ---------------------------------- UNSAFE ---------------------------------- //
         if sync_check_enabled() {
             self.stream.synchronize().map_err(|e| {
-                CudaError::Device(format!("kernel {} sync: {e:?}", self.sig.name))
+                CudaError::Device(format!(
+                    "kernel {} sync failed (grid=({},{},{}), block=({},{},{}), \
+                     shared_mem_bytes={}): {e:?}",
+                    self.sig.name,
+                    cfg.grid_dim.0,
+                    cfg.grid_dim.1,
+                    cfg.grid_dim.2,
+                    cfg.block_dim.0,
+                    cfg.block_dim.1,
+                    cfg.block_dim.2,
+                    cfg.shared_mem_bytes,
+                ))
             })?;
         }
         Ok(())
@@ -835,7 +920,7 @@ mod tests {
     use super::*;
     use crate::kernels::{
         ATG_INT8_KERNEL_SRC, CMFD_RESIDENT_KERNEL_SRC, CRAM16_BATCHED_KERNEL_SRC,
-        SP3_BSR_KERNEL_SRC, SUBCHANNEL_TH_KERNEL_SRC,
+        MOC_2D_KERNEL_SRC, SP3_BSR_KERNEL_SRC, SUBCHANNEL_TH_KERNEL_SRC,
     };
 
     fn is_pointer_kind(kind: ParamKind) -> bool {
@@ -864,6 +949,7 @@ mod tests {
             ("subchannel_th", SUBCHANNEL_TH_KERNEL_SRC),
             ("cmfd_resident", CMFD_RESIDENT_KERNEL_SRC),
             ("atg_int8_kernels", ATG_INT8_KERNEL_SRC),
+            ("moc_2d_kernels", MOC_2D_KERNEL_SRC),
         ] {
             for (name, kinds, block, grid) in parse_cu_signatures(src).unwrap() {
                 parsed.push((module, name, kinds, block, grid));
@@ -895,7 +981,10 @@ mod tests {
             }
         "#;
         let err = parse_cu_signatures(bad).unwrap_err();
-        assert!(err.contains("fail closed"), "unexpected error: {err}");
+        assert!(
+            err.to_string().contains("fail closed"),
+            "unexpected error: {err}"
+        );
 
         // Braces inside comments must not break body parsing.
         let commented = r#"
@@ -916,6 +1005,8 @@ mod tests {
         assert!(BlockRule::Exact(256).accepts(256));
         assert!(!BlockRule::Exact(256).accepts(128));
         assert!(!BlockRule::Exact(128).accepts(256));
+        assert!(BlockRule::Exact(64).accepts(64));
+        assert!(!BlockRule::Exact(64).accepts(128));
         assert!(BlockRule::Pow2AtMost(128).accepts(128));
         assert!(!BlockRule::Pow2AtMost(128).accepts(256));
         assert!(!BlockRule::Pow2AtMost(256).accepts(96));
@@ -930,6 +1021,7 @@ mod tests {
             ("subchannel_th", SUBCHANNEL_TH_KERNEL_SRC),
             ("cmfd_resident", CMFD_RESIDENT_KERNEL_SRC),
             ("atg_int8_kernels", ATG_INT8_KERNEL_SRC),
+            ("moc_2d_kernels", MOC_2D_KERNEL_SRC),
         ] {
             let mut rest = src;
             while let Some(open) = rest.find("/*@") {

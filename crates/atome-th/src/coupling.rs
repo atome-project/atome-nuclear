@@ -145,8 +145,8 @@ pub struct ChannelSpec {
     pub nusselt: NusseltModel,
     /// Optional hot-channel power peaking factor `F_q >= 1.0` applied to local fuel heat flux.
     pub hot_channel_factor: f64,
-    /// Multiplier on the wall heat-transfer coefficient of the Nusselt correlation (the M8c BEPU
-    /// closure uncertainty; `1.0` nominal, which leaves every result bit-identical).
+    /// Multiplier on the wall heat-transfer coefficient of the Nusselt correlation (BEPU
+    /// closure uncertainty; `1.0` nominal, preserving exact bit-identity).
     pub h_conv_scale: f64,
 }
 
@@ -304,7 +304,7 @@ impl ChannelSpec {
     }
 }
 
-/// Multipliers on the thermal-hydraulic closures of a channel (M8c BEPU; all `1.0` nominal):
+/// Multipliers on the thermal-hydraulic closures of a channel (BEPU; all `1.0` nominal):
 /// fuel thermal conductivity, gap conductance, wall heat-transfer coefficient (Nusselt) and
 /// bundle friction factor (Cheng–Todreas).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -417,7 +417,7 @@ pub struct MultiChannelThModel {
 
 impl MultiChannelThModel {
     // constructors
-    /// This model with the closure multipliers `s` applied to every channel (M8c BEPU), rebuilt
+    /// This model with the closure multipliers `s` applied to every channel (BEPU), rebuilt
     /// and revalidated.
     ///
     /// # Errors
@@ -1196,6 +1196,11 @@ impl MultiChannelThModel {
         let mut dp_core = Pascal::new(0.0);
         let mut final_ch_sols: Option<Vec<ChannelEnergySolution>> = None;
         let mut converged = false;
+        let zero_iwf = if self.iwf_links.is_empty() {
+            vec![0.0_f64; nz]
+        } else {
+            Vec::new()
+        };
 
         for _outer in 0..self.cfg.max_outer_iters {
             if let Some(p) = prof.as_deref_mut() {
@@ -1231,11 +1236,10 @@ impl MultiChannelThModel {
             }
 
             let t_ch = record_prof.then(Instant::now);
-            let zero_iwf = vec![0.0_f64; nz];
             let enth_results: Vec<ChannelEnthProfRes> = map_channels(n_ch, |c| {
                 let q_iwf = q_iwf_all
                     .as_deref()
-                    .map_or(&zero_iwf[..], |b| &b[c * nz..(c + 1) * nz]);
+                    .map_or(zero_iwf.as_slice(), |b| &b[c * nz..(c + 1) * nz]);
                 self.solve_steady_channel_enthalpy_row(
                     c,
                     power,
@@ -1423,6 +1427,11 @@ impl MultiChannelThModel {
         let hyd_refs: Vec<&ChannelHydraulics> =
             self.channels.iter().map(|ch| &ch.hyd).collect();
 
+        let zero_iwf = if q_iwf_lagged.is_none() {
+            vec![0.0_f64; nz]
+        } else {
+            Vec::new()
+        };
         for _iter in 0..self.cfg.max_outer_iters {
             let t_refs: Vec<&[f64]> =
                 (0..n_ch).map(|c| &t_na_cur[c * nz..(c + 1) * nz]).collect();
@@ -1447,7 +1456,6 @@ impl MultiChannelThModel {
                 Some((&prev.mdot_ch, dt)),
             )?;
 
-            let zero_iwf = vec![0.0_f64; nz];
             let step_results: Vec<ChannelPinStepRes> = map_channels(n_ch, |c| {
                 let q_iwf = q_iwf_lagged
                     .as_deref()
@@ -1888,10 +1896,10 @@ impl AndersonPicardCoupler {
         let (mut ring_df, mut ring_dx) =
             (vec![0.0_f64; cap * n_vec], vec![0.0_f64; cap * n_vec]);
         let (mut head, mut len) = (0_usize, 0_usize);
-        let (mut x_prev_scaled, mut x_cur_scaled) =
-            (vec![0.0_f64; n_vec], vec![0.0_f64; n_vec]);
-        let (mut f_prev_scaled, mut f_cur_scaled) =
-            (vec![0.0_f64; n_vec], vec![0.0_f64; n_vec]);
+        let (mut x_prev_scaled, mut x_cur_scaled) = (vec![0.0; n_vec], vec![0.0; n_vec]);
+        let (mut f_prev_scaled, mut f_cur_scaled) = (vec![0.0; n_vec], vec![0.0; n_vec]);
+        let (mut x_next_scaled, mut next_eff_buf, mut next_na_buf) =
+            (vec![0.0; n_vec], vec![0.0; n_th], vec![0.0; n_th]);
         let (mut k_prev, mut q_prev) = (0.0_f64, Vec::new());
         let mut history = Vec::with_capacity(self.cfg.max_iters);
 
@@ -1923,16 +1931,13 @@ impl AndersonPicardCoupler {
                 m_k = anderson_depth(iter, self.cfg.m_aa);
                 let (slot, next_head, next_len) = anderson_ring_push(head, len, cap);
                 let off = anderson_col_offset(slot, n_vec, cap).ok_or_else(|| {
-                    ThError::InvalidInput(
-                        "Anderson ring buffer offset overflow".to_string(),
-                    )
+                    ThError::InvalidInput("Anderson ring buffer offset overflow".into())
                 })?;
                 for i in 0..n_vec {
                     ring_df[off + i] = f_cur_scaled[i] - f_prev_scaled[i];
                     ring_dx[off + i] = x_cur_scaled[i] - x_prev_scaled[i];
                 }
-                head = next_head;
-                len = next_len;
+                (head, len) = (next_head, next_len);
                 m_k = m_k.min(len);
             }
 
@@ -1948,7 +1953,7 @@ impl AndersonPicardCoupler {
                 ));
             }
 
-            let (next_eff, next_na, used_tikhonov) = mix_anderson_step(
+            let used_tikhonov = mix_anderson_step_into(
                 &self.cfg,
                 &x_cur_scaled,
                 &f_cur_scaled,
@@ -1961,6 +1966,9 @@ impl AndersonPicardCoupler {
                 &mut len,
                 cap,
                 m_k,
+                &mut x_next_scaled,
+                &mut next_eff_buf,
+                &mut next_na_buf,
             )?;
 
             history.push(PicardIterRecord {
@@ -1975,10 +1983,9 @@ impl AndersonPicardCoupler {
             });
             x_prev_scaled.copy_from_slice(&x_cur_scaled);
             f_prev_scaled.copy_from_slice(&f_cur_scaled);
-            x_eff = next_eff;
-            x_na = next_na;
-            k_prev = k_eff;
-            q_prev = q_w_cm3;
+            std::mem::swap(&mut x_eff, &mut next_eff_buf);
+            std::mem::swap(&mut x_na, &mut next_na_buf);
+            (k_prev, q_prev) = (k_eff, q_w_cm3);
         }
 
         let (k_eff, q_w_cm3, th) = step_eval(&x_eff, &x_na)?;
@@ -2521,26 +2528,32 @@ fn solve_anderson_qr_with_tikhonov(
         return Ok((Vec::new(), false));
     }
 
-    // Copy active residual column slices once into mutable Householder workspace (`m <= 8`).
-    let mut a: Vec<Vec<f64>> = f_cols.iter().map(|col| col.to_vec()).collect();
+    // Copy active residual column slices once into contiguous column-major Householder workspace (`m <= 8`).
+    let mut a = vec![0.0_f64; m * n];
+    for (col_idx, col) in f_cols.iter().enumerate() {
+        a[col_idx * n..(col_idx + 1) * n].copy_from_slice(col);
+    }
     let mut b: Vec<f64> = rhs_f.to_vec();
     let mut v = Vec::with_capacity(n);
     let ncols = m.min(n);
 
     for k in 0..ncols {
-        let norm_sq: f64 = a[k][k..n].iter().map(|&val| val * val).sum();
+        let col_k = &a[k * n..(k + 1) * n];
+        let norm_sq: f64 = col_k[k..n].iter().map(|&val| val * val).sum();
         let norm = norm_sq.sqrt();
         if norm > 0.0 && norm.is_finite() {
-            let sign = if a[k][k] >= 0.0 { 1.0 } else { -1.0 };
-            let u0 = a[k][k] + sign * norm;
+            let akk = col_k[k];
+            let sign = if akk >= 0.0 { 1.0 } else { -1.0 };
+            let u0 = akk + sign * norm;
             v.clear();
             v.push(1.0);
-            for &aki in &a[k][k + 1..n] {
+            for &aki in &col_k[k + 1..n] {
                 v.push(aki / u0);
             }
             let beta = 2.0 / v.iter().map(|&vi| vi * vi).sum::<f64>();
 
-            for a_col in a.iter_mut().take(m).skip(k) {
+            for col_j in k..m {
+                let a_col = &mut a[col_j * n..(col_j + 1) * n];
                 let dot: f64 = v.iter().zip(&a_col[k..n]).map(|(&vi, &ai)| vi * ai).sum();
                 for (ai, &vi) in a_col[k..n].iter_mut().zip(&v) {
                     *ai -= beta * dot * vi;
@@ -2557,11 +2570,16 @@ fn solve_anderson_qr_with_tikhonov(
     let mut r_max = 0.0_f64;
     let mut r_min = f64::INFINITY;
     let mut frob_sq = 0.0_f64;
-    for (r, a_r) in a.iter().enumerate().take(ncols) {
-        let diag = a_r[r].abs();
+    for r in 0..ncols {
+        let diag = a[r * n + r].abs();
         r_max = r_max.max(diag);
         r_min = r_min.min(diag);
-        frob_sq += a[r..m].iter().map(|col| col[r] * col[r]).sum::<f64>();
+        frob_sq += (r..m)
+            .map(|col_j| {
+                let val = a[col_j * n + r];
+                val * val
+            })
+            .sum::<f64>();
     }
 
     let needs_tikhonov =
@@ -2571,9 +2589,9 @@ fn solve_anderson_qr_with_tikhonov(
         for i in (0..m).rev() {
             let mut sum = b[i];
             for col in (i + 1)..m {
-                sum -= a[col][i] * c[col];
+                sum -= a[col * n + i] * c[col];
             }
-            c[i] = sum / a[i][i];
+            c[i] = sum / a[i * n + i];
         }
         return Ok((c, false));
     }
@@ -2583,18 +2601,12 @@ fn solve_anderson_qr_with_tikhonov(
     let mut nmat = vec![0.0_f64; m * m];
     let mut nrhs = vec![0.0_f64; m];
     for (i, nmat_row) in nmat.chunks_exact_mut(m).enumerate() {
-        nrhs[i] = a[i][..ncols]
-            .iter()
-            .zip(&b[..ncols])
-            .map(|(&ai, &bi)| ai * bi)
-            .sum();
+        let a_i = &a[i * n..i * n + ncols];
+        nrhs[i] = a_i.iter().zip(&b[..ncols]).map(|(&ai, &bi)| ai * bi).sum();
         for (j, cell) in nmat_row.iter_mut().enumerate() {
             let base = if i == j { lambda } else { 0.0 };
-            let dot: f64 = a[i][..ncols]
-                .iter()
-                .zip(&a[j][..ncols])
-                .map(|(&ai, &aj)| ai * aj)
-                .sum();
+            let a_j = &a[j * n..j * n + ncols];
+            let dot: f64 = a_i.iter().zip(a_j).map(|(&ai, &aj)| ai * aj).sum();
             *cell = base + dot;
         }
     }
@@ -2657,13 +2669,13 @@ fn eval_anderson_step_metrics(
     (max_dt_eff, max_dt_na, dk, rel_pq)
 }
 
-/// Computes the next `(T_eff, T_na)` iterate using Anderson mixing over the active ring buffer,
+/// Computes the next `(T_eff, T_na)` iterate in place into caller-supplied scratch buffers,
 /// resetting history and falling back to damped Picard if an iterate leaves physical bounds.
 #[allow(
     clippy::too_many_arguments,
-    reason = "internal Anderson acceleration mixing helper over circular ring buffer"
+    reason = "internal Anderson acceleration mixing helper reusing scratch buffers over circular ring"
 )]
-fn mix_anderson_step(
+fn mix_anderson_step_into(
     cfg: &AndersonPicardConfig,
     x_cur_scaled: &[f64],
     f_cur_scaled: &[f64],
@@ -2676,11 +2688,13 @@ fn mix_anderson_step(
     len: &mut usize,
     cap: usize,
     m_k: usize,
-) -> Result<(Vec<f64>, Vec<f64>, bool), ThError> {
+    x_next_scaled: &mut [f64],
+    next_eff: &mut [f64],
+    next_na: &mut [f64],
+) -> Result<bool, ThError> {
     let n_th = x_eff.len();
     let n_vec = 2 * n_th;
     let mut used_tikhonov = false;
-    let mut x_next_scaled = vec![0.0_f64; n_vec];
     for i in 0..n_vec {
         x_next_scaled[i] = x_cur_scaled[i] + cfg.beta_aa * f_cur_scaled[i];
     }
@@ -2714,8 +2728,6 @@ fn mix_anderson_step(
 
     // Physical domain guard (up to MOX solidus ceiling 3023 K / sodium 1500 K): fall back to
     // damped Picard and reset AA memory if an iterate leaves physical bounds.
-    let mut next_eff = Vec::with_capacity(n_th);
-    let mut next_na = Vec::with_capacity(n_th);
     for i in 0..n_th {
         let te = x_next_scaled[i] * cfg.t_eff_ref_k;
         let tn = x_next_scaled[n_th + i] * cfg.t_na_ref_k;
@@ -2726,18 +2738,16 @@ fn mix_anderson_step(
         {
             *head = 0;
             *len = 0;
-            next_eff.clear();
-            next_na.clear();
             for j in 0..n_th {
-                next_eff.push(x_eff[j] + cfg.beta_aa * (th.t_eff[j].get() - x_eff[j]));
-                next_na.push(x_na[j] + cfg.beta_aa * (th.t_na[j].get() - x_na[j]));
+                next_eff[j] = x_eff[j] + cfg.beta_aa * (th.t_eff[j].get() - x_eff[j]);
+                next_na[j] = x_na[j] + cfg.beta_aa * (th.t_na[j].get() - x_na[j]);
             }
-            return Ok((next_eff, next_na, used_tikhonov));
+            return Ok(used_tikhonov);
         }
-        next_eff.push(te);
-        next_na.push(tn);
+        next_eff[i] = te;
+        next_na[i] = tn;
     }
-    Ok((next_eff, next_na, used_tikhonov))
+    Ok(used_tikhonov)
 }
 
 /// Appends the final converged [`PicardIterRecord`] and wraps outputs into [`CoupledSteadySolution`].

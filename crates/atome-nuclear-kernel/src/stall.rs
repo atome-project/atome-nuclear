@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 
-//! Creusot-verified stall-aware stopping rules (`C32`, Milestone 8b Pass 16).
+//! Creusot-verified stall-aware stopping rules (contract `C32`).
 //!
 //! Two hot-path iterations decide from their last update whether to go on, and both used to stall
-//! on round-off (`docs/REVIEW.md` §19):
+//! on floating-point round-off floors:
 //! 1. **The CMFD no-progress record.** The CMFD driver hands a solve to the Wielandt fallback after
 //!    `window` cycles without a new best fission-source change. A failed convergence check also
 //!    renews the record when its residual is a new low ([`failed_check_restarts`]): the round-off
@@ -24,6 +24,17 @@ use creusot_std::prelude::*;
 
 /// Cycle of the CMFD progress record after cycle `cycle`: `cycle` when the record was renewed (a
 /// new best fission-source change, or a failed check at a new lowest residual), else unchanged.
+///
+/// # Examples
+///
+/// ```
+/// use atome_nuclear_kernel::stall::{no_progress, progress_best_cycle};
+///
+/// let best = progress_best_cycle(2, 5, false);
+/// assert_eq!(best, 2);
+/// assert!(no_progress(5, best, 3));
+/// assert!(!no_progress(5, progress_best_cycle(best, 5, true), 3));
+/// ```
 #[requires(best_cycle@ <= cycle@)]
 #[ensures(result@ <= cycle@)]
 #[ensures(renewed ==> result@ == cycle@)]

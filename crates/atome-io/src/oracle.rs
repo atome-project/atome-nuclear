@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! JSON serialization and SHA-256 manifest sealing for M8b CPU-oracle parity fixtures.
+//! JSON serialization and SHA-256 manifest sealing for CPU-vs-GPU parity reference fixtures.
 //!
 //! Writes and verifies four golden suites (`spmv_1g_33g_tri1`, `full_core_steady_pins`,
 //! `cram16_batched_64zones`, and `m8a_subchannel_slot`). Each suite file is hashed with
@@ -8,7 +8,7 @@
 //! every digest before deserializing to reject tampered or mismatched fixtures.
 
 use std::fs::{self, File};
-use std::io::{BufWriter, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 
 use crate::IoError;
@@ -223,7 +223,7 @@ pub struct SubchannelOracleSuiteJson {
     pub intra_bundle_dt_out_k: f64,
     /// Relative enthalpy conservation error across the 546-subchannel bundle.
     pub energy_balance_rel_err: f64,
-    /// Schema status for M8a 546-subchannel expansion (`"verified_m8a_546_subchannel"`).
+    /// Schema status tag for the 546-subchannel bundle reference (e.g. `"verified_m8a_546_subchannel"`).
     pub subchannel_546_status: String,
     /// Maximum temperature parity tolerance `[K]`.
     pub tol_temp_k: f64,
@@ -249,6 +249,18 @@ pub struct CpuOracleArtifacts {
 // - functions section                                                                - //
 
 /// Computes lowercase 64-character SHA-256 hex digest of an arbitrary byte slice.
+///
+/// # Examples
+///
+/// ```
+/// use atome_io::oracle::sha256_hex_bytes;
+///
+/// let empty = sha256_hex_bytes(b"");
+/// assert_eq!(
+///     empty,
+///     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+/// );
+/// ```
 #[must_use]
 pub fn sha256_hex_bytes(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
@@ -419,7 +431,8 @@ pub struct LoadedCpuOracle {
 }
 
 /// Reads one suite listed in `manifest`, rejecting unsafe filenames, missing entries, or
-/// SHA-256 mismatches before JSON deserialization.
+/// SHA-256 mismatches before streaming JSON deserialization so raw JSON text and decoded
+/// structs never reside in RAM simultaneously.
 fn read_verified_suite<T: DeserializeOwned>(
     dir: &Path,
     manifest: &CpuOracleManifest,
@@ -436,15 +449,32 @@ fn read_verified_suite<T: DeserializeOwned>(
         })?;
     validate_suite_filename(&entry.file)?;
     let path = dir.join(&entry.file);
-    let bytes = fs::read(&path)?;
-    let actual_sha = sha256_hex_bytes(&bytes);
+    let mut file = File::open(&path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0_u8; 16_384];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let digest = hasher.finalize();
+    let mut actual_sha = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut actual_sha, "{b:02x}");
+    }
     if actual_sha != entry.sha256 {
         return Err(IoError::Integrity(format!(
             "oracle SHA-256 mismatch for {}: expected {}, got {actual_sha}",
             entry.file, entry.sha256
         )));
     }
-    Ok(serde_json::from_slice(&bytes)?)
+    file.seek(SeekFrom::Start(0))?;
+    Ok(serde_json::from_reader(BufReader::with_capacity(
+        65_536, file,
+    ))?)
 }
 
 /// Reads and SHA-256 verifies all 4 CPU-oracle suites from `dir/manifest.json`.

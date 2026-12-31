@@ -27,12 +27,13 @@ use super::operator::{
 };
 use super::topo::{NemMeshTopo, NemSparsitySlots};
 use crate::NeutronicsError;
+use crate::adf::FaceAdfTable;
 use crate::cmfd::coarse_iter::CoarseEigenSolver;
 use crate::eigen::EigenSolution;
-use crate::krylov::{dot, eisenstat_walker_tol, gmres_matrix_free};
+use crate::krylov::{PrecondKind, dot, eisenstat_walker_tol, gmres_matrix_free};
 use crate::sp3::{
     MeshSparsityPattern, TransportMode, WithinGroupOperator,
-    assemble_within_group_with_pattern_prevalidated_diag,
+    assemble_within_group_with_pattern_prevalidated_diag_adf,
     validate_mesh_and_xs_all_groups,
 };
 
@@ -161,6 +162,46 @@ impl TrigonalNemSolver {
         self.solve_eigenvalue_offload(mesh, xs, tol, guess, None)
     }
 
+    /// Solves the nonlinear nodal-equivalence (NLI) multi-group eigenvalue problem with optional
+    /// Smith (1986) Generalized Equivalence Theory assembly discontinuity factors (`ADF`).
+    ///
+    /// When `adf` is `None` or identically `1.0`, this delegates directly to
+    /// [`Self::solve_eigenvalue`], preserving zero overhead and exact bit-identity.
+    ///
+    /// # Errors
+    /// Returns [`NeutronicsError`] if `mesh`, `xs`, `adf`, `config`, or `tol` fail validation or
+    /// iterations fail to converge.
+    pub fn solve_eigenvalue_with_adf(
+        &self,
+        mesh: &dyn GeometryEngine,
+        xs: &MacroXsField,
+        tol: &EigenTol,
+        adf: Option<&FaceAdfTable>,
+    ) -> Result<NodalEigenSolution, NeutronicsError> {
+        let Some(table) = adf else {
+            return self.solve_eigenvalue(mesh, xs, tol);
+        };
+        table.validate_for(mesh.faces().len(), xs.n_groups)?;
+        if table.is_unity() {
+            return self.solve_eigenvalue(mesh, xs, tol);
+        }
+        let mut eff_cfg = self.config;
+        eff_cfg.use_cmfd_accel = false;
+        eff_cfg.precond = PrecondKind::BlockJacobi;
+        let solver = Self::new(eff_cfg);
+        let (sol, _) = solver.solve_eigenvalue_internal(
+            mesh,
+            xs,
+            tol,
+            None,
+            None,
+            None,
+            Some(table),
+            None,
+        )?;
+        Ok(sol)
+    }
+
     /// [`Self::solve_eigenvalue_with_guess`] with the cell-level 1G CMFD eigensolves of the NLI
     /// cycles offered to `offload` (a device coarse solver: the coarse algorithm with Jacobi
     /// `BiCGSTAB`); a declined, failed or broken-down offloaded solve falls back to the CPU
@@ -177,8 +218,8 @@ impl TrigonalNemSolver {
         guess: Option<(&FluxVec, f64)>,
         offload: Option<&mut (dyn CoarseEigenSolver + '_)>,
     ) -> Result<NodalEigenSolution, NeutronicsError> {
-        let (sol, _) =
-            self.solve_eigenvalue_internal(mesh, xs, tol, None, guess, None, offload)?;
+        let (sol, _) = self
+            .solve_eigenvalue_internal(mesh, xs, tol, None, guess, None, None, offload)?;
         Ok(sol)
     }
 
@@ -198,7 +239,7 @@ impl TrigonalNemSolver {
         offload: Option<&mut (dyn CoarseEigenSolver + '_)>,
     ) -> Result<(NodalEigenSolution, NemWarmState), NeutronicsError> {
         let guess = warm.map(|w| (&w.flux, w.keff));
-        self.solve_eigenvalue_internal(mesh, xs, tol, setup, guess, warm, offload)
+        self.solve_eigenvalue_internal(mesh, xs, tol, setup, guess, warm, None, offload)
     }
 
     /// Unified `NLI` eigenvalue driver supporting cold starts, cached `NemMeshSetup`, `D_hat`
@@ -216,6 +257,7 @@ impl TrigonalNemSolver {
         setup: Option<&NemMeshSetup>,
         guess: Option<(&FluxVec, f64)>,
         warm: Option<&NemWarmState>,
+        adf: Option<&FaceAdfTable>,
         offload: Option<&mut (dyn CoarseEigenSolver + '_)>,
     ) -> Result<(NodalEigenSolution, NemWarmState), NeutronicsError> {
         self.validate_inputs(mesh, xs, tol)?;
@@ -258,13 +300,14 @@ impl TrigonalNemSolver {
             .into_par_iter()
             .map(
                 |g| -> Result<(WithinGroupOperator, NemPrecond), NeutronicsError> {
-                    let wg = assemble_within_group_with_pattern_prevalidated_diag(
+                    let wg = assemble_within_group_with_pattern_prevalidated_diag_adf(
                         self.config.mode,
                         mesh,
                         xs,
                         &sig_s0_diag,
                         g,
                         pattern,
+                        adf,
                     )?;
                     let prec = NemPrecond::build(&wg, self.config.precond)?;
                     Ok((wg, prec))
@@ -291,7 +334,7 @@ impl TrigonalNemSolver {
         };
         let scat_flat = std::sync::Arc::new(FlatScatter::build(xs)?);
 
-        let mut dhat = DhatState::new(mesh, xs, &scat_flat);
+        let mut dhat = DhatState::new_with_adf(mesh, xs, &scat_flat, adf);
         let ts3 = prof_setup.then(std::time::Instant::now);
         let is_warm_dhat = warm.is_some_and(|w| {
             w.n_groups == ng && w.n_faces == nf && w.dhat_vals.len() == dhat.vals.len()
@@ -301,7 +344,8 @@ impl TrigonalNemSolver {
         {
             dhat.seed_from_warm(mesh, &w.dhat_vals);
         }
-        let skip_fvm_clone = self.config.use_cmfd_accel
+        let skip_fvm_clone = adf.is_none()
+            && self.config.use_cmfd_accel
             && self.config.mode == TransportMode::TransportSp3
             && nc >= 2_048;
         let (fvm_backup, nem_init_within) = if skip_fvm_clone {
@@ -310,7 +354,7 @@ impl TrigonalNemSolver {
             let copy = fvm_within.clone();
             (fvm_within, copy)
         };
-        let nem_op = build_nodal_operator(
+        let mut nem_op = build_nodal_operator(
             self.config,
             nc,
             ng,
@@ -322,6 +366,9 @@ impl TrigonalNemSolver {
             first_upscatter_group,
             xs,
         );
+        if adf.is_some() {
+            nem_op.compact_within.fill(None);
+        }
         let ts4 = prof_setup.then(std::time::Instant::now);
 
         let (mut phi, mut q, mut k, mut k_prev, mut outer_rel) =
@@ -411,6 +458,7 @@ impl TrigonalNemSolver {
                 nem_op,
                 &mut sweep_ws,
                 &mut dhat_scratch,
+                adf,
                 state,
             )?
         };
@@ -576,12 +624,12 @@ impl NemCycleTimings {
     }
 }
 
-// - types section                                                                    - //
+// - assembly context types section                                                   - //
 
 /// Immutable compact `SP3` FVM base matrices paired with packed face off-diagonal slot indices.
 pub(super) type CompactAsmCtx<'a> = (&'a [Option<CompactNemBsr>], &'a [CompactFaceEntry]);
 
-// - functions section                                                                - //
+// - rhs scaling helpers section                                                      - //
 
 /// Computes `rhs_work = inv_k * q`, parallelized when `len >= 65_536`.
 pub(super) fn scale_rhs_inv_k(q: &[f64], inv_k: f64, rhs_work: &mut [f64]) {
@@ -688,6 +736,7 @@ impl TrigonalNemSolver {
                 Some(active_groups.as_slice()),
                 Some(phi_dirty.as_slice()),
                 ref_floor,
+                None,
                 dhat,
                 dhat_scratch,
                 timings.is_some().then_some(&mut sub_ns),
@@ -739,7 +788,7 @@ impl TrigonalNemSolver {
                     .try_for_each(|(g, ((dst_g, cmp_g), fvm_g))| {
                         if active_mask[g] {
                             assemble_nem_group_from_fvm_into(
-                                fvm_g, mesh, slots, dhat_ro, g, dst_g, cmp_g,
+                                fvm_g, mesh, slots, dhat_ro, None, g, dst_g, cmp_g,
                             )
                         } else {
                             Ok(())
@@ -860,6 +909,7 @@ impl TrigonalNemSolver {
                 None,
                 None,
                 0.0,
+                None,
                 dhat,
                 dhat_scratch,
                 prof.is_some().then_some(&mut sub_ns),
@@ -902,7 +952,7 @@ impl TrigonalNemSolver {
                     .enumerate()
                     .try_for_each(|(g, ((dst_g, cmp_g), fvm_g))| {
                         assemble_nem_group_from_fvm_into(
-                            fvm_g, mesh, slots, dhat_ro, g, dst_g, cmp_g,
+                            fvm_g, mesh, slots, dhat_ro, None, g, dst_g, cmp_g,
                         )
                     })?;
             }
@@ -1373,6 +1423,7 @@ impl TrigonalNemSolver {
         mut nem_op: NodalOperator,
         sweep_ws: &mut NemSweepWorkspace,
         dhat_scratch: &mut DhatScratch,
+        adf: Option<&FaceAdfTable>,
         state: (
             &mut Vec<f64>,
             &mut Vec<f64>,
@@ -1402,6 +1453,7 @@ impl TrigonalNemSolver {
                     None,
                     None,
                     0.0,
+                    adf,
                     dhat,
                     dhat_scratch,
                     None,
@@ -1416,7 +1468,7 @@ impl TrigonalNemSolver {
                     .enumerate()
                     .try_for_each(|(g, ((dst_g, cmp_g), fvm_g))| {
                         assemble_nem_group_from_fvm_into(
-                            fvm_g, mesh, slots, dhat_ro, g, dst_g, cmp_g,
+                            fvm_g, mesh, slots, dhat_ro, adf, g, dst_g, cmp_g,
                         )
                     })?;
             }
@@ -1749,13 +1801,13 @@ pub(super) fn find_first_upscatter_group(xs: &MacroXsField) -> usize {
     first_g
 }
 
-// - types section                                                                    - //
+// - outer state types section                                                        - //
 
 /// Outer iteration state `(phi, q, k, k_prev, outer_rel)` (or `(phi_next, q_next, dk, dphi, dq)`
 /// after normalization).
 pub(super) type OuterStateTuple = (Vec<f64>, Vec<f64>, f64, f64, f64);
 
-// - functions section                                                                - //
+// - outer state helpers section                                                      - //
 
 /// Initializes normalized `(phi, q, k, k_prev, outer_rel)` from an optional finite `guess` or a
 /// uniform flat flux, rejecting non-fissile cores with zero fission source.

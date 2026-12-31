@@ -33,7 +33,7 @@ use crate::eigen::{EigenConfig, EigenSolution, FvmNeutronicsSolver, MultiGroupOp
 use crate::krylov::{dot, eisenstat_walker_tol, elapsed_ns};
 use crate::sp3::TransportMode;
 
-// - structures section                                                               - //
+// - workspace section                                                                - //
 
 /// Reusable host-side workspace buffers owned across all cycles of an `odCMFD` solve.
 pub(super) struct CmfdWorkspace {
@@ -45,7 +45,8 @@ pub(super) struct CmfdWorkspace {
     scalar_scratch: Vec<f64>,
     sweep_x: Vec<f64>,
     aj_int: Vec<f64>,
-    within_values: Vec<Vec<f64>>,
+    within_values: Vec<f64>,
+    within_stride: usize,
     cell_bufs: CellCollapseBuffers,
     coarse_ws: CoarseSolveWorkspace,
     /// Spatial aggregation state (`CmfdConfig::spatial_block >= 2`).
@@ -59,10 +60,21 @@ impl CmfdWorkspace {
         total_fine_dof: usize,
         gc: usize,
         gmres_restart: usize,
+        use_agg: bool,
     ) -> Self {
         let nc = cache.n_cells;
         let ng = cache.n_groups;
         let nnz = cache.indices.len();
+        let (aj_int, within_values, within_stride, coarse_ws) = if use_agg {
+            (Vec::new(), Vec::new(), 0, CoarseSolveWorkspace::empty())
+        } else {
+            (
+                vec![0.0_f64; cache.interior_faces.len()],
+                vec![0.0_f64; gc * nnz],
+                nnz,
+                CoarseSolveWorkspace::new(nc, gc, nnz, gmres_restart),
+            )
+        };
         Self {
             phi_work: vec![0.0_f64; total_fine_dof],
             q_work: vec![0.0_f64; total_fine_dof],
@@ -71,16 +83,17 @@ impl CmfdWorkspace {
             m_buf: vec![0.0_f64; total_fine_dof],
             scalar_scratch: Vec::with_capacity(nc * ng),
             sweep_x: vec![0.0_f64; total_fine_dof],
-            aj_int: vec![0.0_f64; cache.interior_faces.len()],
-            within_values: vec![vec![0.0_f64; nnz]; gc],
+            aj_int,
+            within_values,
+            within_stride,
             cell_bufs: CellCollapseBuffers::new(nc, ng, gc, cache.mode),
-            coarse_ws: CoarseSolveWorkspace::new(nc, gc, nnz, gmres_restart),
+            coarse_ws,
             agg: None,
         }
     }
 }
 
-// - functions section                                                                - //
+// - initialization helpers section                                                   - //
 
 #[allow(
     clippy::too_many_arguments,
@@ -310,6 +323,7 @@ pub(super) fn apply_cmfd_coarse_step_ws(
             &mut ws.phi_work,
         );
     }
+    let stride = ws.within_stride;
     for (c, &gs_ge) in group_map.coarse_bounds.iter().enumerate() {
         assemble_coarse_group_within_into(
             cache,
@@ -321,7 +335,7 @@ pub(super) fn apply_cmfd_coarse_step_ws(
             cmfd_cfg.od_damping,
             None,
             &mut ws.aj_int,
-            &mut ws.within_values[c],
+            &mut ws.within_values[c * stride..(c + 1) * stride],
             None,
         );
     }
@@ -337,7 +351,10 @@ pub(super) fn apply_cmfd_coarse_step_ws(
         diag_slots: &cache.diag_slots,
         plan: ilu_plan,
         cell_volumes: &cache.cell_volumes,
-        within: CoarseWithin::Slices(&ws.within_values),
+        within: CoarseWithin::Flat {
+            values: &ws.within_values,
+            stride,
+        },
         sig_s_offdiag: &ws.cell_bufs.sig_s_offdiag,
         has_upscatter: ws.cell_bufs.has_upscatter,
         nu_sig_f: &ws.cell_bufs.nu_sig_f,
@@ -484,7 +501,7 @@ pub(super) fn validate_cmfd_inputs(
     Ok(())
 }
 
-// - structures section                                                               - //
+// - cycle state section                                                              - //
 
 /// Mutable outer-cycle state, adaptive damping ladder, best-iterate checkpoint, and wall timers.
 pub(super) struct CmfdCycleState {
@@ -511,7 +528,7 @@ pub(super) struct CmfdCycleState {
     fine_wall_ns: u64,
 }
 
-// - functions section                                                                - //
+// - adaptive schedule section                                                        - //
 
 /// Selects adaptive `(coarse_tol, coarse_max_outer)` from the current fine outer residual.
 #[allow(
@@ -741,7 +758,7 @@ pub(super) const CMFD_RESIDUAL_FLOOR: f64 = 1.0e-11;
 /// Wielandt fallback (restored prolongation can alternate without ever reaching 3 stalls in a row).
 pub(super) const CMFD_NO_PROGRESS_CYCLES: usize = 12;
 
-// - functions section                                                                - //
+// - stall recovery section                                                           - //
 
 /// Restarts the no-progress record after a failed convergence check that reached a new lowest
 /// residual.
@@ -1068,7 +1085,7 @@ fn solve_adjoint_cmfd_inner(
     Ok(sol)
 }
 
-// - structures section                                                               - //
+// - problem descriptor section                                                       - //
 
 /// The eigenproblem one CMFD solve works on.
 pub(super) struct CmfdProblem<'a> {
@@ -1080,7 +1097,7 @@ pub(super) struct CmfdProblem<'a> {
     keff_fwd: Option<f64>,
 }
 
-// - functions section                                                                - //
+// - cycle driver section                                                             - //
 
 pub(super) fn solve_cmfd_impl(
     problem: &CmfdProblem<'_>,
@@ -1102,11 +1119,13 @@ pub(super) fn solve_cmfd_impl(
     let group_map = CoarseGroupMap::build(op.n_groups, cmfd_cfg.group_mode)?;
     let cache =
         CmfdMeshCache::build(mesh, xs, op.mode, &group_map, dir, op.cell_pattern())?;
+    let use_agg = partition.is_some() || cmfd_cfg.spatial_block > 1;
     let mut ws = CmfdWorkspace::new(
         &cache,
         op.total_dof(),
         group_map.n_coarse,
         cmfd_cfg.coarse_gmres_restart,
+        use_agg,
     );
     if let Some(part) = partition {
         ws.agg = Some(agg::AggState::build(

@@ -14,10 +14,16 @@ members = [
   "crates/atome-th",
   "crates/atome-cuda",
   "crates/atome-sfr",
+  "crates/atome-pwr",
+  "crates/atome-htgr",
+  "crates/atome-msr",
   "crates/atome-sdk",
   "crates/atome-cli",
+  "crates/atome-continuous-mc",
+  "crates/atome-reactor-rt",
 ]
 exclude = [
+  "crates/atome-continuous-mc/opgraph",
   "fuzz",
   "layer2_rust",
   "opgraph",
@@ -25,7 +31,7 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 authors = ["atome-project <contact@buzzybis.com>", "BuzzY_ <contact@buzzybis.com>"]
 license = "MIT"
@@ -38,12 +44,13 @@ categories = ["science", "simulation"]
 default-members = ["atome-nuclear-kernel"]
 
 [workspace.dependencies]
-atome-kernel = "0.1.0"
-atome-mesh = "0.1.0"
-atome-uq = "0.1.0"
-atome-viz = "0.1.0"
+atome-kernel = "0.2.0"
+atome-mesh = "0.2.0"
+atome-uq = "0.2.0"
+atome-viz = "0.2.0"
 thiserror = "2"
 tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 
 
 # - lints section                                                                      - #

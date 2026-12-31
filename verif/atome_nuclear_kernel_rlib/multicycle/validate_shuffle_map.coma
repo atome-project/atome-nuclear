@@ -1,0 +1,166 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 70 0 70 78 *)
+
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sslice = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 335 18 335 22
+let%span swell_founded = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/well_founded.rs" 43 8 43 33
+let%span smulticycle = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 71 7 71 25
+let%span smulticycle'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 72 15 72 20
+let%span smulticycle'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 74 25 74 26
+let%span smulticycle'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 81 14 81 34
+let%span smulticycle'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 78 16 78 16
+let%span smulticycle'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 76 16 76 16
+let%span smulticycle'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 75 16 75 37
+let%span smulticycle'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 83 18 83 35
+let%span smulticycle'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 84 18 84 33
+let%span smulticycle'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 88 34 88 35
+let%span smulticycle'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 91 22 91 34
+let%span smulticycle'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 90 24 90 24
+let%span smulticycle'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 89 24 89 37
+let%span smulticycle'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 93 19 93 37
+let%span smulticycle'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 96 24 96 25
+let%span smulticycle'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 96 16 96 25
+let%span smulticycle'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 99 15 99 16
+let%span smulticycle'16 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 99 8 99 16
+let%span smulticycle'17 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 86 23 86 28
+let%span smulticycle'18 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 94 27 94 32
+let%span smulticycle'19 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 101 4 101 8
+let%span smulticycle'20 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 63 11 63 36
+let%span smulticycle'21 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 64 10 64 67
+let%span smulticycle'22 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 39 33 39 41
+let%span smulticycle'23 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 53 8 58 55
+
+use creusot.slice.Slice64
+use creusot.int.UInt32
+use creusot.int.UInt64
+use seq.Seq
+use creusot.prelude.Any
+use int.Int
+
+let len_u32 (self: Slice64.slice UInt32.t) (return (x: UInt64.t)) = any
+  [ return (result: UInt64.t) -> {[@stop_split] [@expl:len ensures] [%#sslice] Seq.length (Slice64.view self)
+    = UInt64.t'int result}
+    (! return {result}) ]
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
+  [%#swell_founded] ge_log_Int self 0 /\ gt_log_Int self other
+
+meta "rewrite_def" predicate well_founded_relation_Int
+
+constant const_MAX: UInt32.t = (4294967295: UInt32.t)
+
+constant const_FRESH_FUEL_SLOT: UInt32.t = [%#smulticycle'22] const_MAX
+
+predicate shuffle_map_valid [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 51 0 51 75] (n_assemblies: int) (source_slots: Seq.seq UInt32.t) =
+  [%#smulticycle'23] Seq.length source_slots = n_assemblies
+  /\ (forall d: int. 0 <= d /\ d < n_assemblies
+      -> Seq.get source_slots d = const_FRESH_FUEL_SLOT \/ UInt32.t'int (Seq.get source_slots d) < n_assemblies)
+  /\ (forall i: int, j: int. 0 <= i /\ i < j /\ j < n_assemblies /\ Seq.get source_slots i <> const_FRESH_FUEL_SLOT
+    -> Seq.get source_slots i <> Seq.get source_slots j)
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let validate_shuffle_map [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 70 0 70 78]
+  (n_assemblies: UInt64.t) (source_slots: Slice64.slice UInt32.t) (return (x: bool)) =
+{[@stop_split] [@expl:validate_shuffle_map requires] [%#smulticycle'20] UInt64.t'int n_assemblies
+  < UInt32.t'int const_MAX}
+  (! bb0
+  [ bb0 = s0
+    [ s0 = len_u32 [%#smulticycle] {source_slots} (fun (_x: UInt64.t) -> [ &_10 <- _x ] s1)
+    | s1 = [ &_9 <- _10 <> n_assemblies ] s2
+    | s2 = any [ br0 -> {_9 = false} (! bb3) | br1 -> {_9} (! bb2) ] ]
+  | bb2 = s0 [ s0 = [ &_ret <- [%#smulticycle'0] false ] s1 | s1 = return {_ret} ]
+  | bb3 = s0 [ s0 = [ &dst <- [%#smulticycle'1] (0: UInt64.t) ] s1 | s1 = bb4 ]
+  | bb4 = bb4invariant
+    [ bb4 = {[@expl:loop variant] well_founded_relation_Int variant_old_bb4 ([%#smulticycle'2] UInt64.t'int n_assemblies
+      - UInt64.t'int dst)}
+      bb4invariant
+    | bb4invariant = {[@expl:loop invariant #0] [%#smulticycle'5] UInt64.t'int dst <= UInt64.t'int n_assemblies}
+      {[@expl:loop invariant #1] [%#smulticycle'4] forall d: int. 0 <= d /\ d < UInt64.t'int dst
+        -> Seq.get (Slice64.view source_slots) d = const_FRESH_FUEL_SLOT
+        \/ UInt32.t'int (Seq.get (Slice64.view source_slots) d) < UInt64.t'int n_assemblies}
+      {[@expl:loop invariant #2] [%#smulticycle'3] forall i: int, j: int. 0 <= i
+          /\ i < j /\ j < UInt64.t'int dst /\ Seq.get (Slice64.view source_slots) i <> const_FRESH_FUEL_SLOT
+        -> Seq.get (Slice64.view source_slots) i <> Seq.get (Slice64.view source_slots) j}
+      (! [ &variant_old_bb4 <- [%#smulticycle'2] UInt64.t'int n_assemblies - UInt64.t'int dst ] s0)
+      [ s0 = [ &_31 <- UInt64.lt dst n_assemblies ] s1
+      | s1 = any [ br0 -> {_31 = false} (! bb20) | br1 -> {_31} (! bb6) ] ]
+      [ bb6 = s0
+        [ s0 = [ &_35 <- dst ] s1
+        | s1 = [ &_36 <- Slice64.length source_slots ] s2
+        | s2 = [ &_37 <- UInt64.lt _35 _36 ] s3
+        | s3 = {[@expl:index in bounds] [%#smulticycle'6] _37} s4
+        | s4 = Slice64.get [%#smulticycle'6] <UInt32.t> {source_slots} {_35} (fun (r: UInt32.t) -> [ &src <- r ] s5)
+        | s5 = [ &_39 <- src <> ([%#smulticycle'7] const_FRESH_FUEL_SLOT) ] s6
+        | s6 = any [ br0 -> {_39 = false} (! bb19) | br1 -> {_39} (! bb8) ] ]
+      | bb8 = s0
+        [ s0 = [ &_43 <- UInt64.of_int (UInt32.t'int src) ] s1
+        | s1 = [ &_42 <- UInt64.ge _43 n_assemblies ] s2
+        | s2 = any [ br0 -> {_42 = false} (! bb10) | br1 -> {_42} (! bb9) ] ]
+      | bb10 = s0 [ s0 = [ &prev <- [%#smulticycle'8] (0: UInt64.t) ] s1 | s1 = bb11 ]
+      | bb11 = bb11invariant
+        [ bb11 = {[@expl:loop variant] well_founded_relation_Int variant_old_bb11 ([%#smulticycle'9] UInt64.t'int dst
+          - UInt64.t'int prev)}
+          bb11invariant
+        | bb11invariant = {[@expl:loop invariant #0] [%#smulticycle'11] UInt64.t'int prev <= UInt64.t'int dst}
+          {[@expl:loop invariant #1] [%#smulticycle'10] forall p: int. 0 <= p /\ p < UInt64.t'int prev
+            -> Seq.get (Slice64.view source_slots) p <> src}
+          (! [ &variant_old_bb11 <- [%#smulticycle'9] UInt64.t'int dst - UInt64.t'int prev ] s0)
+          [ s0 = [ &_59 <- UInt64.lt prev dst ] s1
+          | s1 = any [ br0 -> {_59 = false} (! bb19) | br1 -> {_59} (! bb13) ] ]
+          [ bb13 = s0
+            [ s0 = [ &_65 <- prev ] s1
+            | s1 = [ &_66 <- Slice64.length source_slots ] s2
+            | s2 = [ &_67 <- UInt64.lt _65 _66 ] s3
+            | s3 = {[@expl:index in bounds] [%#smulticycle'12] _67} s4
+            | s4 = Slice64.get [%#smulticycle'12] <UInt32.t> {source_slots} {_65}
+                (fun (r: UInt32.t) -> [ &_64 <- r ] s5)
+            | s5 = [ &_63 <- _64 = src ] s6
+            | s6 = any [ br0 -> {_63 = false} (! bb16) | br1 -> {_63} (! bb15) ] ]
+          | bb16 = s0
+            [ s0 = UInt64.add [%#smulticycle'14] {prev} {[%#smulticycle'13] (1: UInt64.t)}
+                (fun (_x: UInt64.t) -> [ &prev <- _x ] s1)
+            | s1 = bb11 ] ] ]
+      | bb19 = s0
+        [ s0 = UInt64.add [%#smulticycle'16] {dst} {[%#smulticycle'15] (1: UInt64.t)}
+            (fun (_x: UInt64.t) -> [ &dst <- _x ] s1)
+        | s1 = bb4 ] ] ]
+  | bb9 = s0 [ s0 = [ &_ret <- [%#smulticycle'17] false ] s1 | s1 = return {_ret} ]
+  | bb15 = s0 [ s0 = [ &_ret <- [%#smulticycle'18] false ] s1 | s1 = return {_ret} ]
+  | bb20 = s0 [ s0 = [ &_ret <- [%#smulticycle'19] true ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l ()
+  | & n_assemblies: UInt64.t = n_assemblies
+  | & source_slots: Slice64.slice UInt32.t = source_slots
+  | & _9: bool = Any.any_l ()
+  | & _10: UInt64.t = Any.any_l ()
+  | & dst: UInt64.t = Any.any_l ()
+  | & _31: bool = Any.any_l ()
+  | & src: UInt32.t = Any.any_l ()
+  | & _35: UInt64.t = Any.any_l ()
+  | & _36: UInt64.t = Any.any_l ()
+  | & _37: bool = Any.any_l ()
+  | & _39: bool = Any.any_l ()
+  | & _42: bool = Any.any_l ()
+  | & _43: UInt64.t = Any.any_l ()
+  | & prev: UInt64.t = Any.any_l ()
+  | & _59: bool = Any.any_l ()
+  | & _63: bool = Any.any_l ()
+  | & _64: UInt32.t = Any.any_l ()
+  | & _65: UInt64.t = Any.any_l ()
+  | & _66: UInt64.t = Any.any_l ()
+  | & _67: bool = Any.any_l ()
+  | & variant_old_bb4: int = Any.any_l ()
+  | & variant_old_bb11: int = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_shuffle_map ensures] [%#smulticycle'21] result
+    = shuffle_map_valid (UInt64.t'int n_assemblies) (Slice64.view source_slots)}
+    (! return {result}) ]

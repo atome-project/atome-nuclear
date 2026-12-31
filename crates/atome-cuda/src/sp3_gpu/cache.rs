@@ -19,8 +19,8 @@ use crate::CudaError;
 // - constants section                                                                - //
 
 /// Device VRAM budget (`2.5 GiB`) for caching all group BSR matrices simultaneously (well within
-/// the `6 GiB` M8b gate so 33G `Tri(1) x 40L` stays resident without per-group `PCIe` streaming);
-/// larger operators fall back to single-group streaming.
+/// the `6 GiB` single-GPU VRAM cap so 33G `Tri(1) x 40L` stays resident without per-group `PCIe`
+/// streaming); larger operators fall back to single-group streaming.
 #[cfg(feature = "cuda")]
 pub(super) const MAX_RESIDENT_BSR_BYTES: usize = 2_560 * 1024 * 1024;
 /// Maximum CUDA blocks launched by capped PCG partial-reduction kernels.
@@ -1236,7 +1236,8 @@ fn convert_u32_to_i32_vec(src: &[u32], label: &str) -> Result<Vec<i32>, CudaErro
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] if `n_cells == 0`, dimensions exceed `i32::MAX`, or
 /// `(row_ptr, col_idx)` fails bounds/monotonicity validation.
-pub fn validate_sp3_csr_i32(
+#[cfg(any(feature = "cuda", test))]
+pub(super) fn validate_sp3_csr_i32(
     n_cells: usize,
     row_ptr: &[i32],
     col_idx: &[i32],
@@ -1304,7 +1305,8 @@ pub fn bsr_fits_all_groups_resident_with_precond(
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] on length mismatch, non-zero start, non-monotonic prefix,
 /// total mismatch (`last != n_pins`), or `i32` overflow.
-pub fn validate_reconstruct_pins_inputs(
+#[cfg(any(feature = "cuda", test))]
+pub(super) fn validate_reconstruct_pins_inputs(
     sa_pin_offsets: &[u32],
     n_sa: usize,
     n_pins: usize,

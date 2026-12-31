@@ -40,6 +40,17 @@ pub enum AssemblyZone {
 
 impl AssemblyZone {
     /// Default `NuclearDataBundle` region string for active/main axial zone.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_data::AssemblyZone;
+    ///
+    /// assert_eq!(AssemblyZone::InnerCoreMox.default_region_id(), "ic_mox");
+    /// assert_eq!(AssemblyZone::InnerCoreMox.default_pin_count(), 271);
+    /// assert_eq!(AssemblyZone::parse("scp")?, AssemblyZone::MainControlRod);
+    /// # Ok::<(), atome_data::DataError>(())
+    /// ```
     #[must_use]
     pub const fn default_region_id(self) -> &'static str {
         match self {
@@ -250,7 +261,8 @@ impl CoreMap {
     /// # Errors
     /// Returns `DataError::InvalidCoreMap` if sector count mismatches `hex_sector120_count`.
     pub fn to_sector_120(&self) -> Result<Self, DataError> {
-        let mut sector_assemblies = Vec::new();
+        let expected = hex_sector120_count(self.outer_ring);
+        let mut sector_assemblies = Vec::with_capacity(expected);
         for sa in &self.assemblies {
             if in_sector120_fundamental(sa.q, sa.r) {
                 let mut entry = sa.clone();
@@ -258,7 +270,6 @@ impl CoreMap {
                 sector_assemblies.push(entry);
             }
         }
-        let expected = hex_sector120_count(self.outer_ring);
         if sector_assemblies.len() != expected {
             return Err(DataError::InvalidCoreMap(format!(
                 "120-deg sector count {} != C17 hex_sector120_count({})={expected}",
@@ -266,6 +277,7 @@ impl CoreMap {
                 self.outer_ring
             )));
         }
+        sector_assemblies.shrink_to_fit();
         let sector = Self {
             name: format!("{}-Sector120", self.name),
             outer_ring: self.outer_ring,
@@ -462,26 +474,22 @@ pub struct PinReconResult {
 
 /// Writes reconstructed pin powers `[W]` into `pin_slice` (`len == np`) using bundle form
 /// factors weighted by a capped radial cosine tilt (`<= 0.15`), renormalized to conserve `p_sa`.
+/// Reuses `weights` across assemblies to avoid per-assembly heap allocations.
 /// Returns `(peak_pin_w, peak_local_idx, fq, conservation_rel_err)`.
 fn reconstruct_single_sa_pins(
-    sa: &AssemblyEntry,
+    form_opt: Option<&[f64]>,
     np: usize,
     p_sa: f64,
     tilt_opt: Option<f64>,
-    bundle: &NuclearDataBundle,
     pin_slice: &mut [f64],
+    weights: &mut Vec<f64>,
 ) -> Result<(f64, usize, f64, f64), DataError> {
-    let reg_idx = bundle
-        .manifest()
-        .region_ids
-        .iter()
-        .position(|r| r == &sa.region_id);
-    let form_opt = reg_idx.and_then(|ri| bundle.pin_form_factors(ri));
     let tilt = tilt_opt.unwrap_or(0.0).min(0.15);
     let np_f = f64::from(usize_to_u32(np)?);
     let p_avg = p_sa / np_f;
 
-    let mut weights = Vec::with_capacity(np);
+    weights.clear();
+    weights.reserve(np.saturating_sub(weights.capacity()));
     let mut w_sum = 0.0_f64;
     for local_p in 0..np {
         let base_f = form_opt
@@ -507,8 +515,8 @@ fn reconstruct_single_sa_pins(
     let mut sa_sum = 0.0_f64;
     let mut local_max = 0.0_f64;
     let mut local_best = 0_usize;
-    for (local_p, dst) in pin_slice.iter_mut().enumerate() {
-        let pw = p_avg * weights[local_p] * scale;
+    for (local_p, (dst, &w)) in pin_slice.iter_mut().zip(weights.iter()).enumerate() {
+        let pw = p_avg * w * scale;
         *dst = pw;
         sa_sum += pw;
         if pw > local_max {
@@ -576,20 +584,38 @@ pub fn reconstruct_core_pin_powers(
     let mut max_conservation_rel_err = 0.0_f64;
     let mut global_peak = (0_usize, 0_usize, 0.0_f64);
 
+    // Pre-index region form factors once when present so the assembly loop avoids linear scans.
+    let form_map = bundle.has_pin_form_factors().then(|| {
+        bundle
+            .manifest()
+            .region_ids
+            .iter()
+            .enumerate()
+            .filter_map(|(ri, id)| {
+                bundle.pin_form_factors(ri).map(|ff| (id.as_str(), ff))
+            })
+            .collect::<std::collections::HashMap<&str, &[f64]>>()
+    });
+    let max_np = pin_counts.iter().copied().max().unwrap_or(0);
+    let mut weights_buf = Vec::with_capacity(max_np);
+
     for (a_idx, sa) in map.assemblies.iter().enumerate() {
         let np = pin_counts[a_idx];
         if np == 0 {
             continue;
         }
+        let form_opt = form_map
+            .as_ref()
+            .and_then(|fm| fm.get(sa.region_id.as_str()).copied());
         let start = ptr_usize[a_idx];
         let end = ptr_usize[a_idx + 1];
         let (local_max, local_best, fq, err) = reconstruct_single_sa_pins(
-            sa,
+            form_opt,
             np,
             sa_power_w[a_idx],
             sa_tilt_amp.map(|t| t[a_idx]),
-            bundle,
             &mut pin_powers_w[start..end],
+            &mut weights_buf,
         )?;
         fq_per_sa[a_idx] = fq;
         peak_pin_power_w_per_sa[a_idx] = local_max;

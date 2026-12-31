@@ -929,7 +929,7 @@ define_rat_const!(
 
 // - functions section                                                                - //
 
-// === Logic Real Specifications (Algebraic / Polynomial / Rational) ===
+// - logic real specifications (algebraic / polynomial / rational)                    - //
 
 #[logic(open)]
 pub fn f_por_real(p: Real) -> Real {
@@ -1209,7 +1209,7 @@ pub fn ct_wire_mixing_positive(
 ) {
 }
 
-// === Creusot Formal Proofs (Why3 -> Z3 / Alt-Ergo / CVC5) ===
+// - creusot formal proofs (why3 -> z3 / alt-ergo / cvc5)                             - //
 
 /// Proves `F_por(p) > 0.6` and strict monotonic decrease on `p in [0, 0.15]`.
 #[logic]
@@ -1412,7 +1412,7 @@ pub fn liquid_metal_nusselt_positive(
 ) {
 }
 
-// === Executable f64 Evaluators (Single Source of Truth) ===
+// - executable f64 evaluators (single source of truth)                               - //
 
 /// Evaluates MOX porosity correction factor `F_por(p) = (1 - p) / (1 + 2p)` (`ATOME-SPEC-01` Eq. 5.5).
 ///
@@ -1570,7 +1570,7 @@ pub fn mox_k_f64(
 
 // - structures section                                                               - //
 
-/// Precomputed per-pin MOX thermal-conductivity evaluator (`toward-m10.md` §3.2 E).
+/// Precomputed per-pin MOX thermal-conductivity evaluator.
 /// Hoists temperature-independent stoichiometry, porosity, and burnup terms once per pin while
 /// reproducing [`mox_k_f64`] bit for bit on every in-domain shell temperature `t_k in [298.15, 3100]`.
 #[cfg(not(creusot))]
@@ -1676,7 +1676,7 @@ impl MoxKPin {
 }
 
 /// Piecewise degree-9 Chebyshev lookup table for `k_mox(T)` on `[298.15, 3100.0] K` across 64
-/// uniform intervals (`5 KiB`, max sampled relative error `~6.9e-15`, `toward-m10.md` §3.5).
+/// uniform intervals (`5 KiB`, max sampled relative error `~6.9e-15`, Rocq-verified `<= 1e-8 K`).
 /// Opt-in behind a flag (`ATOME_MOX_K_CHEBYSHEV=1`); exact [`mox_k_f64`] stays the regression oracle.
 #[cfg(not(creusot))]
 #[derive(Clone, Debug)]
@@ -1883,7 +1883,7 @@ pub fn na_rho_f64(t_k: f64) -> Result<f64, SolverErr> {
 
 /// Evaluates Fink-Leibowitz liquid sodium isobaric heat capacity `c_p,Na(T)` `[J/(kg*K)]`
 /// for a caller that has already proven `t_k` is finite and lies in `[371, 1644] K`
-/// (`toward-m10.md` §3.2 D, bit-exact with [`na_cp_f64`]).
+/// (unchecked fast path, bit-exact with [`na_cp_f64`]).
 #[cfg(not(creusot))]
 #[inline]
 #[must_use]

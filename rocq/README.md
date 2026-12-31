@@ -1,10 +1,10 @@
 # `atome-nuclear/rocq/` — Layer 1 Machine-Checked Proofs (`AtomeNuclear`)
 
-Out-of-tree **Dune** (`3.21` / `rocq 0.11`) Rocq `9.3.1` + Flocq `4.2.2` + Interval `4.11.5` build for the `9` nuclear Layer 1 theory modules (`48` audited headline theorems, **`72` total `Qed.`** including internal helper lemmas, `0 Admitted`).
+Out-of-tree **Dune** (`3.25.0`, `dune-project` language `3.21` / `rocq 0.11`) Rocq `9.3.1` + Flocq `4.2.2` + Interval `4.11.5` development for **`12` nuclear Layer 1 theory modules**: **`63/63` audited headline theorems**, **`95` total `Qed.`** (including internal helper lemmas), **`0 Admitted`**, and **`10/10` switch-locked opam packages**.
 
 ## Provisioning the Pinned Opam Switch
 
-By default, all Atome repositories share the single `atome-rocq` `opam` switch locked to the identical `atome-rocq.opam.switch` manifest (avoiding duplicate multi-GB switches and CI caches). If you need a separate switch, override `ROCQ_SWITCH=<name>`.
+By default, all Atome repositories share the single `atome-rocq` `opam` switch locked to `rocq/atome-rocq.opam.switch` (`10` tracked packages: `rocq-core 9.3.1`, `rocq-runtime 9.3.1`, `rocq-prover meta.1`, `rocq-stdlib 9.2.0`, `coq-flocq 4.2.2`, `coq-interval 4.11.5`, `coq-coquelicot 3.4.5`, `rocq-mathcomp-ssreflect 2.6.0`, `rocq-bignums 9.0.0+rocq9.2`, `dune 3.25.0`). Override with `ROCQ_SWITCH=<name>` if using a separate switch.
 
 ```bash
 opam switch create atome-rocq ocaml-base-compiler.5.3.0
@@ -15,25 +15,35 @@ opam switch import --switch=atome-rocq rocq/atome-rocq.opam.switch
 ## Build & Audit Commands (from repo root)
 
 ```bash
-make rocq                 # Out-of-tree Dune build under rocq/_build/
-make check-rocq-switch    # Verify opam versions match rocq/atome-rocq.opam.switch
-make check-axioms-strict  # Zero Admitted/admit./Abort./Axiom/Parameter/Conjecture
-make check-assumptions    # Print Assumptions audit across 48 headline theorems (300s timeout)
-make export-mox-k-check   # Verify MoxKCoeffs.v SHA-256 against Carbajo (2001) generator
-make rocq-clean           # Remove rocq/_build/ and stray artifacts
+ROCQ_SWITCH=atome-rocq make rocq           # Out-of-tree Dune build under rocq/_build/
+ROCQ_SWITCH=atome-rocq make check-rocq-switch  # Verify 10/10 opam packages match switch lock
+./scripts/check_rocq_style.sh              # Check SPDX, 80-col banners, ASCII <=/>=, no stray artifacts
+make check-axioms-strict                   # Zero Admitted/admit./Abort./Axiom/Parameter/Conjecture
+ROCQ_SWITCH=atome-rocq make check-assumptions  # Print Assumptions audit across all 63/63 headline theorems
+make check-bridge-map                      # Verify doc/BRIDGE-MAP.md bijection against 63/63 theorems
+make export-mox-k-check                    # Verify MoxKCoeffs.v SHA-256 against Carbajo (2001) generator
+make rocq-clean                            # Remove rocq/_build/ and stray artifacts
 ```
 
 ## Modules
 
-| File | Domain | Headline Theorems | Total `Qed.` |
+| File | Domain & Linked Rust Kernel | Headline Theorems | Total `Qed.` |
 | :--- | :--- | :---: | :---: |
-| `theories/MoxKCoeffs.v` | Generated Carbajo (2001) 64×10 IEEE-754 dyadic table (`scripts/export_mox_k/`) | `2` | `2` |
-| `theories/L1_1_ChebyshevClosures.v` | Degree-9 Chebyshev MOX `k(T)` `binary64` forward error & `<= 1e-8 K` bound | `10` | `30` |
-| `theories/L1_2_ZaiCodec.v` | Canonical `ZAI = 10000*Z + 10*A + M` bijection & LFP disjointness (`zai.rs`, `C1`) | `6` | `7` |
-| `theories/L1_3_Bateman.v` | Bateman density non-negativity clamping, conservation & `binary64` exactness (`bateman.rs`, `C9`) | `8` | `9` |
-| `theories/L1_4_CramCtrl.v` | CRAM pole-pair count, solve positivity, substep positivity & reconstruction (`cram_ctrl.rs`, `C10`) | `4` | `4` |
-| `theories/L1_5_Damping.v` | odCMFD damping ladder bounds, 3-calm restoration & exact `binary64` weights (`damping.rs`, `C28`) | `4` | `4` |
-| `theories/L1_6_Stall.v` | Progress-record monotonicity, fallback latency & Picard stop soundness (`stall.rs`, `C32`) | `4` | `4` |
-| `theories/L1_7_PcqmCtrl.v` | PCQM denominator/bounds, halving termination, BDF-2 consistency & quadratic exactness (`pcqm_ctrl.rs`, `C14`) | `6` | `7` |
-| `theories/L1_8_Axial.v` | Constructive 5-zone SFR axial split conservation, symmetry, shares & `20*k` uniformity (`axial.rs`, `C25`) | `4` | `5` |
-| **Total** | | **`48`** | **`72`** |
+| `theories/MoxKCoeffs.v` | Generated Carbajo (2001) 64x10 IEEE-754 dyadic Chebyshev table (`scripts/export_mox_k/`, SHA-256 verified) | `2` | `2` |
+| `theories/L1_1a_ChebyshevBase.v` | Analytic Carbajo (2001) MOX `k(T)` model, Chebyshev/Clenshaw algebra, trig bounds, and deg-9 Lipschitz (`closures.rs`) | `2` | `13` |
+| `theories/L1_1b_ChebyshevBounds.v` | Dyadic decoding, unconditional `binary64` forward error, 64-panel `coq-interval` enclosure, and `<= 1e-8 K` bound (`closures.rs`) | `8` | `17` |
+| `theories/L1_2_ZaiCodec.v` | Constructive `ZAI = 10000*Z + 10*A + M` bijection and LFP key disjointness (`zai.rs`, contract `C1`) | `6` | `7` |
+| `theories/L1_3_Bateman.v` | Bateman density non-negativity clamping, exact conservation, and `binary64` representability (`bateman.rs`, contract `C9`) | `8` | `9` |
+| `theories/L1_4_CramCtrl.v` | CRAM-14/16 pole-pair count, solve positivity, substep positivity, and macro-step reconstruction (`cram_ctrl.rs`, contract `C10`) | `4` | `4` |
+| `theories/L1_5_Damping.v` | odCMFD prolongation damping ladder bounds, 3-calm-cycle restoration, and exact `binary64` weights (`damping.rs`, contract `C28`) | `4` | `4` |
+| `theories/L1_6_Stall.v` | CMFD progress-record monotonicity, fallback latency, and pin-Picard stop/floor soundness (`stall.rs`, contract `C32`) | `4` | `4` |
+| `theories/L1_7_PcqmCtrl.v` | PCQM denominator/step bounds, halving termination, BDF-2 consistency, and quadratic exactness (`pcqm_ctrl.rs`, contract `C14`) | `6` | `7` |
+| `theories/L1_8_Axial.v` | Constructive 5-zone SFR axial layer conservation, symmetry, thickness shares, and `20*k` uniformity (`axial.rs`, contract `C25`) | `4` | `5` |
+| `theories/L1_9_WaterSaltEos.v` | Multi-coolant EOS positivity/monotonicity (subcooled water, helium, `FLiBe`, `NaF-ZrF4`, liquid lead), ADF ratio bounds, and critical-boron bisection termination (`coolant_eos.rs`, `m20_contracts.rs`, contracts `C50`–`C52`) | `10` | `11` |
+| `theories/L1_10_MocBurnup.v` | Cyclic MOC ray spacing, segment attenuation & angular flux positivity, assembly shuffle bijection, and cooling-decay nucleon conservation (`moc_rays.rs`, `multicycle.rs`, contracts `C53`–`C56`) | `5` | `12` |
+| **Total (`12` modules)** | | **`63`** | **`95`** |
+
+## Further Reading
+
+- Verification layer architecture: [`doc/PROOF-LAYERS.md`](../doc/PROOF-LAYERS.md)
+- Machine-checked theorem-to-code bridge map: [`doc/BRIDGE-MAP.md`](../doc/BRIDGE-MAP.md)

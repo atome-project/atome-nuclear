@@ -1,0 +1,11 @@
+{
+  "profile": [],
+  "proofs": {
+    "Coma": {
+      "vc_helium_rho_and_cp_positive": {
+        "prover": "alt-ergo",
+        "time": 0.012
+      }
+    }
+  }
+}

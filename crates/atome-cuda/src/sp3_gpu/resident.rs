@@ -40,7 +40,7 @@ pub use batched::GpuBatchedResidentCmfd;
 /// Threads per block of every resident kernel launch.
 const BLOCK: u32 = 256;
 
-// - structures section                                                               - //
+// - resident stats section                                                           - //
 
 /// Cumulative timings and traffic of one resident solve (filled while the backend lives).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -74,7 +74,7 @@ pub struct ResidentGpuStats {
     pub pcg_iters: usize,
 }
 
-// - functions section                                                                - //
+// - device error helpers section                                                     - //
 
 /// Formats a resident-CMFD CUDA error as [`CudaError::Device`].
 fn dev_err(what: &str, e: impl std::fmt::Debug) -> CudaError {
@@ -99,7 +99,7 @@ fn to_i32_vec(src: &[u32], what: &str) -> Result<Vec<i32>, CudaError> {
         .collect()
 }
 
-// - structures section                                                               - //
+// - device counts section                                                            - //
 
 /// Kernel counts of one problem, checked to fit the kernels' `int` / `long long` parameters.
 struct Counts {
@@ -387,11 +387,151 @@ fn up<T: cudarc::driver::DeviceRepr + Default + Copy>(
     stream.clone_htod(host).map_err(|e| dev_err(what, e))
 }
 
+/// Uploads `src` (`[rows][n_groups][elem_stride]`) into reusable staging `d_tmp` and transposes
+/// it on-device into coalesced `[n_groups][rows][elem_stride]` layout.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "device transpose helper mirrors cmfd_transpose_cg_to_gc_f64 plus staging buffer"
+)]
+fn up_transposed(
+    lib: &GpuKernelLibrary,
+    stream: &Arc<CudaStream>,
+    d_tmp: &mut CudaSlice<f64>,
+    src: &[f64],
+    rows: usize,
+    n_groups: usize,
+    elem_stride: usize,
+    what: &str,
+) -> Result<CudaSlice<f64>, CudaError> {
+    let expected = rows
+        .checked_mul(n_groups)
+        .and_then(|v| v.checked_mul(elem_stride))
+        .unwrap_or(0);
+    if src.is_empty() || rows == 0 || n_groups == 0 || src.len() != expected {
+        return up(stream, src, what);
+    }
+    let len = src.len();
+    stream
+        .memcpy_htod(src, &mut d_tmp.slice_mut(..len))
+        .map_err(|e| dev_err(what, e))?;
+    let mut dst = stream
+        .alloc_zeros::<f64>(len)
+        .map_err(|e| dev_err(what, e))?;
+    let rows_i = i32_count(rows)
+        .ok_or_else(|| CudaError::InvalidInput(format!("{what} rows overflow")))?;
+    let ng_i = i32_count(n_groups)
+        .ok_or_else(|| CudaError::InvalidInput(format!("{what} n_groups overflow")))?;
+    let stride_i = i32_count(elem_stride)
+        .ok_or_else(|| CudaError::InvalidInput(format!("{what} stride overflow")))?;
+    CheckedLaunch::new(
+        stream,
+        &lib.cmfd_transpose_cg_to_gc_f64,
+        "cmfd_transpose_cg_to_gc_f64",
+    )?
+    .int(&rows_i)
+    .int(&ng_i)
+    .int(&stride_i)
+    .src_f64(d_tmp, len)
+    .dst_f64(&mut dst, len)
+    .launch(crate::kernels::checked_grid_1d(len, BLOCK)?, BLOCK)?;
+    Ok(dst)
+}
+
+type SharedXsSlices = (
+    Arc<CudaSlice<f64>>,
+    Arc<CudaSlice<f64>>,
+    Arc<CudaSlice<f64>>,
+    Arc<CudaSlice<f64>>,
+);
+
+/// Resolves or uploads `(prod, f_emit, chi_cell, bnd_h)`, sharing bitwise-identical slices across
+/// lanes when `shared_xs` is provided.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "shares immutable constant-XS slices across batched lanes using a single staging buffer"
+)]
+fn resolve_constant_xs<'t>(
+    lib: &GpuKernelLibrary,
+    stream: &Arc<CudaStream>,
+    d_tmp: &mut CudaSlice<f64>,
+    t: &'t ResidentTables<'_>,
+    f_emit_src: &'t [f64],
+    shared_xs: Option<&mut Option<SharedConstantXs<'t>>>,
+) -> Result<SharedXsSlices, CudaError> {
+    let (nc, ng, n_bnd) = (t.n_cells, t.n_groups, t.bnd_area.len());
+    let up_prod = |tmp: &mut CudaSlice<f64>| {
+        up_transposed(lib, stream, tmp, t.prod, nc, ng, 1, "prod")
+    };
+    let up_emit = |tmp: &mut CudaSlice<f64>| {
+        up_transposed(lib, stream, tmp, f_emit_src, nc, ng, 1, "fission spectrum")
+    };
+    let up_chi = || up(stream, t.chi_cell, "chi_cell");
+    let up_bnd = |tmp: &mut CudaSlice<f64>| {
+        up_transposed(
+            lib,
+            stream,
+            tmp,
+            t.bnd_h.as_flattened(),
+            n_bnd,
+            ng,
+            2,
+            "bnd_h",
+        )
+    };
+    let up_all = |tmp: &mut CudaSlice<f64>| -> Result<SharedXsSlices, CudaError> {
+        Ok((
+            Arc::new(up_prod(tmp)?),
+            Arc::new(up_emit(tmp)?),
+            Arc::new(up_chi()?),
+            Arc::new(up_bnd(tmp)?),
+        ))
+    };
+    let Some(slot) = shared_xs else {
+        return up_all(d_tmp);
+    };
+    if let Some(s) = slot.as_ref() {
+        let prod = if f64_slice_bits_eq(t.prod, s.prod_src) {
+            Arc::clone(&s.prod)
+        } else {
+            Arc::new(up_prod(d_tmp)?)
+        };
+        let f_emit = if f64_slice_bits_eq(f_emit_src, s.f_emit_src) {
+            Arc::clone(&s.f_emit)
+        } else {
+            Arc::new(up_emit(d_tmp)?)
+        };
+        let chi_cell = if f64_slice_bits_eq(t.chi_cell, s.chi_cell_src) {
+            Arc::clone(&s.chi_cell)
+        } else {
+            Arc::new(up_chi()?)
+        };
+        let bnd_h = if bnd_h_bits_eq(&t.bnd_h, s.bnd_h_src) {
+            Arc::clone(&s.bnd_h)
+        } else {
+            Arc::new(up_bnd(d_tmp)?)
+        };
+        return Ok((prod, f_emit, chi_cell, bnd_h));
+    }
+    let (prod, f_emit, chi_cell, bnd_h) = up_all(d_tmp)?;
+    *slot = Some(SharedConstantXs {
+        prod_src: t.prod,
+        prod: Arc::clone(&prod),
+        f_emit_src,
+        f_emit: Arc::clone(&f_emit),
+        chi_cell_src: t.chi_cell,
+        chi_cell: Arc::clone(&chi_cell),
+        bnd_h_src: &t.bnd_h,
+        bnd_h: Arc::clone(&bnd_h),
+    });
+    Ok((prod, f_emit, chi_cell, bnd_h))
+}
+
 impl DevTables {
     // constructors
     /// Uploads static restriction, coarse-face, boundary, and fission cross-section tables; swaps
     /// `chi` and `nu_sig_f` in adjoint mode so `cmfd_fission_f64` applies `F^T`.
     fn upload<'t>(
+        lib: &GpuKernelLibrary,
         stream: &Arc<CudaStream>,
         t: &'t ResidentTables<'_>,
         shared_geom: Option<&mut Option<Arc<SharedResidentGeom>>>,
@@ -410,78 +550,47 @@ impl DevTables {
         } else {
             Arc::new(SharedResidentGeom::upload(stream, t)?)
         };
+        let nc = t.n_cells;
+        let ng = t.n_groups;
+        let n_bnd = t.bnd_area.len();
+        let members = t.cif_owner.len();
+        let max_len = (nc * ng).max(members * ng).max(n_bnd * ng * 2).max(1);
+        let mut d_tmp = stream
+            .alloc_zeros::<f64>(max_len)
+            .map_err(|e| dev_err("transpose scratch", e))?;
         let f_prod = if t.adjoint {
-            Some(up(stream, t.chi, "fission production")?)
+            Some(up_transposed(
+                lib,
+                stream,
+                &mut d_tmp,
+                t.chi,
+                nc,
+                ng,
+                1,
+                "fission production",
+            )?)
         } else {
             // In forward mode `prod` and `f_prod` are both `t.nu_sig_f`; reuse `prod` to save ~58 MB/lane.
             None
         };
         let f_emit_src = if t.adjoint { t.nu_sig_f } else { t.chi };
-        let (prod, f_emit, chi_cell, bnd_h) = if let Some(slot) = shared_xs {
-            if let Some(s) = slot.as_ref() {
-                let prod = if f64_slice_bits_eq(t.prod, s.prod_src) {
-                    Arc::clone(&s.prod)
-                } else {
-                    Arc::new(up(stream, t.prod, "prod")?)
-                };
-                let f_emit = if f64_slice_bits_eq(f_emit_src, s.f_emit_src) {
-                    Arc::clone(&s.f_emit)
-                } else {
-                    Arc::new(up(stream, f_emit_src, "fission spectrum")?)
-                };
-                let chi_cell = if f64_slice_bits_eq(t.chi_cell, s.chi_cell_src) {
-                    Arc::clone(&s.chi_cell)
-                } else {
-                    Arc::new(up(stream, t.chi_cell, "chi_cell")?)
-                };
-                let bnd_h = if bnd_h_bits_eq(&t.bnd_h, s.bnd_h_src) {
-                    Arc::clone(&s.bnd_h)
-                } else {
-                    let bnd_h_flat: Vec<f64> =
-                        t.bnd_h.iter().flat_map(|h| [h[0], h[1]]).collect();
-                    Arc::new(up(stream, &bnd_h_flat, "bnd_h")?)
-                };
-                (prod, f_emit, chi_cell, bnd_h)
-            } else {
-                let bnd_h_flat: Vec<f64> =
-                    t.bnd_h.iter().flat_map(|h| [h[0], h[1]]).collect();
-                let prod = Arc::new(up(stream, t.prod, "prod")?);
-                let f_emit = Arc::new(up(stream, f_emit_src, "fission spectrum")?);
-                let chi_cell = Arc::new(up(stream, t.chi_cell, "chi_cell")?);
-                let bnd_h = Arc::new(up(stream, &bnd_h_flat, "bnd_h")?);
-                *slot = Some(SharedConstantXs {
-                    prod_src: t.prod,
-                    prod: Arc::clone(&prod),
-                    f_emit_src,
-                    f_emit: Arc::clone(&f_emit),
-                    chi_cell_src: t.chi_cell,
-                    chi_cell: Arc::clone(&chi_cell),
-                    bnd_h_src: &t.bnd_h,
-                    bnd_h: Arc::clone(&bnd_h),
-                });
-                (prod, f_emit, chi_cell, bnd_h)
-            }
-        } else {
-            let bnd_h_flat: Vec<f64> =
-                t.bnd_h.iter().flat_map(|h| [h[0], h[1]]).collect();
-            (
-                Arc::new(up(stream, t.prod, "prod")?),
-                Arc::new(up(stream, f_emit_src, "fission spectrum")?),
-                Arc::new(up(stream, t.chi_cell, "chi_cell")?),
-                Arc::new(up(stream, &bnd_h_flat, "bnd_h")?),
-            )
-        };
+        let (prod, f_emit, chi_cell, bnd_h) =
+            resolve_constant_xs(lib, stream, &mut d_tmp, t, f_emit_src, shared_xs)?;
         Ok(Self {
             geom,
-            sig_t: up(stream, t.sig_t, "sig_t")?,
-            scat_col: up(stream, t.scat_col, "scat_col")?,
-            d0: up(stream, t.d0, "d0")?,
+            sig_t: up_transposed(lib, stream, &mut d_tmp, t.sig_t, nc, ng, 1, "sig_t")?,
+            scat_col: up_transposed(
+                lib, stream, &mut d_tmp, t.scat_col, nc, ng, 1, "scat_col",
+            )?,
+            d0: up_transposed(lib, stream, &mut d_tmp, t.d0, nc, ng, 1, "d0")?,
             prod,
             sum_s_unw: up(stream, t.sum_s_unw, "sum_s_unw")?,
             chi_cell,
             f_prod,
             f_emit,
-            cif_tau: up(stream, &t.cif_tau, "cif_tau")?,
+            cif_tau: up_transposed(
+                lib, stream, &mut d_tmp, &t.cif_tau, members, ng, 1, "cif_tau",
+            )?,
             bnd_h,
             flux_floor: t.flux_floor,
             bz2: t.bz2,
@@ -555,15 +664,19 @@ impl Kern<'_> {
     ) -> Result<(), CudaError> {
         let (nc, ng) = (self.c.n_cells, self.c.n_groups);
         let f_prod = self.t.f_prod.as_ref().unwrap_or(&self.t.prod);
-        CheckedLaunch::new(self.stream, &self.lib.cmfd_fission_f64, "cmfd_fission_f64")?
-            .int(&self.c.nc)
-            .int(&self.c.ng)
-            .src_f64(&self.t.geom.vol, nc)
-            .src_f64(f_prod, nc * ng)
-            .src_f64(&self.t.f_emit, nc * ng)
-            .src_f64(x, self.c.total)
-            .dst_f64(y, self.c.total)
-            .launch(Self::grid(nc)?, BLOCK)
+        CheckedLaunch::new(
+            self.stream,
+            &self.lib.cmfd_fission_gm_f64,
+            "cmfd_fission_gm_f64",
+        )?
+        .int(&self.c.nc)
+        .int(&self.c.ng)
+        .src_f64(&self.t.geom.vol, nc)
+        .src_f64(f_prod, nc * ng)
+        .src_f64(&self.t.f_emit, nc * ng)
+        .src_f64(x, self.c.total)
+        .dst_f64(y, self.c.total)
+        .launch(Self::grid(nc)?, BLOCK)
     }
 
     /// Launches `cmfd_dot3_partials_f64` for `(a.a, a.b, b.b)` and returns the block count `g`.
@@ -629,7 +742,7 @@ impl Kern<'_> {
     }
 }
 
-// - functions section                                                                - //
+// - device residual helpers section                                                  - //
 
 /// `sum_g ||A_g x_g - (rhs_g + S phi0)||^2` with `phi0` rebuilt from `x`: the residual of the
 /// multigroup system `M x = rhs` (in-scatter included), group by group on the device, summed in
@@ -689,7 +802,29 @@ fn device_residual_sq(
     Ok(sum)
 }
 
-// - structures section                                                               - //
+/// Accumulates coarse eigensolve counters into `stats`.
+pub(super) fn record_coarse_outcome(
+    stats: &mut ResidentGpuStats,
+    outcome: CoarseOutcome,
+) {
+    match outcome {
+        CoarseOutcome::Solved {
+            outers,
+            inner_iters,
+            ..
+        } => {
+            stats.coarse_outers = stats.coarse_outers.saturating_add(outers);
+            stats.coarse_inner_iters =
+                stats.coarse_inner_iters.saturating_add(inner_iters);
+        }
+        CoarseOutcome::Failed => {
+            stats.coarse_failed = stats.coarse_failed.saturating_add(1);
+        }
+        CoarseOutcome::NotOffered => {}
+    }
+}
+
+// - resident solver section                                                          - //
 
 /// Device-resident [`ResidentCmfdBackend`] (`--features cuda`).
 pub struct GpuResidentCmfd<'a> {
@@ -716,6 +851,7 @@ pub struct GpuResidentCmfd<'a> {
     coarse: Option<DeviceCoarseBuffers>,
     device_coarse: bool,
     has_upscatter: bool,
+    commit_err: Option<CudaError>,
     stats: &'a mut ResidentGpuStats,
 }
 
@@ -988,7 +1124,7 @@ impl<'a> GpuResidentCmfd<'a> {
                 "resident CMFD session buffers missing".to_owned(),
             ));
         }
-        let t = DevTables::upload(&stream, tables, shared_geom, shared_xs)?;
+        let t = DevTables::upload(lib, &stream, tables, shared_geom, shared_xs)?;
         let alloc = |n: usize, what: &str| {
             stream
                 .alloc_zeros::<f64>(n.max(1))
@@ -1021,6 +1157,7 @@ impl<'a> GpuResidentCmfd<'a> {
             coarse: None,
             device_coarse,
             has_upscatter,
+            commit_err: None,
             stats,
         };
         me.stats.setup_ns = me.stats.setup_ns.saturating_add(elapsed_ns(t0));
@@ -1306,8 +1443,8 @@ impl<'a> GpuResidentCmfd<'a> {
         let xs_len = nc * ng;
         CheckedLaunch::new(
             &self.stream,
-            &self.lib.cmfd_collapse_cells_1g_f64,
-            "cmfd_collapse_cells_1g_f64",
+            &self.lib.cmfd_collapse_cells_1g_gm_f64,
+            "cmfd_collapse_cells_1g_gm_f64",
         )?
         .int(&self.c.nc)
         .int(&self.c.ng)
@@ -1358,8 +1495,8 @@ impl<'a> GpuResidentCmfd<'a> {
         let members = self.t.geom.cif_members;
         CheckedLaunch::new(
             &self.stream,
-            &self.lib.cmfd_restrict_faces_f64,
-            "cmfd_restrict_faces_f64",
+            &self.lib.cmfd_restrict_faces_gm_f64,
+            "cmfd_restrict_faces_gm_f64",
         )?
         .int(&self.c.ncif)
         .int(&self.c.nbnd)
@@ -1574,6 +1711,16 @@ impl<'a> GpuResidentCmfd<'a> {
         k.launch_dot3_partials(&self.q, &self.q, &mut self.part)
     }
 
+    /// Returns any deferred error from a prior [`ResidentCmfdBackend::commit`].
+    fn check_commit_err(&self) -> Result<(), atome_neutronics::NeutronicsError> {
+        if let Some(err) = self.commit_err.as_ref() {
+            return Err(atome_neutronics::NeutronicsError::Backend(format!(
+                "prior resident CMFD commit failed: {err}"
+            )));
+        }
+        Ok(())
+    }
+
     /// Completes a residual evaluation after [`Self::launch_residual_fnorm_async`].
     pub(super) fn finish_residual(
         &mut self,
@@ -1750,19 +1897,23 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
 
     fn commit(&mut self) {
         // Keep `d_x_all`'s allocation address stable (cached in `GpuBatchedResidentCmfd::vec_table`).
-        if let Some(bufs) = self.cache.cmfd_bufs.as_ref() {
-            let _ = self.stream.memcpy_dtod(&bufs.d_x_all, &mut self.phi);
+        if let Some(bufs) = self.cache.cmfd_bufs.as_ref()
+            && let Err(e) = self.stream.memcpy_dtod(&bufs.d_x_all, &mut self.phi)
+        {
+            self.commit_err = Some(dev_err("commit copy", e));
         }
         std::mem::swap(&mut self.q, &mut self.q_w);
     }
 
     fn save_best(&mut self) -> Result<(), atome_neutronics::NeutronicsError> {
+        self.check_commit_err()?;
         self.stream
             .memcpy_dtod(&self.phi, &mut self.best)
             .map_err(|e| dev_err("best copy", e).into())
     }
 
     fn residual(&mut self, k_eig: f64) -> Result<f64, atome_neutronics::NeutronicsError> {
+        self.check_commit_err()?;
         let g = self.launch_residual_fnorm_async()?;
         self.finish_residual(k_eig, g)
     }
@@ -1772,6 +1923,7 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
         best: bool,
         out: &mut [f64],
     ) -> Result<(), atome_neutronics::NeutronicsError> {
+        self.check_commit_err()?;
         if out.len() != self.c.total {
             return Err(atome_neutronics::NeutronicsError::InvalidInput(
                 "resident CMFD download length mismatch".to_owned(),
@@ -1804,16 +1956,24 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
         };
         let t0 = std::time::Instant::now();
         // The session already holds this operator and direction. Any device failure (memory, a
-        // breakdown) hands the solve back to the driver's CPU fallback, never failing it here.
-        let Ok(mut dev) = GpuWielandt::in_prepared_session(
+        // breakdown) hands the solve back to the driver's CPU fallback after warning.
+        let mut dev = match GpuWielandt::in_prepared_session(
             self.rt,
             self.lib,
             &mut *self.cache,
             op,
             self.adjoint,
             cfg,
-        ) else {
-            return Ok(None);
+        ) {
+            Ok(dev) => dev,
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    adjoint = self.adjoint,
+                    "GPU Wielandt initialization failed; falling back to CPU"
+                );
+                return Ok(None);
+            }
         };
         let out = wielandt_solve(&mut dev, cfg, self.adjoint, tol, Some(guess), keff_fwd);
         let pcie = dev.stats.bytes_moved;
@@ -1829,7 +1989,14 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
                 self.stats.wielandt_fallbacks += 1;
                 Ok(Some(sol))
             }
-            Err(_) => Ok(None),
+            Err(err) => {
+                tracing::warn!(
+                    error = %err,
+                    adjoint = self.adjoint,
+                    "GPU Wielandt solve failed; falling back to CPU"
+                );
+                Ok(None)
+            }
         }
     }
 
@@ -1862,22 +2029,7 @@ impl ResidentCmfdBackend for GpuResidentCmfd<'_> {
         let outcome = coarse_eigen_iterate(&mut la, sys, req, phi_out)?;
         self.stats.bytes_moved = self.stats.bytes_moved.saturating_add(bytes);
         self.stats.coarse_ns = self.stats.coarse_ns.saturating_add(elapsed_ns(t0));
-        match outcome {
-            CoarseOutcome::Solved {
-                outers,
-                inner_iters,
-                ..
-            } => {
-                self.stats.coarse_outers =
-                    self.stats.coarse_outers.saturating_add(outers);
-                self.stats.coarse_inner_iters =
-                    self.stats.coarse_inner_iters.saturating_add(inner_iters);
-            }
-            CoarseOutcome::Failed => {
-                self.stats.coarse_failed = self.stats.coarse_failed.saturating_add(1);
-            }
-            CoarseOutcome::NotOffered => {}
-        }
+        record_coarse_outcome(self.stats, outcome);
         Ok(outcome)
     }
 }

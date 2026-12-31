@@ -26,8 +26,8 @@ use rayon::prelude::*;
 // - constants section                                                                - //
 
 /// Minimum channel count for channel-parallel Rayon regions. Below it, fork-join latency and
-/// worker wake-ups cost more than the per-channel work (M6 transient fixture: 4 channels ran
-/// faster single-threaded; the 20-channel TH demo runs ~2.7x faster in parallel).
+/// worker wake-ups cost more than the per-channel work (4-channel transient fixtures run faster
+/// single-threaded, whereas 20-channel full-core models scale ~2.7x faster in parallel).
 pub(crate) const PAR_MIN_CHANNELS: usize = 8;
 /// Standard gravitational acceleration `[m/s^2]`.
 pub const GRAVITY_G0: f64 = 9.80665;
@@ -47,8 +47,8 @@ pub struct ChannelHydraulics {
     pub k_orif_inlet: f64,
     /// Minimum subcooling margin `Delta T_margin` `[K]` before triggering `BoilingAlarm` (default `10 K`).
     pub boiling_margin_k: f64,
-    /// Multiplier on the Cheng–Todreas bundle friction factor (the M8c BEPU closure uncertainty;
-    /// `1.0` nominal, which leaves every result bit-identical).
+    /// Multiplier on the Cheng–Todreas bundle friction factor (BEPU closure uncertainty;
+    /// `1.0` nominal, preserving exact bit-identity).
     pub friction_scale: f64,
 }
 
@@ -604,6 +604,30 @@ fn assemble_channel_enthalpy_system(
 /// `q_wall_w[j] = P_h * dz_j * q''_w` and `q_iwf_w[j] = P_hex * dz_j * q''_iwf`.
 /// For upward flow (`mdot_kg_s >= 0`), fluid enters at `z = 0` with enthalpy from `t_in_k`;
 /// for reversed flow (`mdot_kg_s < 0`), fluid enters at `z = H_tot` with enthalpy from `t_in_k`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_th::{
+///     BundleGeometry, ChannelHydraulics, SodiumFinkLeibowitz, solve_channel_enthalpy,
+/// };
+///
+/// let bundle = BundleGeometry::try_new(7, 0.029, 0.0098, 0.0085, 0.0012, 0.18)?;
+/// let hyd = ChannelHydraulics::try_new(bundle, vec![0.25; 4], 1.5, None, 10.0)?;
+/// let sol = solve_channel_enthalpy(
+///     &hyd,
+///     &SodiumFinkLeibowitz,
+///     0.8,
+///     668.15,
+///     2.0e5,
+///     &[4.0e4; 4],
+///     &[0.0; 4],
+///     None,
+///     1.0e-12,
+/// )?;
+/// assert!(sol.t_na[3] > sol.t_na[0] && sol.t_na[0] > 668.15);
+/// # Ok::<(), atome_th::ThError>(())
+/// ```
 ///
 /// # Errors
 /// Returns `ThError::InvalidInput` for mismatched lengths or out-of-range states, or

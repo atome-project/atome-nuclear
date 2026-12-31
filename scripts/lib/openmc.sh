@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Shared OpenMC 0.15 + pinned micromamba + ANL JEFF-3.3 HDF5 installer and XML/log helpers.
 # Requires scripts/lib/common.sh to be sourced first.
+# Caller contract: source this library from scripts running with `set -euo pipefail`.
 
 ATOME_MICROMAMBA_VERSION="2.9.0-0"
 ATOME_MICROMAMBA_URL_X86_64="https://github.com/mamba-org/micromamba-releases/releases/download/${ATOME_MICROMAMBA_VERSION}/micromamba-linux-64"

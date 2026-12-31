@@ -15,7 +15,7 @@ use crate::NeutronicsError;
 use crate::krylov::{CompactSp3, PcgWorkspace, PrecondKind, dot};
 use crate::sp3::{TransportMode, WithinGroupOperator};
 
-// - structures section                                                               - //
+// - spacetime cache section                                                          - //
 
 /// Per-linear-solve precomputed group-major coefficient tables and zero-allocation scratch
 /// buffers reused across every GMRES iteration in `solve_space_time_linear`.
@@ -300,10 +300,12 @@ impl MultiGroupOperator {
             .within
             .full_ops("restrict_space_time_residual_row0_cached")?;
         let phi_cell = &cache.phi_cell;
-        // Group-outer parallel streaming over wg_ops[g], r_g, and y_g.
-        let group_contribs: Vec<Vec<f64>> = (0..ng)
-            .into_par_iter()
-            .map(|g| {
+        // Group-outer parallel streaming into a single contiguous `[ng * nc]` buffer.
+        let mut group_contribs = vec![0.0_f64; ng * nc];
+        group_contribs
+            .par_chunks_mut(nc)
+            .enumerate()
+            .for_each(|(g, acc_g)| {
                 let g_off = g * dof_g;
                 let r_g = &r[g_off..g_off + dof_g];
                 let y_g = &y[g_off..g_off + dof_g];
@@ -312,7 +314,6 @@ impl MultiGroupOperator {
                 } else {
                     &[]
                 };
-                let mut acc_g = vec![0.0_f64; nc];
                 match &wg_ops[g] {
                     WithinGroupOperator::Sp3(bsr) => {
                         for (i, out) in acc_g.iter_mut().enumerate().take(nc) {
@@ -345,9 +346,7 @@ impl MultiGroupOperator {
                         }
                     }
                 }
-                acc_g
-            })
-            .collect();
+            });
 
         // Deterministic cell-parallel reduction adding fission + off-diagonal scatter once.
         let out: Vec<f64> = (0..nc)
@@ -362,7 +361,7 @@ impl MultiGroupOperator {
                     .map(|(&nsf, &pg)| nsf * pg)
                     .sum();
                 let mut res_i = cache.chi_eff_tot[i] * fiss_sum * inv_k0 * vol;
-                for (g, contrib_g) in group_contribs.iter().enumerate() {
+                for g in 0..ng {
                     let mut scat = 0.0_f64;
                     if has_scat {
                         let (others, vals) = self.scat_flat.row(i, g, ng);
@@ -370,7 +369,7 @@ impl MultiGroupOperator {
                             scat += v * p_i[u32_to_usize(o)];
                         }
                     }
-                    res_i += contrib_g[i] + vol * scat;
+                    res_i += group_contribs[g * nc + i] + vol * scat;
                 }
                 res_i
             })
@@ -864,7 +863,7 @@ impl MultiGroupOperator {
     }
 
     /// Builds an exact cell-wise 1-group Galerkin CMFD preconditioner for the space-time operator
-    /// `A_st = gamma_t V_ref^{-1} + M - F_tr` using reference flux `phi_ref` (`toward-m10.md` §2.3).
+    /// `A_st = gamma_t V_ref^{-1} + M - F_tr` using reference flux `phi_ref`.
     ///
     /// Returns `Ok(None)` when the mesh is too small (`< 4` cells), sparsity patterns differ across
     /// groups, or the coarse operator cannot be safely factored (caller falls back to fine `M^{-1}`).
@@ -943,9 +942,8 @@ impl MultiGroupOperator {
         let nnz = indices0.len();
         let is_sp3 = matches!(self.mode, TransportMode::TransportSp3);
         let stride = if is_sp3 { 2 } else { 1 };
-        let compute_row = |i: usize| -> Vec<f64> {
+        let fill_row = |i: usize, row_vals: &mut [f64]| {
             let (s, e) = csr_row_range(indptr0, i);
-            let mut row_vals = vec![0.0_f64; e - s];
             let mut row_sum = 0.0_f64;
             for g in 0..ng {
                 row_sum += a_ref[g * dof_g + stride * i];
@@ -979,18 +977,37 @@ impl MultiGroupOperator {
                 off_sum += v;
             }
             row_vals[diag_local] = row_sum - off_sum;
-            row_vals
         };
 
-        let mut values = Vec::with_capacity(nnz);
+        let mut values = vec![0.0_f64; nnz];
         if nc >= 512 {
-            let rows: Vec<Vec<f64>> = (0..nc).into_par_iter().map(compute_row).collect();
-            for r in rows {
-                values.extend_from_slice(&r);
+            // Partition `values` into disjoint mutable tile slices aligned on CSR row boundaries.
+            const TILE_ROWS: usize = 64;
+            let n_tiles = nc.div_ceil(TILE_ROWS);
+            let mut tiles: Vec<(usize, usize, &mut [f64])> = Vec::with_capacity(n_tiles);
+            let mut rem = values.as_mut_slice();
+            let mut cursor = 0_usize;
+            for t in 0..n_tiles {
+                let r_start = t * TILE_ROWS;
+                let r_end = (r_start + TILE_ROWS).min(nc);
+                let end_nnz = u32_to_usize(indptr0[r_end]);
+                let len = end_nnz - cursor;
+                let (head, tail) = rem.split_at_mut(len);
+                tiles.push((r_start, r_end, head));
+                rem = tail;
+                cursor = end_nnz;
             }
+            tiles.into_par_iter().for_each(|(r_start, r_end, buf)| {
+                let base_nnz = u32_to_usize(indptr0[r_start]);
+                for i in r_start..r_end {
+                    let (s, e) = csr_row_range(indptr0, i);
+                    fill_row(i, &mut buf[(s - base_nnz)..(e - base_nnz)]);
+                }
+            });
         } else {
             for i in 0..nc {
-                values.extend_from_slice(&compute_row(i));
+                let (s, e) = csr_row_range(indptr0, i);
+                fill_row(i, &mut values[s..e]);
             }
         }
         if values.iter().any(|v| !v.is_finite()) {
@@ -1225,6 +1242,7 @@ impl MultiGroupOperator {
             self.init_phi0_cell_all(&x, &mut phi0_cell);
         }
         let mut pcg_ws = PcgWorkspace::default();
+        let mut gmres_ws = None;
         let upscat_tol = inner_tol.min(1.0e-8);
         let within_tol = if allow_upscatter {
             (upscat_tol * 0.25).max(1.0e-14)
@@ -1252,12 +1270,14 @@ impl MultiGroupOperator {
                     &precond.within_group[g],
                     precond.compact[g].as_ref(),
                     &precond.preconds[g],
+                    self.is_nonsymmetric,
                     &group_rhs,
                     &mut x[g_off..g_off + dof_g],
                     allow_upscatter && sweep > 0,
                     within_tol,
                     max_inner,
                     &mut pcg_ws,
+                    &mut gmres_ws,
                     None,
                 )?;
                 let x_g = &x[g_off..g_off + dof_g];
@@ -1281,7 +1301,7 @@ impl MultiGroupOperator {
     }
 }
 
-// - structures section                                                               - //
+// - time shifted preconditioner section                                              - //
 
 /// Prebuilt `(gamma_t V_ref^{-1} + M)` within-group operators and preconditioners for transient
 /// linear solves (`ATOME-SPEC-02` Eqs. 3.8 & 3.12).
@@ -1293,7 +1313,7 @@ pub struct TimeShiftedMPrecond {
 }
 
 /// Exact 1-group cell-wise Galerkin CMFD coarse preconditioner for the space-time linear system
-/// `(gamma_t V^{-1} + M - F_tr) x = b` (`toward-m10.md` §2.3 & Finding #11).
+/// `(gamma_t V^{-1} + M - F_tr) x = b`.
 pub struct SpaceTimeCmfd {
     nc: usize,
     ng: usize,

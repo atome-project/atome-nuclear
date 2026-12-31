@@ -6,7 +6,7 @@
     reason = "integration test assertions unwrap validated test fixtures"
 )]
 
-//! Milestone 6 Coupled Neutronics-TH Transient Verification Tests (`ATOME-SPEC-02` Ch. 3 & Ch. 7):
+//! Coupled neutronics–TH transient verification tests (`ATOME-SPEC-02` Ch. 3 & Ch. 7):
 //! - Coupled Verification-mode null-transient conservation (`< 1e-10` over 100 steps) with PCQM
 //!   and Direct BDF-2 + `MultiChannelThModel` + `BondarenkoXsProvider` + 23-group ANS-5.1 decay heat;
 //! - Calibrated `$1.15` super-prompt-critical rod-ejection cross-check (`< 0.5%` peak power,
@@ -36,6 +36,8 @@ use atome_th::{
     PinSolverConfig, RadialMesh, SodiumFinkLeibowitz, ThModelConfig, ThSpatialMapper,
     solve_pin_steady, solve_pin_step,
 };
+
+// - tests section                                                                    - //
 
 fn uniform_edges(max_cm: f64, n: usize) -> Vec<f64> {
     (0..=n)

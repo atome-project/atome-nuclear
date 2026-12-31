@@ -5,8 +5,8 @@
 //! No physics, mesh, neutronics, depletion, or TH crate may depend on `atome-io`.
 //! Responsibilities:
 //! - SHA-256 and `TOCTOU`-verified loading of `NuclearDataBundle` archives
-//!   (`manifest.json` + `bundle.h5`, schema `1.0.0`/`1.5.0`/`2.0.0`), including
-//!   `sigma_0`-axis reversal so `ln(sigma_0)` is strictly ascending;
+//!   (`manifest.json` + `bundle.h5`, schema `1.0.0`/`1.5.0`/`2.0.0`/`2.1.0`/`3.0.0`),
+//!   including `sigma_0`-axis reversal so `ln(sigma_0)` is strictly ascending;
 //! - canonical JSON serialization for core maps and validation scorecards;
 //! - `OpenMC` statepoint `/k_combined` and tally readers;
 //! - [`oracle`]: SHA-256-sealed CPU-vs-GPU parity fixture suites.
@@ -16,7 +16,7 @@
 //! ## Safety limits
 //!
 //! ```
-//! assert_eq!(atome_io::MAX_MANIFEST_BYTES, 64 * 1024);
+//! assert_eq!(atome_io::MAX_MANIFEST_BYTES, 4 * 1024 * 1024);
 //! assert_eq!(atome_io::MAX_LEGENDRE_ORDER, 16);
 //! ```
 //!
@@ -84,8 +84,8 @@ pub use crate::hdf5::MAX_DATASET_ELEMS;
 
 // - constants section                                                                - //
 
-/// Enforces the lightweight metadata-only JSON contract (`<= 64 KiB`).
-pub const MAX_MANIFEST_BYTES: usize = 64 * 1024;
+/// Enforces the lightweight metadata-only JSON contract (`<= 4 MiB`).
+pub const MAX_MANIFEST_BYTES: usize = 4 * 1024 * 1024;
 /// Safe upper bound on serialized `CoreMap` JSON files (`<= 16 MiB`).
 pub const MAX_CORE_MAP_BYTES: usize = 16 * 1024 * 1024;
 /// Upper bound on scattering Legendre expansion order `L_max` before allocation.
@@ -115,9 +115,12 @@ struct ManifestJson {
     rx_names: Vec<String>,
     rx_ss_names: Vec<String>,
     nuclide_zais: Vec<u32>,
-    /// Schema `2.0.0`: the nuclides with `/uq/covariances/` entries.
+    /// Schema `2.0.0`/`2.1.0`/`3.0.0`: the nuclides with `/uq/covariances/` entries.
     #[serde(default)]
     uq_covariance_zais: Vec<u32>,
+    /// Schema `3.0.0`: bound thermal scattering tables under `/thermal_scattering/{name}/`.
+    #[serde(default)]
+    thermal_scattering_names: Vec<String>,
 }
 
 /// Filesystem identity snapshot used to detect `TOCTOU` swaps during hashing/opening.
@@ -257,16 +260,24 @@ fn flip_s0_axis(
 
 /// Validates schema version, bounds, path-safe region IDs, and precomputes total-order
 /// `sqrt(T)` and strictly ascending `ln(sigma_0)` lookup keys.
-fn normalize_manifest(raw: ManifestJson) -> Result<(Manifest, Vec<u32>), IoError> {
-    if !matches!(raw.schema_version.as_str(), "1.0.0" | "1.5.0" | "2.0.0") {
+fn normalize_manifest(
+    raw: ManifestJson,
+) -> Result<(Manifest, Vec<u32>, Vec<String>), IoError> {
+    if !matches!(
+        raw.schema_version.as_str(),
+        "1.0.0" | "1.5.0" | "2.0.0" | "2.1.0" | "3.0.0"
+    ) {
         return Err(IoError::InvalidInput(format!(
-            "unsupported NuclearDataBundle schema_version '{}' (expected '1.0.0', '1.5.0' or '2.0.0')",
+            "unsupported NuclearDataBundle schema_version '{}' (expected '1.0.0', '1.5.0', '2.0.0', '2.1.0', or '3.0.0')",
             raw.schema_version
         )));
     }
-    if raw.schema_version != "2.0.0" && !raw.uq_covariance_zais.is_empty() {
+    if !matches!(raw.schema_version.as_str(), "2.0.0" | "2.1.0" | "3.0.0")
+        && !raw.uq_covariance_zais.is_empty()
+    {
         return Err(IoError::InvalidInput(
-            "uq_covariance_zais requires schema_version '2.0.0'".to_string(),
+            "uq_covariance_zais requires schema_version '2.0.0', '2.1.0', or '3.0.0'"
+                .to_string(),
         ));
     }
     if raw.legendre_order_max > MAX_LEGENDRE_ORDER {
@@ -336,6 +347,7 @@ fn normalize_manifest(raw: ManifestJson) -> Result<(Manifest, Vec<u32>), IoError
     }
 
     let cov_zais = raw.uq_covariance_zais;
+    let tsl_names = raw.thermal_scattering_names;
     Ok((
         Manifest {
             schema_version: raw.schema_version,
@@ -365,6 +377,7 @@ fn normalize_manifest(raw: ManifestJson) -> Result<(Manifest, Vec<u32>), IoError
             nuclide_zais: raw.nuclide_zais,
         },
         cov_zais,
+        tsl_names,
     ))
 }
 
@@ -374,13 +387,15 @@ fn normalize_manifest(raw: ManifestJson) -> Result<(Manifest, Vec<u32>), IoError
 /// Returns [`IoError::InvalidInput`] or [`IoError::Json`] if `bytes` exceed the cap, fail JSON
 /// decoding, or violate manifest schema invariants.
 pub fn parse_manifest_bytes(bytes: &[u8]) -> Result<Manifest, IoError> {
-    let (manifest, _) = parse_manifest_bytes_with_cov(bytes)?;
+    let (manifest, _, _) = parse_manifest_bytes_with_cov(bytes)?;
     Ok(manifest)
 }
 
-/// Parses and validates `manifest.json` bytes, returning the normalized [`Manifest`] and optional
-/// schema `2.0.0` covariance `ZAI` keys.
-fn parse_manifest_bytes_with_cov(bytes: &[u8]) -> Result<(Manifest, Vec<u32>), IoError> {
+/// Parses and validates `manifest.json` bytes, returning the normalized [`Manifest`], optional
+/// schema `2.0.0`/`2.1.0`/`3.0.0` covariance `ZAI` keys, and optional `thermal_scattering_names`.
+fn parse_manifest_bytes_with_cov(
+    bytes: &[u8],
+) -> Result<(Manifest, Vec<u32>, Vec<String>), IoError> {
     if bytes.len() > MAX_MANIFEST_BYTES {
         return Err(IoError::InvalidInput(format!(
             "manifest.json (> {MAX_MANIFEST_BYTES} bytes) exceeds lightweight metadata cap"
@@ -391,21 +406,28 @@ fn parse_manifest_bytes_with_cov(bytes: &[u8]) -> Result<(Manifest, Vec<u32>), I
 }
 
 /// Reads `manifest.json` capped at [`MAX_MANIFEST_BYTES`] and returns the normalized
-/// [`Manifest`] alongside optional schema `2.0.0` covariance `ZAI` keys.
+/// [`Manifest`] alongside optional schema `2.0.0`/`2.1.0`/`3.0.0` covariance `ZAI` keys
+/// and optional `thermal_scattering_names`.
 fn load_and_verify_manifest(
     manifest_path: &Path,
-) -> Result<(Manifest, Vec<u32>), IoError> {
-    let mut manifest_bytes = Vec::new();
+) -> Result<(Manifest, Vec<u32>, Vec<String>), IoError> {
     let manifest_file = File::open(manifest_path)?;
     let max_bytes_u64 = usize_to_u64(MAX_MANIFEST_BYTES)?;
+    let cap = manifest_file
+        .metadata()
+        .ok()
+        .and_then(|m| usize::try_from(m.len()).ok())
+        .map_or(0, |n| n.min(MAX_MANIFEST_BYTES + 1));
+    let mut manifest_bytes = Vec::with_capacity(cap);
     manifest_file
         .take(max_bytes_u64 + 1)
         .read_to_end(&mut manifest_bytes)?;
     parse_manifest_bytes_with_cov(&manifest_bytes)
 }
 
-/// Reads one schema `2.0.0` nuclide covariance (`/uq/covariances/{Z}_{A}_{M}/...` or
-/// `/uq/covariances/lfp/{zai}/...` matching `service_a` `writer.ml`).
+/// Reads one schema `2.0.0`/`2.1.0`/`3.0.0` nuclide covariance
+/// (`/uq/covariances/{Z}_{A}_{M}/...` or `/uq/covariances/lfp/{zai}/...` matching
+/// `service_a` `writer.ml`).
 fn load_nuclide_covariance(
     h5: &Hdf5File,
     zai: u32,
@@ -419,7 +441,12 @@ fn load_nuclide_covariance(
             "{prefix}/zai holds {stored}, expected {zai}"
         )));
     }
-    let (_, reactions) = h5.read_u32_vec(&format!("{prefix}/reactions"))?;
+    let (rx_shape, reactions) = h5.read_u32_vec(&format!("{prefix}/reactions"))?;
+    if rx_shape.len() != 1 {
+        return Err(IoError::InvalidInput(format!(
+            "{prefix}/reactions expected 1D shape, got {rx_shape:?}"
+        )));
+    }
     let n = reactions.len().checked_mul(n_groups).ok_or_else(|| {
         IoError::InvalidInput(format!("{prefix}: covariance order overflows"))
     })?;
@@ -734,6 +761,71 @@ fn load_nuclide_record(
     load_nuclide_record_at_prefix(h5, manifest, &prefix, zai_expected)
 }
 
+/// Loads optional Schema `3.0.0` bound thermal scattering tables from
+/// `/thermal_scattering/{name}/`.
+fn load_thermal_scattering(
+    h5: &Hdf5File,
+    names: &[String],
+    n_groups: usize,
+) -> Result<Vec<atome_data::ThermalScatteringTable>, IoError> {
+    let mut tables = Vec::with_capacity(names.len());
+    for name in names {
+        let pfx = format!("/thermal_scattering/{name}");
+        if !h5.exists(&pfx)? {
+            continue;
+        }
+        let bound_zai = h5.read_i32_scalar(&format!("{pfx}/bound_zai"))?;
+        let bound_zai_u32 = u32::try_from(bound_zai).map_err(|_| {
+            IoError::InvalidInput(format!(
+                "negative thermal_scattering bound_zai for `{name}`"
+            ))
+        })?;
+        let e_max_ev = h5.read_f64_scalar(&format!("{pfx}/e_max_ev"))?;
+        let (_, temperatures_k) = h5.read_f64_vec(&format!("{pfx}/temperatures_k"))?;
+        let nt = temperatures_k.len();
+        let mut l0 = Vec::with_capacity(nt);
+        let mut l1 = Vec::with_capacity(nt);
+        let g_u32 = u32::try_from(n_groups)
+            .map_err(|_| IoError::InvalidInput("n_groups exceeds u32::MAX".to_owned()))?;
+        for ti in 0..nt {
+            let read_ts_csr = |kind: &str| -> Result<CsrMatrixF64, IoError> {
+                let mpfx = format!("{pfx}/{kind}_t{ti}");
+                if h5.exists(&format!("{mpfx}/indptr"))? {
+                    let (_, indptr) = h5.read_u32_vec(&format!("{mpfx}/indptr"))?;
+                    let (_, indices) = h5.read_u32_vec(&format!("{mpfx}/indices"))?;
+                    let (_, values) = h5.read_f64_vec(&format!("{mpfx}/values"))?;
+                    Ok(CsrMatrixF64 {
+                        n_rows: g_u32,
+                        n_cols: g_u32,
+                        indptr,
+                        indices,
+                        values,
+                    })
+                } else {
+                    Ok(CsrMatrixF64 {
+                        n_rows: g_u32,
+                        n_cols: g_u32,
+                        indptr: vec![0_u32; n_groups + 1],
+                        indices: Vec::new(),
+                        values: Vec::new(),
+                    })
+                }
+            };
+            l0.push(read_ts_csr("scatter_l0")?);
+            l1.push(read_ts_csr("scatter_l1")?);
+        }
+        tables.push(atome_data::ThermalScatteringTable {
+            name: name.clone(),
+            bound_zai: bound_zai_u32,
+            temperatures_k,
+            e_max_ev,
+            scatter_l0_by_t: l0,
+            scatter_l1_by_t: l1,
+        });
+    }
+    Ok(tables)
+}
+
 /// Loads optional region-specific microscopic nuclide overrides under `/region_nuclides`.
 fn load_region_nuclides(
     h5: &Hdf5File,
@@ -816,8 +908,8 @@ fn load_pin_form_factors(
 }
 
 /// Loads, cryptographically verifies (`bundle_sha256`), normalizes, and validates a
-/// `NuclearDataBundle` (schema `1.0.0`, `1.5.0`, or `2.0.0`) directory (`manifest.json` +
-/// `bundle.h5`).
+/// `NuclearDataBundle` (schema `1.0.0`, `1.5.0`, `2.0.0`, `2.1.0`, or `3.0.0`) directory
+/// (`manifest.json` + `bundle.h5`).
 ///
 /// # Errors
 /// Returns [`IoError::InvalidInput`] if JSON/HDF5 files are malformed or exceed size caps, or
@@ -830,7 +922,7 @@ pub fn load_bundle(bundle_dir: &Path) -> Result<NuclearDataBundle, IoError> {
     .entered();
     let manifest_path = bundle_dir.join("manifest.json");
     let h5_path = bundle_dir.join("bundle.h5");
-    let (manifest, cov_zais) = load_and_verify_manifest(&manifest_path)?;
+    let (manifest, cov_zais, tsl_names) = load_and_verify_manifest(&manifest_path)?;
     let h5 = open_verified_hdf5(&h5_path, &manifest.bundle_sha256)?;
 
     let g = manifest.num_groups;
@@ -849,7 +941,13 @@ pub fn load_bundle(bundle_dir: &Path) -> Result<NuclearDataBundle, IoError> {
         .iter()
         .map(|&zai| load_nuclide_covariance(&h5, zai, g))
         .collect::<Result<Vec<_>, _>>()?;
+    let thermal_scattering = load_thermal_scattering(&h5, &tsl_names, g)?;
+    // Release the HDF5 handle and staging lock before bundle validation and assembly.
+    drop(h5);
+    drop(cov_zais);
+    drop(tsl_names);
 
+    nuclides.shrink_to_fit();
     let mut bundle = NuclearDataBundle::try_new_with_pin_recon(
         manifest,
         inv_velocity_s_per_cm,
@@ -862,7 +960,11 @@ pub fn load_bundle(bundle_dir: &Path) -> Result<NuclearDataBundle, IoError> {
     if let Some(reg_nucs) = region_nuclides {
         bundle = bundle.with_region_nuclides(reg_nucs)?;
     }
-    Ok(bundle.with_covariances(covariances)?)
+    bundle = bundle.with_covariances(covariances)?;
+    if !thermal_scattering.is_empty() {
+        bundle = bundle.with_thermal_scattering(thermal_scattering)?;
+    }
+    Ok(bundle)
 }
 
 /// JSON DTO for a single hexagonal subassembly entry in a core map file.
@@ -891,7 +993,7 @@ struct CoreMapJson {
 }
 
 /// Parses and validates serialized hexagonal core map JSON bytes, enforcing [`MAX_CORE_MAP_BYTES`]
-/// and supported `schema_version` (`1.0.0`, `1.5.0`, `2.0.0`).
+/// and supported `schema_version` (`1.0.0`, `1.5.0`, `2.0.0`, `2.1.0`, `3.0.0`).
 ///
 /// # Errors
 /// Returns `IoError::Json`, `IoError::InvalidInput`, or `IoError::Data` on size-cap violation,
@@ -903,9 +1005,12 @@ pub fn parse_core_map_bytes(bytes: &[u8]) -> Result<CoreMap, IoError> {
         )));
     }
     let dto: CoreMapJson = serde_json::from_slice(bytes)?;
-    if !matches!(dto.schema_version.as_str(), "1.0.0" | "1.5.0" | "2.0.0") {
+    if !matches!(
+        dto.schema_version.as_str(),
+        "1.0.0" | "1.5.0" | "2.0.0" | "2.1.0" | "3.0.0"
+    ) {
         return Err(IoError::InvalidInput(format!(
-            "unsupported CoreMap schema_version '{}' (expected '1.0.0', '1.5.0', or '2.0.0')",
+            "unsupported CoreMap schema_version '{}' (expected '1.0.0', '1.5.0', '2.0.0', '2.1.0', or '3.0.0')",
             dto.schema_version
         )));
     }
@@ -935,15 +1040,21 @@ pub fn parse_core_map_bytes(bytes: &[u8]) -> Result<CoreMap, IoError> {
 }
 
 /// Loads and validates a serialized hexagonal core map JSON file,
-/// enforcing [`MAX_CORE_MAP_BYTES`] and supported `schema_version` (`1.0.0`, `1.5.0`, `2.0.0`).
+/// enforcing [`MAX_CORE_MAP_BYTES`] and supported `schema_version`
+/// (`1.0.0`, `1.5.0`, `2.0.0`, `2.1.0`, `3.0.0`).
 ///
 /// # Errors
 /// Returns `IoError::StdIo`, `IoError::Json`, `IoError::InvalidInput`, or `IoError::Data`
 /// on file I/O, size-cap violation, JSON syntax, unsupported schema version, or inventory mismatch.
 pub fn load_core_map(path: &Path) -> Result<CoreMap, IoError> {
-    let mut bytes = Vec::new();
     let file = File::open(path)?;
     let max_bytes_u64 = usize_to_u64(MAX_CORE_MAP_BYTES)?;
+    let cap = file
+        .metadata()
+        .ok()
+        .and_then(|m| usize::try_from(m.len()).ok())
+        .map_or(0, |n| n.min(MAX_CORE_MAP_BYTES + 1));
+    let mut bytes = Vec::with_capacity(cap);
     file.take(max_bytes_u64 + 1).read_to_end(&mut bytes)?;
     parse_core_map_bytes(&bytes)
 }
@@ -1003,8 +1114,9 @@ pub fn core_map_json_string(map: &CoreMap) -> Result<String, IoError> {
             })
             .collect(),
     };
-    let json = serde_json::to_string_pretty(&dto)?;
-    Ok(format!("{json}\n"))
+    let mut json = serde_json::to_string_pretty(&dto)?;
+    json.push('\n');
+    Ok(json)
 }
 
 /// Serializes a validated [`CoreMap`] cleanly to JSON.
@@ -1054,6 +1166,23 @@ pub struct OpenMcTally {
 
 impl OpenMcTally {
     /// Mean of `score` in filter bin `bin`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_io::OpenMcTally;
+    ///
+    /// let tally = OpenMcTally {
+    ///     n_realizations: 10,
+    ///     n_bins: 2,
+    ///     n_scores: 2,
+    ///     means: vec![1.0, 2.0, 3.0, 4.0],
+    ///     stds: vec![0.1, 0.2, 0.3, 0.4],
+    /// };
+    /// assert_eq!(tally.mean(1, 0), 3.0);
+    /// assert_eq!(tally.get_std(1, 1), Some(0.4));
+    /// assert_eq!(tally.get_mean(2, 0), None);
+    /// ```
     #[must_use]
     pub fn mean(&self, bin: usize, score: usize) -> f64 {
         self.means[bin * self.n_scores + score]
@@ -1115,22 +1244,68 @@ fn openmc_pair_mean_std(
     Ok((mean, std))
 }
 
-/// Reads every score of tally `tally_id` from an `OpenMC` v18.2 (`0.15.x`) HDF5 statepoint, plus
-/// `k_combined`. Returns `Ok(None)` for the tally when the statepoint does not contain it.
-///
-/// # Errors
-/// Returns [`IoError::Hdf5`] if the file cannot be opened or datasets are missing, or
-/// [`IoError::InvalidInput`] if `/k_combined` or tally values are invalid/non-finite.
-pub fn load_openmc_tally(
+/// Picks the highest-numbered `statepoint.<N>.h5` directly inside `dir`.
+fn find_latest_statepoint(dir: &Path) -> Option<std::path::PathBuf> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    let mut best: Option<(u64, std::path::PathBuf)> = None;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let Some(fname) = p.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if let Some(rest) = fname.strip_prefix("statepoint.")
+            && let Some(num_s) = rest.strip_suffix(".h5")
+            && let Ok(batch) = num_s.parse::<u64>()
+            && best.as_ref().is_none_or(|(b, _)| batch > *b)
+        {
+            best = Some((batch, p));
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+/// Lists the latest `statepoint.<N>.h5` inside each `seed_*` subdirectory of `dir`, sorted
+/// lexicographically by seed directory name.
+fn collect_seed_statepoints(dir: &Path) -> Result<Vec<std::path::PathBuf>, IoError> {
+    let entries = std::fs::read_dir(dir)?;
+    let mut seeds: Vec<(String, std::path::PathBuf)> = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let p = entry.path();
+        if !p.is_dir() {
+            continue;
+        }
+        let Some(name) = p.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if !name.starts_with("seed_") {
+            continue;
+        }
+        if let Some(sp) = find_latest_statepoint(&p) {
+            seeds.push((name.to_string(), sp));
+        }
+    }
+    seeds.sort_by(|a, b| a.0.cmp(&b.0));
+    if seeds.is_empty() {
+        return Err(IoError::InvalidInput(format!(
+            "no seed_*/statepoint.<N>.h5 files found under '{}'",
+            dir.display()
+        )));
+    }
+    Ok(seeds.into_iter().map(|(_, p)| p).collect())
+}
+
+type RawOpenMcTally = (u64, usize, usize, Vec<f64>);
+
+/// Reads `/k_combined` and raw `(n_realizations, n_bins, n_scores, [sum, sum_sq])` for one
+/// single-file `OpenMC` statepoint.
+fn read_single_openmc_raw(
     path: &Path,
     tally_id: u32,
-) -> Result<(f64, f64, Option<OpenMcTally>), IoError> {
-    let _span = tracing::debug_span!(
-        "load_openmc_tally",
-        path = %path.display(),
-        tally_id
-    )
-    .entered();
+) -> Result<(f64, f64, Option<RawOpenMcTally>), IoError> {
     let h5 = Hdf5File::open_readonly(path)?;
     let k_pair = h5.read_f64_shaped("/k_combined", &[2])?;
     let (k_combined, k_std) = (k_pair[0], k_pair[1]);
@@ -1155,8 +1330,9 @@ pub fn load_openmc_tally(
                 "OpenMC tally {tally_id} has non-positive n_realizations ({n_real_i})"
             ))
         })?;
-    let n_real_f = atome_kernel::cast::u64_to_f64(n_real_u);
     let (shape, raw) = h5.read_f64_vec(&results_path)?;
+    // Release the HDF5 handle before validating/transforming the raw tally buffer.
+    drop(h5);
     if shape.len() != 3 || shape[0] == 0 || shape[1] == 0 || shape[2] != 2 {
         return Err(IoError::InvalidInput(format!(
             "OpenMC tally {tally_id} results shape {shape:?} must be [n_bins > 0, n_scores > 0, 2]"
@@ -1173,9 +1349,21 @@ pub fn load_openmc_tally(
             raw.len()
         )));
     }
+    Ok((k_combined, k_std, Some((n_real_u, n_bins, n_scores, raw))))
+}
+
+/// Converts raw `(n_realizations, n_bins, n_scores, [sum, sum_sq])` into [`OpenMcTally`].
+fn finalize_openmc_tally(
+    n_real_u: u64,
+    n_bins: usize,
+    n_scores: usize,
+    raw: &[f64],
+    tally_id: u32,
+) -> Result<OpenMcTally, IoError> {
     let n_entries = n_bins.checked_mul(n_scores).ok_or_else(|| {
         IoError::InvalidInput(format!("OpenMC tally {tally_id} dimensions overflow"))
     })?;
+    let n_real_f = atome_kernel::cast::u64_to_f64(n_real_u);
     let mut means = Vec::with_capacity(n_entries);
     let mut stds = Vec::with_capacity(n_entries);
     for &[sum, sum_sq] in raw.as_chunks::<2>().0 {
@@ -1184,17 +1372,106 @@ pub fn load_openmc_tally(
         means.push(mean);
         stds.push(std);
     }
-    Ok((
-        k_combined,
-        k_std,
-        Some(OpenMcTally {
-            n_realizations: n_real_u,
-            n_bins,
-            n_scores,
-            means,
-            stds,
-        }),
-    ))
+    Ok(OpenMcTally {
+        n_realizations: n_real_u,
+        n_bins,
+        n_scores,
+        means,
+        stds,
+    })
+}
+
+/// Reads every score of tally `tally_id` from an `OpenMC` v18.2 (`0.15.x`) HDF5 statepoint, plus
+/// `k_combined`. When `path` is a directory containing `seed_*/statepoint.<N>.h5` subdirectories,
+/// pools all independent seeds (`k_mean`, conservative `max(se_within, se_between)`, and exact
+/// accumulated `(sum, sum_sq)` tally moments). Returns `Ok(None)` for the tally when absent.
+///
+/// # Errors
+/// Returns [`IoError::Hdf5`] if the file cannot be opened or datasets are missing, or
+/// [`IoError::InvalidInput`] if `/k_combined`, seed layout, or tally values are invalid/inconsistent.
+pub fn load_openmc_tally(
+    path: &Path,
+    tally_id: u32,
+) -> Result<(f64, f64, Option<OpenMcTally>), IoError> {
+    let _span = tracing::debug_span!(
+        "load_openmc_tally",
+        path = %path.display(),
+        tally_id
+    )
+    .entered();
+    if !path.is_dir() {
+        let (k_combined, k_std, raw_opt) = read_single_openmc_raw(path, tally_id)?;
+        let tally_opt = match raw_opt {
+            None => None,
+            Some((n_real_u, n_bins, n_scores, raw)) => Some(finalize_openmc_tally(
+                n_real_u, n_bins, n_scores, &raw, tally_id,
+            )?),
+        };
+        return Ok((k_combined, k_std, tally_opt));
+    }
+
+    let seed_paths = collect_seed_statepoints(path)?;
+    let mut ks = Vec::with_capacity(seed_paths.len());
+    let mut k_stds = Vec::with_capacity(seed_paths.len());
+    let mut saw_present = false;
+    let mut saw_absent = false;
+    let mut accum: Option<(u64, usize, usize, Vec<f64>)> = None;
+
+    for sp in &seed_paths {
+        let (k_r, s_r, raw_opt) = read_single_openmc_raw(sp, tally_id)?;
+        ks.push(k_r);
+        k_stds.push(s_r);
+        match raw_opt {
+            None => saw_absent = true,
+            Some((n_real_r, n_bins_r, n_scores_r, raw_r)) => {
+                saw_present = true;
+                if let Some((n_real_acc, nb_acc, ns_acc, raw_acc)) = accum.as_mut() {
+                    if *nb_acc != n_bins_r || *ns_acc != n_scores_r {
+                        return Err(IoError::InvalidInput(format!(
+                            "OpenMC tally {tally_id} shape mismatch across seeds under '{}': \
+                             [{nb_acc}, {ns_acc}] vs [{n_bins_r}, {n_scores_r}]",
+                            path.display()
+                        )));
+                    }
+                    *n_real_acc = n_real_acc.checked_add(n_real_r).ok_or_else(|| {
+                        IoError::InvalidInput(format!(
+                            "OpenMC tally {tally_id} n_realizations overflow under '{}'",
+                            path.display()
+                        ))
+                    })?;
+                    for (dst, src) in raw_acc.iter_mut().zip(&raw_r) {
+                        *dst += *src;
+                    }
+                } else {
+                    accum = Some((n_real_r, n_bins_r, n_scores_r, raw_r));
+                }
+            }
+        }
+    }
+    if saw_present && saw_absent {
+        return Err(IoError::InvalidInput(format!(
+            "OpenMC tally {tally_id} is present in some seeds but missing in others under '{}'",
+            path.display()
+        )));
+    }
+    let r_f = atome_kernel::cast::usize_to_f64(ks.len());
+    let k_mean = ks.iter().sum::<f64>() / r_f;
+    let se_within = k_stds.iter().map(|s| s * s).sum::<f64>().sqrt() / r_f;
+    let se_between = if ks.len() > 1 {
+        let var_b = ks.iter().map(|k| (k - k_mean).powi(2)).sum::<f64>()
+            / atome_kernel::cast::usize_to_f64(ks.len() - 1);
+        (var_b / r_f).sqrt()
+    } else {
+        se_within
+    };
+    let k_std = se_within.max(se_between);
+    let tally_opt = match accum {
+        None => None,
+        Some((n_real_tot, n_bins, n_scores, raw_tot)) => Some(finalize_openmc_tally(
+            n_real_tot, n_bins, n_scores, &raw_tot, tally_id,
+        )?),
+    };
+    Ok((k_mean, k_std, tally_opt))
 }
 
 /// Reads an `OpenMC` v18.2 (`0.15.x`) HDF5 statepoint (`k_combined` and optional `tally_id`
@@ -1210,6 +1487,7 @@ pub fn load_openmc_core_statepoint(
     let (k_combined, k_std, tally_opt) = load_openmc_tally(path, tally_id)?;
     let (n_realizations, bin_means, bin_stds) = match tally_opt {
         None => (0, Vec::new(), Vec::new()),
+        Some(t) if t.n_scores == 1 => (t.n_realizations, t.means, t.stds),
         Some(t) => {
             let mut means = Vec::with_capacity(t.n_bins);
             let mut stds = Vec::with_capacity(t.n_bins);
@@ -1259,6 +1537,7 @@ mod tests {
             rx_ss_names: vec!["total".to_string()],
             nuclide_zais: vec![922_350],
             uq_covariance_zais: Vec::new(),
+            thermal_scattering_names: Vec::new(),
         }
     }
 
@@ -1277,7 +1556,7 @@ mod tests {
 
     #[test]
     fn normalize_manifest_reverses_descending_sigma0_and_rejects_non_monotonic() {
-        let (m, _) =
+        let (m, _, _) =
             normalize_manifest(sample_manifest_json(vec![1.0e4, 1.0e2, 1.0])).unwrap();
         assert!(m.sigma0_was_reversed);
         assert_eq!(m.sigma0_grid_b_asc, vec![1.0, 1.0e2, 1.0e4]);
@@ -1487,6 +1766,57 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(feature = "test-helpers")]
+    #[test]
+    fn load_openmc_tally_pools_multi_seed_dir() {
+        let dir = std::env::temp_dir().join("atome_io_openmc_pool_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        let s1 = dir.join("seed_01");
+        let s2 = dir.join("seed_02");
+        std::fs::create_dir_all(&s1).unwrap();
+        std::fs::create_dir_all(&s2).unwrap();
+
+        // seed_01: n=2, bin0=[2,4] (sum=6, sum_sq=20); seed_02: n=2, bin0=[4,6] (sum=10, sum_sq=52)
+        // Pooled: n=4, sum=16, sum_sq=72 -> mean=4.0, var=(72/4 - 16)/3 = 2/3.
+        crate::hdf5::create_mock_openmc_sp(
+            &s1.join("statepoint.20.h5"),
+            crate::hdf5::MockOpenMcSp {
+                k_mean: 1.0379,
+                k_std: 0.0001,
+                n_realizations: 2,
+                tally_id: 5,
+                results: &[6.0, 20.0],
+                n_bins: 1,
+                n_scores: 1,
+            },
+        )
+        .unwrap();
+        crate::hdf5::create_mock_openmc_sp(
+            &s2.join("statepoint.20.h5"),
+            crate::hdf5::MockOpenMcSp {
+                k_mean: 1.0381,
+                k_std: 0.0001,
+                n_realizations: 2,
+                tally_id: 5,
+                results: &[10.0, 52.0],
+                n_bins: 1,
+                n_scores: 1,
+            },
+        )
+        .unwrap();
+
+        let (k, k_std, tally_opt) = load_openmc_tally(&dir, 5).unwrap();
+        assert!((k - 1.0380).abs() < 1e-12);
+        // se_within = sqrt(2*1e-8)/2 = 7.071e-5; se_between = 1e-4 -> max = 1e-4.
+        assert!((k_std - 0.0001).abs() < 1e-12);
+        let t = tally_opt.unwrap();
+        assert_eq!(t.n_realizations, 4);
+        assert!((t.mean(0, 0) - 4.0).abs() < 1e-12);
+        assert!((t.std(0, 0) - (2.0_f64 / 3.0).sqrt()).abs() < 1e-12);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn openmc_statepoint_reader_rejects_missing_file() {
         let missing = std::env::temp_dir().join("atome_io_nonexistent_sp_99999.h5");
@@ -1533,6 +1863,45 @@ mod tests {
         let too_big_map = vec![b' '; MAX_CORE_MAP_BYTES + 1];
         assert!(matches!(
             parse_core_map_bytes(&too_big_map),
+            Err(IoError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn manifest_and_core_map_schema_210_300_and_cov_gating() {
+        for schema in ["2.0.0", "2.1.0", "3.0.0"] {
+            let mut raw = sample_manifest_json(vec![1.0, 100.0]);
+            raw.schema_version = schema.to_string();
+            raw.uq_covariance_zais = vec![922_350];
+            let (m, cov_zais, _) = normalize_manifest(raw).unwrap();
+            assert_eq!(m.schema_version, schema);
+            assert!(m.supports_covariances());
+            assert_eq!(
+                m.supports_thermal_upscatter_schema(),
+                matches!(schema, "2.1.0" | "3.0.0")
+            );
+            assert_eq!(cov_zais, vec![922_350]);
+
+            let map_json = core_map_json_string(&synthetic_hex7_map())
+                .unwrap()
+                .replace("\"1.5.0\"", &format!("\"{schema}\""));
+            assert!(parse_core_map_bytes(map_json.as_bytes()).is_ok());
+        }
+
+        for legacy in ["1.0.0", "1.5.0"] {
+            let mut raw = sample_manifest_json(vec![1.0, 100.0]);
+            raw.schema_version = legacy.to_string();
+            raw.uq_covariance_zais = vec![922_350];
+            assert!(matches!(
+                normalize_manifest(raw),
+                Err(IoError::InvalidInput(_))
+            ));
+        }
+
+        let mut bad = sample_manifest_json(vec![1.0, 100.0]);
+        bad.schema_version = "4.0.0".to_string();
+        assert!(matches!(
+            normalize_manifest(bad),
             Err(IoError::InvalidInput(_))
         ));
     }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Creusot-verified CRAM substep controller and bounded loop schedule (Milestone 4, C10).
+//! Creusot-verified CRAM substep controller and bounded loop schedule (contract `C10`).
 //!
 //! Single source of truth for `ATOME-SPEC-02` Sec. 4.2 (`alg:cram16`):
 //! - Enforces `m_sub >= 1` so substep `h = dt_s / m_sub > 0` holds strictly over ghost `Real` and `f64`;
@@ -22,6 +22,16 @@ use atome_kernel::units::SolverErr;
 // - functions section                                                                - //
 
 /// Maps CRAM approximation order `K in {14, 16}` to complex-pole pair count `K/2`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_nuclear_kernel::cram_ctrl::cram_half_order;
+///
+/// assert_eq!(cram_half_order(14), Some(7));
+/// assert_eq!(cram_half_order(16), Some(8));
+/// assert_eq!(cram_half_order(12), None);
+/// ```
 #[ensures(match result {
     Some(half) => (order@ == 14 && half@ == 7) || (order@ == 16 && half@ == 8),
     None => order@ != 14 && order@ != 16,
@@ -36,6 +46,15 @@ pub fn cram_half_order(order: u32) -> Option<usize> {
 }
 
 /// Computes total triangular solves `m_sub * half_order`, rejecting zero or `usize` overflow.
+///
+/// # Examples
+///
+/// ```
+/// use atome_nuclear_kernel::cram_ctrl::cram_total_solves;
+///
+/// assert_eq!(cram_total_solves(8, 4), Some(32));
+/// assert_eq!(cram_total_solves(8, 0), None);
+/// ```
 #[ensures(match result {
     Some(total) =>
         m_sub@ >= 1

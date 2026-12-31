@@ -1,0 +1,128 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 121 0 121 83 *)
+
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sslice = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/slice.rs" 335 18 335 22
+let%span swell_founded = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/well_founded.rs" 43 8 43 33
+let%span smulticycle = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 122 21 122 22
+let%span smulticycle'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 122 26 122 44
+let%span smulticycle'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 123 15 123 20
+let%span smulticycle'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 125 23 125 24
+let%span smulticycle'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 129 14 129 30
+let%span smulticycle'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 127 16 127 16
+let%span smulticycle'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 126 16 126 33
+let%span smulticycle'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 131 11 131 26
+let%span smulticycle'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 131 30 131 31
+let%span smulticycle'8 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 131 35 131 50
+let%span smulticycle'9 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 131 53 131 68
+let%span smulticycle'10 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 134 13 134 14
+let%span smulticycle'11 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 134 8 134 14
+let%span smulticycle'12 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 132 19 132 24
+let%span smulticycle'13 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 136 4 136 8
+let%span smulticycle'14 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 119 10 119 72
+let%span smulticycle'15 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 121 0 121 83
+let%span smulticycle'16 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 111 8 114 76
+
+use creusot.int.UInt64
+use creusot.slice.Slice64
+use creusot.int.UInt16
+use seq.Seq
+use creusot.prelude.Any
+use int.Int
+
+let len_u16 (self: Slice64.slice UInt16.t) (return (x: UInt64.t)) = any
+  [ return (result: UInt64.t) -> {[@stop_split] [@expl:len ensures] [%#sslice] Seq.length (Slice64.view self)
+    = UInt64.t'int result}
+    (! return {result}) ]
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate well_founded_relation_Int [@inline:trivial] (self: int) (other: int) =
+  [%#swell_founded] ge_log_Int self 0 /\ gt_log_Int self other
+
+meta "rewrite_def" predicate well_founded_relation_Int
+
+constant const_MAX_MASS_NUMBER: UInt16.t = [%#smulticycle'15] (300: UInt16.t)
+
+predicate isotope_chain_dims_valid [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 109 0 109 80] (n_nuclides: int) (mass_numbers: Seq.seq UInt16.t) =
+  [%#smulticycle'16] gt_log_Int n_nuclides 0
+  /\ Seq.length mass_numbers = n_nuclides
+  /\ (forall k: int. 0 <= k /\ k < n_nuclides
+    -> 0 < UInt16.t'int (Seq.get mass_numbers k)
+    /\ UInt16.t'int (Seq.get mass_numbers k) <= UInt16.t'int const_MAX_MASS_NUMBER)
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let validate_isotope_chain_dims [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/multicycle.rs" 121 0 121 83]
+  (n_nuclides: UInt64.t) (mass_numbers: Slice64.slice UInt16.t) (return (x: bool)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_7 <- n_nuclides = ([%#smulticycle] (0: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_7 = false} (! bb2) | br1 -> {_7} (! bb5) ] ]
+  | bb2 = s0
+    [ s0 = len_u16 [%#smulticycle'0] {mass_numbers} (fun (_x: UInt64.t) -> [ &_10 <- _x ] s1)
+    | s1 = [ &_9 <- _10 <> n_nuclides ] s2
+    | s2 = any [ br0 -> {_9 = false} (! bb6) | br1 -> {_9} (! bb5) ] ]
+  | bb5 = s0 [ s0 = [ &_ret <- [%#smulticycle'1] false ] s1 | s1 = return {_ret} ]
+  | bb6 = s0 [ s0 = [ &k <- [%#smulticycle'2] (0: UInt64.t) ] s1 | s1 = bb7 ]
+  | bb7 = bb7invariant
+    [ bb7 = {[@expl:loop variant] well_founded_relation_Int variant_old_bb7 ([%#smulticycle'3] UInt64.t'int n_nuclides
+      - UInt64.t'int k)}
+      bb7invariant
+    | bb7invariant = {[@expl:loop invariant #0] [%#smulticycle'5] UInt64.t'int k <= UInt64.t'int n_nuclides}
+      {[@expl:loop invariant #1] [%#smulticycle'4] forall j: int. 0 <= j /\ j < UInt64.t'int k
+        -> 0 < UInt16.t'int (Seq.get (Slice64.view mass_numbers) j)
+        /\ UInt16.t'int (Seq.get (Slice64.view mass_numbers) j) <= UInt16.t'int const_MAX_MASS_NUMBER}
+      (! [ &variant_old_bb7 <- [%#smulticycle'3] UInt64.t'int n_nuclides - UInt64.t'int k ] s0)
+      [ s0 = [ &_27 <- UInt64.lt k n_nuclides ] s1 | s1 = any [ br0 -> {_27 = false} (! bb17) | br1 -> {_27} (! bb9) ] ]
+      [ bb9 = s0
+        [ s0 = [ &_33 <- k ] s1
+        | s1 = [ &_34 <- Slice64.length mass_numbers ] s2
+        | s2 = [ &_35 <- UInt64.lt _33 _34 ] s3
+        | s3 = {[@expl:index in bounds] [%#smulticycle'6] _35} s4
+        | s4 = Slice64.get [%#smulticycle'6] <UInt16.t> {mass_numbers} {_33} (fun (r: UInt16.t) -> [ &_32 <- r ] s5)
+        | s5 = [ &_31 <- _32 = ([%#smulticycle'7] (0: UInt16.t)) ] s6
+        | s6 = any [ br0 -> {_31 = false} (! bb12) | br1 -> {_31} (! bb15) ] ]
+      | bb12 = s0
+        [ s0 = [ &_38 <- k ] s1
+        | s1 = [ &_39 <- Slice64.length mass_numbers ] s2
+        | s2 = [ &_40 <- UInt64.lt _38 _39 ] s3
+        | s3 = {[@expl:index in bounds] [%#smulticycle'8] _40} s4
+        | s4 = Slice64.get [%#smulticycle'8] <UInt16.t> {mass_numbers} {_38} (fun (r: UInt16.t) -> [ &_37 <- r ] s5)
+        | s5 = [ &_36 <- UInt16.gt _37 ([%#smulticycle'9] const_MAX_MASS_NUMBER) ] s6
+        | s6 = any [ br0 -> {_36 = false} (! bb16) | br1 -> {_36} (! bb15) ] ]
+      | bb16 = s0
+        [ s0 = UInt64.add [%#smulticycle'11] {k} {[%#smulticycle'10] (1: UInt64.t)}
+            (fun (_x: UInt64.t) -> [ &k <- _x ] s1)
+        | s1 = bb7 ] ] ]
+  | bb15 = s0 [ s0 = [ &_ret <- [%#smulticycle'12] false ] s1 | s1 = return {_ret} ]
+  | bb17 = s0 [ s0 = [ &_ret <- [%#smulticycle'13] true ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: bool = Any.any_l ()
+  | & n_nuclides: UInt64.t = n_nuclides
+  | & mass_numbers: Slice64.slice UInt16.t = mass_numbers
+  | & _7: bool = Any.any_l ()
+  | & _9: bool = Any.any_l ()
+  | & _10: UInt64.t = Any.any_l ()
+  | & k: UInt64.t = Any.any_l ()
+  | & _27: bool = Any.any_l ()
+  | & _31: bool = Any.any_l ()
+  | & _32: UInt16.t = Any.any_l ()
+  | & _33: UInt64.t = Any.any_l ()
+  | & _34: UInt64.t = Any.any_l ()
+  | & _35: bool = Any.any_l ()
+  | & _36: bool = Any.any_l ()
+  | & _37: UInt16.t = Any.any_l ()
+  | & _38: UInt64.t = Any.any_l ()
+  | & _39: UInt64.t = Any.any_l ()
+  | & _40: bool = Any.any_l ()
+  | & variant_old_bb7: int = Any.any_l () ])
+  [ return (result: bool) -> {[@stop_split] [@expl:validate_isotope_chain_dims ensures] [%#smulticycle'14] result
+    = isotope_chain_dims_valid (UInt64.t'int n_nuclides) (Slice64.view mass_numbers)}
+    (! return {result}) ]

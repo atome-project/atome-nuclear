@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Lane-batched device resident CMFD (M8c Phase 2).
+//! Lane-batched device-resident CMFD driver.
 //!
 //! [`GpuBatchedResidentCmfd`] implements `atome_neutronics::BatchedResidentBackend` with one
 //! single-lane [`GpuResidentCmfd`] per lane, each with its own session cache (operator, PCG
@@ -32,7 +32,7 @@ use cudarc::driver::{CudaSlice, CudaStream, DevicePtr};
 use super::super::coarse::{DeviceCoarseBuffers, DeviceCoarseLinAlg};
 use super::{
     GpuResidentCmfd, Kern, ResidentGpuStats, SharedConstantXs, SharedResidentGeom,
-    dev_err, elapsed_ns,
+    dev_err, elapsed_ns, record_coarse_outcome,
 };
 use crate::kernels::GpuKernelLibrary;
 use crate::sp3_gpu::{
@@ -97,6 +97,85 @@ fn slot(v: Option<usize>) -> Result<usize, CudaError> {
     })
 }
 
+/// Converts a host extent or index into signed 32-bit kernel argument width.
+fn i32_of(v: usize, what: &str) -> Result<i32, CudaError> {
+    i32::try_from(v).map_err(|_| CudaError::InvalidInput(format!("{what} exceeds i32")))
+}
+
+/// Borrowed `(d_vals, invs)` slices for an `AllGroupsResident` `f32`-preconditioned lane.
+type ResidentF32Storage<'s> = (&'s [CudaSlice<f64>], &'s [CudaSlice<f32>]);
+
+/// Extracts `(d_vals, invs)` from an `AllGroupsResident` cache with `f32` diagonal inverse.
+fn resident_f32_storage<'s>(
+    storage: &'s super::super::cache::CachedBsrStorage,
+    what: &str,
+) -> Result<ResidentF32Storage<'s>, CudaError> {
+    let super::super::cache::CachedBsrStorage::AllGroupsResident { d_vals, d_inv } =
+        storage
+    else {
+        return Err(CudaError::InvalidInput(format!(
+            "{what} must be AllGroupsResident"
+        )));
+    };
+    let super::super::cache::DevDiagInvAll::F32(invs) = d_inv else {
+        return Err(CudaError::InvalidInput(format!(
+            "{what} requires f32 preconditioner"
+        )));
+    };
+    Ok((d_vals, invs))
+}
+
+/// Checks `C36` per-group matrix/preconditioner slice extents for a batched lane.
+fn check_batched_mat_extents(
+    nc: usize,
+    nnz: usize,
+    compact_n_off: Option<usize>,
+    vals_len: usize,
+    inv_len: usize,
+    what: &str,
+) -> Result<(), CudaError> {
+    let need_vals = match compact_n_off {
+        Some(n_off) => nc
+            .checked_mul(4)
+            .and_then(|d| d.checked_add(n_off.checked_mul(2)?)),
+        None => atome_kernel::batch_layout::batched_mat_slot_min_len(0, nc, nnz),
+    }
+    .ok_or_else(|| {
+        CudaError::InvalidInput("C36 batched vals extent overflow".to_owned())
+    })?;
+    let need_inv = atome_kernel::batch_layout::batched_mat_slot_min_len(1, nc, nnz)
+        .ok_or_else(|| {
+            CudaError::InvalidInput("C36 batched inv_f32 extent overflow".to_owned())
+        })?;
+    if !atome_kernel::launch::extent_covers(vals_len, need_vals)
+        || !atome_kernel::launch::extent_covers(inv_len, need_inv)
+    {
+        return Err(CudaError::InvalidInput(format!(
+            "C36 {what} BSR slice too short"
+        )));
+    }
+    Ok(())
+}
+
+/// Returns `(n_tiles_u32, base_vals_len)` for shared-base `CompactSp3` 2D kernel launches.
+fn shared_base_launch_dims(
+    n_lanes: usize,
+    nc: usize,
+    n_off: usize,
+) -> Result<(u32, usize), CudaError> {
+    let n_tiles = atome_kernel::batch_layout::shared_base_tile_count(n_lanes)
+        .ok_or_else(|| CudaError::InvalidInput("shared-base lanes".to_owned()))?;
+    let n_tiles_u32 = u32::try_from(n_tiles)
+        .map_err(|_| CudaError::InvalidInput("tiles".to_owned()))?;
+    let base_vals_len = nc
+        .checked_mul(4)
+        .and_then(|d| d.checked_add(n_off.checked_mul(2)?))
+        .ok_or_else(|| {
+            CudaError::InvalidInput("shared-base vals extent overflow".to_owned())
+        })?;
+    Ok((n_tiles_u32, base_vals_len))
+}
+
 /// Extracts a raw unsigned 64-bit device pointer for insertion into the kernel pointer tables.
 ///
 /// Safety of the pointed-to slices across asynchronous lane-batched launches is guaranteed by
@@ -117,9 +196,9 @@ struct SharedBaseDevice {
     d_pert_off_ptr: CudaSlice<i32>,
     /// Keep per-(group, lane) overlay buffers alive for the lifetime of raw pointers in
     /// `all_pert_tables` (synchronized on `Drop`).
-    _d_pert_diag: Vec<Vec<CudaSlice<f64>>>,
-    _d_pert_off: Vec<Vec<CudaSlice<f64>>>,
-    _d_pert_inv: Vec<Vec<CudaSlice<f32>>>,
+    _d_pert_diag: Vec<CudaSlice<f64>>,
+    _d_pert_off: Vec<CudaSlice<f64>>,
+    _d_pert_inv: Vec<CudaSlice<f32>>,
     /// `[ng][3][n_lanes]` raw device pointers `(diag, off, inv_f32)`.
     all_pert_tables: CudaSlice<u64>,
 }
@@ -142,33 +221,21 @@ impl SharedBaseDevice {
         let d_pert_off_ptr = stream
             .clone_htod(&map.pert_off_ptr)
             .map_err(|e| dev_err("shared-base pert_off_ptr", e))?;
-        let mut d_pert_diag = Vec::with_capacity(ng);
-        let mut d_pert_off = Vec::with_capacity(ng);
-        let mut d_pert_inv = Vec::with_capacity(ng);
+        let mut d_pert_diag = Vec::with_capacity(ng * n_lanes);
+        let mut d_pert_off = Vec::with_capacity(ng * n_lanes);
+        let mut d_pert_inv = Vec::with_capacity(ng * n_lanes);
         let mut ptrs = vec![0_u64; ng * 3 * n_lanes];
         let zf64 = [0.0_f64];
         let zf32 = [0.0_f32];
         let mut ov_bytes = (map.pert_slot.len() + map.pert_off_ptr.len()) * 4;
         for g in 0..ng {
-            let mut gd = Vec::with_capacity(n_lanes);
-            let mut go = Vec::with_capacity(n_lanes);
-            let mut gi = Vec::with_capacity(n_lanes);
             for l in 0..n_lanes {
-                let ds = if ov.pert_diag[g][l].is_empty() {
-                    &zf64[..]
-                } else {
-                    &ov.pert_diag[g][l]
-                };
-                let os = if ov.pert_off[g][l].is_empty() {
-                    &zf64[..]
-                } else {
-                    &ov.pert_off[g][l]
-                };
-                let is = if ov.pert_inv_f32[g][l].is_empty() {
-                    &zf32[..]
-                } else {
-                    &ov.pert_inv_f32[g][l]
-                };
+                let ds_raw = ov.diag_slice(g, l);
+                let os_raw = ov.off_slice(g, l);
+                let is_raw = ov.inv_f32_slice(g, l);
+                let ds = if ds_raw.is_empty() { &zf64[..] } else { ds_raw };
+                let os = if os_raw.is_empty() { &zf64[..] } else { os_raw };
+                let is = if is_raw.is_empty() { &zf32[..] } else { is_raw };
                 let dd = stream
                     .clone_htod(ds)
                     .map_err(|e| dev_err("shared-base pert_diag", e))?;
@@ -184,13 +251,10 @@ impl SharedBaseDevice {
                 ptrs[base + l] = dptr(&dd, stream);
                 ptrs[base + n_lanes + l] = dptr(&do_, stream);
                 ptrs[base + 2 * n_lanes + l] = dptr(&di, stream);
-                gd.push(dd);
-                go.push(do_);
-                gi.push(di);
+                d_pert_diag.push(dd);
+                d_pert_off.push(do_);
+                d_pert_inv.push(di);
             }
-            d_pert_diag.push(gd);
-            d_pert_off.push(go);
-            d_pert_inv.push(gi);
         }
         let all_pert_tables = stream
             .clone_htod(&ptrs)
@@ -744,20 +808,7 @@ impl<'a> GpuBatchedResidentCmfd<'a> {
             let c0 = lanes[0].cache.cached.as_ref().ok_or_else(|| {
                 CudaError::InvalidInput("shared-base lane 0 cached BSR".to_owned())
             })?;
-            let super::super::cache::CachedBsrStorage::AllGroupsResident {
-                d_vals,
-                d_inv,
-            } = &c0.storage
-            else {
-                return Err(CudaError::InvalidInput(
-                    "shared-base lane 0 must be AllGroupsResident".to_owned(),
-                ));
-            };
-            let super::super::cache::DevDiagInvAll::F32(invs) = d_inv else {
-                return Err(CudaError::InvalidInput(
-                    "shared-base lane 0 requires f32 preconditioner".to_owned(),
-                ));
-            };
+            let (d_vals, invs) = resident_f32_storage(&c0.storage, "shared-base lane 0")?;
             let mut host = vec![0_u64; ng * 2 * n];
             for g in 0..ng {
                 let p_v = dptr(&d_vals[g], &stream);
@@ -775,48 +826,21 @@ impl<'a> GpuBatchedResidentCmfd<'a> {
             )
         } else if all_resident {
             let mut host = vec![0_u64; ng * 2 * n];
-            let need_vals = match compact_n_off {
-                Some(n_off) => nc
-                    .checked_mul(4)
-                    .and_then(|d| d.checked_add(n_off.checked_mul(2)?)),
-                None => atome_kernel::batch_layout::batched_mat_slot_min_len(0, nc, nnz0),
-            }
-            .ok_or_else(|| {
-                CudaError::InvalidInput("C36 batched vals extent overflow".to_owned())
-            })?;
-            let need_inv =
-                atome_kernel::batch_layout::batched_mat_slot_min_len(1, nc, nnz0)
-                    .ok_or_else(|| {
-                        CudaError::InvalidInput(
-                            "C36 batched inv_f32 extent overflow".to_owned(),
-                        )
-                    })?;
             for (l, lane) in lanes.iter().enumerate() {
                 let c = lane.cache.cached.as_ref().ok_or_else(|| {
                     CudaError::InvalidInput("batched lane cached BSR".to_owned())
                 })?;
-                let super::super::cache::CachedBsrStorage::AllGroupsResident {
-                    d_vals,
-                    d_inv,
-                } = &c.storage
-                else {
-                    return Err(CudaError::InvalidInput(
-                        "batched lane storage changed from AllGroupsResident".to_owned(),
-                    ));
-                };
-                let super::super::cache::DevDiagInvAll::F32(invs) = d_inv else {
-                    return Err(CudaError::InvalidInput(
-                        "batched resident CMFD requires f32 preconditioner".to_owned(),
-                    ));
-                };
+                let (d_vals, invs) =
+                    resident_f32_storage(&c.storage, "batched resident CMFD")?;
                 for g in 0..ng {
-                    if !atome_kernel::launch::extent_covers(d_vals[g].len(), need_vals)
-                        || !atome_kernel::launch::extent_covers(invs[g].len(), need_inv)
-                    {
-                        return Err(CudaError::InvalidInput(format!(
-                            "C36 batched lane {l} group {g} BSR slice too short"
-                        )));
-                    }
+                    check_batched_mat_extents(
+                        nc,
+                        nnz0,
+                        compact_n_off,
+                        d_vals[g].len(),
+                        invs[g].len(),
+                        &format!("batched lane {l} group {g}"),
+                    )?;
                     let base = g * 2 * n;
                     host[base + slot(table_slot(2, n, 0, l))?] =
                         dptr(&d_vals[g], &stream);
@@ -947,22 +971,7 @@ impl<'a> GpuBatchedResidentCmfd<'a> {
                         let st = &mut *self.lanes[l].stats;
                         st.bytes_moved = st.bytes_moved.saturating_add(bytes);
                         st.coarse_ns = st.coarse_ns.saturating_add(ns);
-                        match outcome {
-                            CoarseOutcome::Solved {
-                                outers,
-                                inner_iters,
-                                ..
-                            } => {
-                                st.coarse_outers =
-                                    st.coarse_outers.saturating_add(outers);
-                                st.coarse_inner_iters =
-                                    st.coarse_inner_iters.saturating_add(inner_iters);
-                            }
-                            CoarseOutcome::Failed => {
-                                st.coarse_failed = st.coarse_failed.saturating_add(1);
-                            }
-                            CoarseOutcome::NotOffered => {}
-                        }
+                        record_coarse_outcome(st, outcome);
                     }
                 }
                 Err(e) => {
@@ -1139,25 +1148,6 @@ impl<'a> GpuBatchedResidentCmfd<'a> {
                 let (nc_lane, nnz_lane) = (cached.n_cells, cached.nnz_blocks);
                 let bsr = cached.prepare_group(lane.lib, &lane.stream, g, &mut moved)?;
                 lane.stats.bytes_moved = lane.stats.bytes_moved.saturating_add(moved);
-                let need_vals = match self.compact_n_off {
-                    Some(n_off) => nc_lane
-                        .checked_mul(4)
-                        .and_then(|d| d.checked_add(n_off.checked_mul(2)?)),
-                    None => atome_kernel::batch_layout::batched_mat_slot_min_len(
-                        0, nc_lane, nnz_lane,
-                    ),
-                }
-                .ok_or_else(|| {
-                    CudaError::InvalidInput("C36 batched vals extent overflow".to_owned())
-                })?;
-                let need_inv = atome_kernel::batch_layout::batched_mat_slot_min_len(
-                    1, nc_lane, nnz_lane,
-                )
-                .ok_or_else(|| {
-                    CudaError::InvalidInput(
-                        "C36 batched inv_f32 extent overflow".to_owned(),
-                    )
-                })?;
                 let inv = match bsr.inv {
                     super::super::cache::DevDiagInvRef::F32(s) => s,
                     super::super::cache::DevDiagInvRef::F64(_) => {
@@ -1167,13 +1157,14 @@ impl<'a> GpuBatchedResidentCmfd<'a> {
                         ));
                     }
                 };
-                if !atome_kernel::launch::extent_covers(bsr.vals.len(), need_vals)
-                    || !atome_kernel::launch::extent_covers(inv.len(), need_inv)
-                {
-                    return Err(CudaError::InvalidInput(format!(
-                        "C36 batched lane {l} group {g} BSR slice too short"
-                    )));
-                }
+                check_batched_mat_extents(
+                    nc_lane,
+                    nnz_lane,
+                    self.compact_n_off,
+                    bsr.vals.len(),
+                    inv.len(),
+                    &format!("batched lane {l} group {g}"),
+                )?;
                 mat_ptrs[slot(table_slot(2, n, 0, l))?] = dptr(bsr.vals, &lane.stream);
                 mat_ptrs[slot(table_slot(2, n, 1, l))?] = dptr(inv, &lane.stream);
             }
@@ -1274,10 +1265,6 @@ impl<'a> GpuBatchedResidentCmfd<'a> {
             u32::try_from(n).map_err(|_| CudaError::InvalidInput("lanes".to_owned()))?;
         let (nc, ng) = (self.lanes[0].c.n_cells, self.lanes[0].c.n_groups);
         let ndof = 2 * nc;
-        let i32_of = |v: usize, what: &str| {
-            i32::try_from(v)
-                .map_err(|_| CudaError::InvalidInput(format!("{what} exceeds i32")))
-        };
         let (nc_i, ng_i, g_i, ndof_i) = (
             i32_of(nc, "n_cells")?,
             i32_of(ng, "n_groups")?,
@@ -1336,10 +1323,6 @@ impl<'a> GpuBatchedResidentCmfd<'a> {
     ) -> Result<(), CudaError> {
         let n = self.lanes.len();
         let nc = self.lanes[0].c.n_cells;
-        let i32_of = |v: usize, what: &str| {
-            i32::try_from(v)
-                .map_err(|_| CudaError::InvalidInput(format!("{what} exceeds i32")))
-        };
         let nc_i = i32_of(nc, "n_cells")?;
         let n_i = i32_of(n, "n_lanes")?;
         let stride_i = i32_of(PART_STRIDE, "partial stride")?;
@@ -1354,28 +1337,9 @@ impl<'a> GpuBatchedResidentCmfd<'a> {
         let sb = self.shared_base.as_ref().ok_or_else(|| {
             CudaError::InvalidInput("shared-base overlay missing".to_owned())
         })?;
-        let super::super::cache::CachedBsrStorage::AllGroupsResident { d_vals, d_inv } =
-            &cached0.storage
-        else {
-            return Err(CudaError::InvalidInput(
-                "shared-base lane 0 must be AllGroupsResident".to_owned(),
-            ));
-        };
-        let super::super::cache::DevDiagInvAll::F32(invs) = d_inv else {
-            return Err(CudaError::InvalidInput(
-                "shared-base lane 0 requires f32 preconditioner".to_owned(),
-            ));
-        };
-        let n_tiles = atome_kernel::batch_layout::shared_base_tile_count(n)
-            .ok_or_else(|| CudaError::InvalidInput("shared-base lanes".to_owned()))?;
-        let n_tiles_u32 = u32::try_from(n_tiles)
-            .map_err(|_| CudaError::InvalidInput("tiles".to_owned()))?;
-        let base_vals_len = nc
-            .checked_mul(4)
-            .and_then(|d| d.checked_add(cp.n_off.checked_mul(2)?))
-            .ok_or_else(|| {
-                CudaError::InvalidInput("shared-base vals extent overflow".to_owned())
-            })?;
+        let (d_vals, invs) =
+            resident_f32_storage(&cached0.storage, "shared-base lane 0")?;
+        let (n_tiles_u32, base_vals_len) = shared_base_launch_dims(n, nc, cp.n_off)?;
         let vt = |t: usize| self.vec_table.slice(t * n..(t + 1) * n);
         let (vt_b, vt_x, vt_r, vt_z, vt_p) =
             (vt(T_B), vt(T_X), vt(T_R), vt(T_Z), vt(T_P));
@@ -1525,10 +1489,6 @@ impl<'a> GpuBatchedResidentCmfd<'a> {
         let lanes_u32 =
             u32::try_from(n).map_err(|_| CudaError::InvalidInput("lanes".to_owned()))?;
         let nc = self.lanes[0].c.n_cells;
-        let i32_of = |v: usize, what: &str| {
-            i32::try_from(v)
-                .map_err(|_| CudaError::InvalidInput(format!("{what} exceeds i32")))
-        };
         let nc_i = i32_of(nc, "n_cells")?;
         let stride_i = i32_of(PART_STRIDE, "partial stride")?;
         let max_g = u32::try_from(PCG_REDUCE_MAX_BLOCKS).unwrap_or(1024);
@@ -1625,11 +1585,11 @@ impl<'a> GpuBatchedResidentCmfd<'a> {
         let lanes_u32 =
             u32::try_from(n).map_err(|_| CudaError::InvalidInput("lanes".to_owned()))?;
         let (nc, ng) = (self.lanes[0].c.n_cells, self.lanes[0].c.n_groups);
-        let i32_of = |v: usize| {
-            i32::try_from(v)
-                .map_err(|_| CudaError::InvalidInput("flux update extent".to_owned()))
-        };
-        let (nc_i, ng_i, g_i) = (i32_of(nc)?, i32_of(ng)?, i32_of(g)?);
+        let (nc_i, ng_i, g_i) = (
+            i32_of(nc, "flux update extent")?,
+            i32_of(ng, "flux update extent")?,
+            i32_of(g, "flux update extent")?,
+        );
         let vt = |t: usize| self.vec_table.slice(t * n..(t + 1) * n);
         let (vt_x, vt_phi0, vt_xall) = (vt(T_X), vt(T_PHI0), vt(T_XALL));
         crate::launch::CheckedLaunch::new(
@@ -1760,36 +1720,11 @@ impl<'a> GpuBatchedResidentCmfd<'a> {
                 if let (Some(cp), Some(sb)) =
                     (cached0.compact.as_ref(), self.shared_base.as_ref())
                 {
-                    let super::super::cache::CachedBsrStorage::AllGroupsResident {
-                        d_vals,
-                        d_inv,
-                    } = &cached0.storage
-                    else {
-                        return Err(CudaError::InvalidInput(
-                            "shared-base lane 0 must be AllGroupsResident".to_owned(),
-                        ));
-                    };
-                    let super::super::cache::DevDiagInvAll::F32(invs) = d_inv else {
-                        return Err(CudaError::InvalidInput(
-                            "shared-base lane 0 requires f32 preconditioner".to_owned(),
-                        ));
-                    };
-                    let n_i = i32::try_from(n)
-                        .map_err(|_| CudaError::InvalidInput("n_lanes".to_owned()))?;
-                    let n_tiles = atome_kernel::batch_layout::shared_base_tile_count(n)
-                        .ok_or_else(|| {
-                        CudaError::InvalidInput("shared-base lanes".to_owned())
-                    })?;
-                    let n_tiles_u32 = u32::try_from(n_tiles)
-                        .map_err(|_| CudaError::InvalidInput("tiles".to_owned()))?;
-                    let base_vals_len = nc
-                        .checked_mul(4)
-                        .and_then(|d| d.checked_add(cp.n_off.checked_mul(2)?))
-                        .ok_or_else(|| {
-                            CudaError::InvalidInput(
-                                "shared-base vals extent overflow".to_owned(),
-                            )
-                        })?;
+                    let (d_vals, invs) =
+                        resident_f32_storage(&cached0.storage, "shared-base lane 0")?;
+                    let n_i = i32_of(n, "n_lanes")?;
+                    let (n_tiles_u32, base_vals_len) =
+                        shared_base_launch_dims(n, nc, cp.n_off)?;
                     let pert_tbl = sb.all_pert_tables.slice(g * 3 * n..(g + 1) * 3 * n);
                     let (t_pd, t_po, t_pi) = (
                         pert_tbl.slice(0..n),
@@ -1940,6 +1875,26 @@ impl<'a> GpuBatchedResidentCmfd<'a> {
         Ok(ever_dirty)
     }
 
+    /// Launches device restrictions across `mask` and downloads results.
+    fn restrict_all(
+        &mut self,
+        mask: &[bool],
+        outs: &mut [CoarseRestriction],
+    ) -> Result<(), atome_neutronics::NeutronicsError> {
+        let mut meta = vec![None; self.lanes.len()];
+        for (l, lane) in self.lanes.iter_mut().enumerate() {
+            if mask[l] {
+                meta[l] = Some(lane.launch_restrict_device_async()?);
+            }
+        }
+        for (l, lane) in self.lanes.iter_mut().enumerate() {
+            if let Some((nn, n_faces, t0)) = meta[l] {
+                lane.finish_restrict_device(nn, n_faces, t0, &mut outs[l])?;
+            }
+        }
+        Ok(())
+    }
+
     /// Applies `f` to every masked lane in lane order.
     fn for_masked_lanes(
         &mut self,
@@ -2042,18 +1997,7 @@ impl BatchedResidentBackend for GpuBatchedResidentCmfd<'_> {
         _hosts: &[HostRestrict<'_>],
         outs: &mut [CoarseRestriction],
     ) -> Result<(), atome_neutronics::NeutronicsError> {
-        let mut meta = vec![None; self.lanes.len()];
-        for (l, lane) in self.lanes.iter_mut().enumerate() {
-            if mask[l] {
-                meta[l] = Some(lane.launch_restrict_device_async()?);
-            }
-        }
-        for (l, lane) in self.lanes.iter_mut().enumerate() {
-            if let Some((nn, n_faces, t0)) = meta[l] {
-                lane.finish_restrict_device(nn, n_faces, t0, &mut outs[l])?;
-            }
-        }
-        Ok(())
+        self.restrict_all(mask, outs)
     }
 
     fn prolong_work(
@@ -2235,18 +2179,7 @@ impl StreamingBatchedBackend for GpuBatchedResidentCmfd<'_> {
         mask: &[bool],
         outs: &mut [CoarseRestriction],
     ) -> Result<(), atome_neutronics::NeutronicsError> {
-        let mut meta = vec![None; self.lanes.len()];
-        for (l, lane) in self.lanes.iter_mut().enumerate() {
-            if mask[l] {
-                meta[l] = Some(lane.launch_restrict_device_async()?);
-            }
-        }
-        for (l, lane) in self.lanes.iter_mut().enumerate() {
-            if let Some((nn, n_faces, t0)) = meta[l] {
-                lane.finish_restrict_device(nn, n_faces, t0, &mut outs[l])?;
-            }
-        }
-        Ok(())
+        self.restrict_all(mask, outs)
     }
 
     forward_batched_resident! {

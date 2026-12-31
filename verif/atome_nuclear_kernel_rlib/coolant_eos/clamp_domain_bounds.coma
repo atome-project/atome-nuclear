@@ -1,0 +1,31 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 369 0 369 55 *)
+
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span scoolant_eos = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 364 11 364 19
+let%span scoolant_eos'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 366 4 366 41
+let%span scoolant_eos'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 357 8 357 49
+
+use real.Real
+
+predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [%#sord] Real.(<=) other self
+
+meta "rewrite_def" predicate ge_log_Real
+
+function clamp_domain_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 355 0 355 61] (x: Real.real) (lo: Real.real) (hi: Real.real) : Real.real
+ = [%#scoolant_eos'1] let upper = if Real.(<=) x hi then x else hi in if ge_log_Real upper lo then upper else lo
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant x : Real.real
+
+constant lo : Real.real
+
+constant hi : Real.real
+
+function clamp_domain_bounds [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 369 0 369 55] (x: Real.real) (lo: Real.real) (hi: Real.real) : ()
+
+goal vc_clamp_domain_bounds: ([%#scoolant_eos] Real.(<=) lo hi)
+  -> ([@stop_split] [@expl:clamp_domain_bounds ensures] [%#scoolant_eos'0] let c = clamp_domain_real x lo hi in Real.(<=) lo c
+  /\ Real.(<=) c hi)

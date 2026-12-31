@@ -211,7 +211,9 @@ impl<'a> GpuCmfdSweeper<'a> {
             }
         };
         if self.profile_syncs {
-            let _ = self.stream.synchronize();
+            self.stream.synchronize().map_err(|e| {
+                CudaError::Device(format!("cmfd profile sync h2d: {e:?}"))
+            })?;
         }
         self.h2d_ns = self.h2d_ns.saturating_add(
             u64::try_from(t_h2d.elapsed().as_nanos()).unwrap_or(u64::MAX),
@@ -241,7 +243,9 @@ impl<'a> GpuCmfdSweeper<'a> {
                 self.pcg_iters = self.pcg_iters.saturating_add(iters);
             }
             if self.profile_syncs {
-                let _ = self.stream.synchronize();
+                self.stream.synchronize().map_err(|e| {
+                    CudaError::Device(format!("cmfd profile sync fine_pcg: {e:?}"))
+                })?;
             }
             self.fine_pcg_ns = self.fine_pcg_ns.saturating_add(
                 u64::try_from(t_fine.elapsed().as_nanos()).unwrap_or(u64::MAX),
@@ -480,6 +484,7 @@ impl GpuSp3Solver<'_> {
             *v /= norm0;
         }
         let mut keff = init.map_or(1.0_f64, |(_, k)| k);
+        let mut phi_next = vec![0.0_f64; total];
         let mut group_rhs = vec![0.0_f64; dof_g];
         let mut phi0_cell = vec![0.0_f64; op.n_cells * ng];
         let mut out_iters = 0_usize;
@@ -493,7 +498,7 @@ impl GpuSp3Solver<'_> {
                 op.apply_f(&phi)?
             };
             let inv_k = 1.0 / keff;
-            let mut phi_next = phi.clone();
+            phi_next.copy_from_slice(&phi);
             op.init_phi0_cell_cache(&phi_next, &mut phi0_cell)?;
             let floor = tol.inner_floor.max(1.0e-14);
             let inner_tol = (tol.flux_tol * 0.05).max(floor).min(1.0e-9_f64.max(floor));
@@ -568,7 +573,7 @@ impl GpuSp3Solver<'_> {
                 .sum::<f64>()
                 .sqrt();
             keff = k_new;
-            phi = phi_next;
+            std::mem::swap(&mut phi, &mut phi_next);
             if dk <= tol.k_tol && df <= tol.flux_tol {
                 converged = true;
                 break;

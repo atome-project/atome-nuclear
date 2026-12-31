@@ -42,6 +42,8 @@ pub use pipeline::{
 };
 pub use th::{SfrSafetyLimits, SfrSafetyMargins, evaluate_sfr_safety_margins};
 
+// - prelude section                                                                  - //
+
 /// Convenience prelude re-exporting SFR family models, closures, and pipeline types.
 pub mod prelude {
     pub use crate::atome_data::{

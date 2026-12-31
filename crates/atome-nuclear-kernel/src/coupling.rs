@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Creusot-verified current-consistent CMFD face couplings (`C31`, Milestone 8b performance pass).
+//! Creusot-verified current-consistent CMFD face couplings (contract `C31`).
 //!
 //! The nonlinear CMFD correction `d_hat = (tau (phi_i - phi_j) - J) / (phi_i + phi_j)` makes the
 //! coarse face term `(tau - d_hat) phi_i - (tau + d_hat) phi_j` reproduce the fine net current `J`

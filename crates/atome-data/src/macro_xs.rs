@@ -305,6 +305,8 @@ impl MacroXsField {
             sig_s0_states: arrays.sig_s0,
         };
         out.validate_shapes()?;
+        let mut out = out;
+        out.shrink_to_fit();
         Ok(out)
     }
 
@@ -584,7 +586,18 @@ impl MacroXsField {
         out
     }
 
-    /// Estimated heap memory footprint in bytes (state tables + `cell_to_state` + `sig_s0` CSRs).
+    /// Estimates heap memory footprint in bytes (state tables + `cell_to_state` + `sig_s0` CSRs).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_data::{MacroXsField, MacroXsState};
+    ///
+    /// let field = MacroXsField::from_single_state(100, 4, 2, MacroXsState::zeros(4, 2))?;
+    /// assert!(field.estimated_heap_bytes() > 0);
+    /// assert_eq!(field.state_of_cell(42), 0);
+    /// # Ok::<(), atome_data::DataError>(())
+    /// ```
     #[must_use]
     pub fn estimated_heap_bytes(&self) -> usize {
         let f64_elems = self.sig_t.len()
@@ -1189,6 +1202,26 @@ impl MacroXsField {
             inv_vel: self.inv_vel[g0..g0 + ng].to_vec(),
             sig_s0: Arc::clone(&self.sig_s0_states[state_idx]),
         }
+    }
+
+    /// Reclaims excess heap capacity across all internal state and cell-mapping vectors.
+    pub fn shrink_to_fit(&mut self) {
+        self.cell_to_state.shrink_to_fit();
+        self.sig_t.shrink_to_fit();
+        self.sig_tr.shrink_to_fit();
+        self.sig_t2.shrink_to_fit();
+        self.d0.shrink_to_fit();
+        self.d2.shrink_to_fit();
+        self.sig_a.shrink_to_fit();
+        self.nu_sig_f.shrink_to_fit();
+        self.kappa_prompt_sig_f.shrink_to_fit();
+        self.kappa_decay_sig_f.shrink_to_fit();
+        self.chi.shrink_to_fit();
+        self.chi_p.shrink_to_fit();
+        self.chi_d.shrink_to_fit();
+        self.beta_i.shrink_to_fit();
+        self.inv_vel.shrink_to_fit();
+        self.sig_s0_states.shrink_to_fit();
     }
 
     /// Consumes `self` into `(cell_to_state, MacroXsArrays)` with zero copies.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Device-resident `odCMFD` driver (`M8b` GPU path, host-emulated for verification).
+//! Device-resident `odCMFD` driver (GPU path, host-emulated for verification).
 //!
 //! [`solve_eigenvalue_cmfd_resident`] runs the cycle of [`super::solve_eigenvalue_cmfd`] on the
 //! aggregated `1G` coarse problem (`CmfdConfig::spatial_block` cells per node, Creusot `C27`), but
@@ -67,7 +67,7 @@ pub use batched::{
     solve_eigenvalue_cmfd_resident_batched_streaming_pipelined,
 };
 
-// - structures section                                                               - //
+// - restriction structures section                                                   - //
 
 /// `1G` restriction of the fine flux onto the aggregation nodes: node flux and collapsed cross
 /// sections (one entry per node) and coarse-face currents `j0` (coarse interior faces, then the
@@ -227,6 +227,13 @@ impl HostRestrict<'_> {
         scratch: &mut HostRestrictScratch,
         out: &mut CoarseRestriction,
     ) {
+        // Lazily populate `fine_tau0_fm` if the cache was constructed for device-resident solves.
+        if let Err(e) = self.cache.ensure_fine_tau0(self.xs) {
+            tracing::warn!(
+                error = %e,
+                "ensure_fine_tau0 failed during host restriction"
+            );
+        }
         collapse_cell_xs_into(
             self.cache,
             self.xs,
@@ -384,7 +391,7 @@ pub trait ResidentCmfdBackend {
     }
 }
 
-// - structures section                                                               - //
+// - host resident backend section                                                    - //
 
 /// CPU [`ResidentCmfdBackend`] in the CPU driver's exact arithmetic (reference for device backends).
 pub struct HostResidentBackend<'a> {
@@ -746,7 +753,7 @@ impl ResidentCmfdBackend for HostResidentBackend<'_> {
     }
 }
 
-// - functions section                                                                - //
+// - prolongation helpers section                                                     - //
 
 /// Node-level multiplicative prolongation ratios of the `1G` aggregated step: exactly the per-cell
 /// ratios of `prolong_multiplicative` on the node fluxes expanded to their `block` cells (same
@@ -824,7 +831,7 @@ pub fn resident_cmfd_unsupported(
     None
 }
 
-// - structures section                                                               - //
+// - resident buffers section                                                         - //
 
 /// Per-cycle host buffers of the resident driver.
 struct ResidentBuffers {
@@ -861,7 +868,7 @@ struct ResidentProblem<'a> {
     keff_fwd: Option<f64>,
 }
 
-// - functions section                                                                - //
+// - resident drivers section                                                         - //
 
 /// Packs host-side aggregation tables, fine/node geometry, cross sections, and face-member CSR
 /// indices into [`ResidentTables`] for backend upload.
@@ -891,17 +898,22 @@ fn build_tables<'a>(
         neighbor.push(to_u32(f.neighbor)?);
         sign.push(s);
     }
-    let mut tau = vec![0.0_f64; cif_fine.len() * ng];
-    let gather = |(t, &(int_idx, _)): (&mut [f64], &(usize, f64))| {
-        t.copy_from_slice(&cache.fine_tau0_fm[int_idx * ng..(int_idx + 1) * ng]);
-    };
-    if tau.len() >= PRECOMPUTE_PAR_MIN_CELL_GROUPS {
-        tau.par_chunks_mut(ng)
-            .zip(cif_fine.par_iter())
-            .for_each(gather);
+    let tau = if cache.fine_tau0_fm.is_empty() {
+        super::mesh_cache::cif_face_conductances(&cache.interior_faces, cif_fine, xs)?
     } else {
-        tau.chunks_mut(ng).zip(cif_fine).for_each(gather);
-    }
+        let mut tau = vec![0.0_f64; cif_fine.len() * ng];
+        let gather = |(t, &(int_idx, _)): (&mut [f64], &(usize, f64))| {
+            t.copy_from_slice(&cache.fine_tau0_fm[int_idx * ng..(int_idx + 1) * ng]);
+        };
+        if tau.len() >= PRECOMPUTE_PAR_MIN_CELL_GROUPS {
+            tau.par_chunks_mut(ng)
+                .zip(cif_fine.par_iter())
+                .for_each(gather);
+        } else {
+            tau.chunks_mut(ng).zip(cif_fine).for_each(gather);
+        }
+        tau
+    };
     let coarse = agg.coarse();
     let cif_area = coarse.interior_faces.iter().map(|f| f.area).collect();
     let mut bnd_owner = Vec::with_capacity(cache.boundary_faces.len());
@@ -1044,6 +1056,68 @@ fn resident_fallback<B: ResidentCmfdBackend>(
     )
 }
 
+/// Initializes cycle bookkeeping state for a cold/warm resident `odCMFD` run.
+fn new_state() -> ResidentState {
+    ResidentState {
+        k: 1.0,
+        outer_rel: 1.0,
+        omega_level: 0,
+        inner_tighten: 1.0,
+        prev_dq: f64::INFINITY,
+        stall_count: 0,
+        best_dq: f64::INFINITY,
+        best_k: 1.0,
+        best_cycle: 0,
+        best_check_res: f64::INFINITY,
+        cmfd_cycles: 0,
+        fine_sweeps: 0,
+        cmfd_wall_ns: 0,
+        fine_wall_ns: 0,
+    }
+}
+
+/// Inner-solve settings of one resident cycle (Eisenstat-Walker forcing schedule).
+fn cycle_inner_cfg(
+    st: &ResidentState,
+    tol: &EigenTol,
+    eigen_cfg: &EigenConfig,
+) -> (f64, bool, usize) {
+    let eff_inner_floor = (tol.inner_floor.min(1.0e-3) * st.inner_tighten).max(1.0e-13);
+    let inner_tol = if st.outer_rel > 1.0e-3 {
+        (0.05 * st.outer_rel).clamp(eff_inner_floor, 5.0e-3)
+    } else {
+        (0.02 * st.outer_rel * st.inner_tighten).clamp(eff_inner_floor, 1.0e-3)
+    };
+    (inner_tol, eigen_cfg.allow_upscatter, eigen_cfg.max_inner)
+}
+
+/// Computes damped node prolongation ratios after a coarse eigensolve returns `solved`.
+fn finalize_coarse_prolong(
+    agg: &AggState,
+    cell_volumes: &[f64],
+    cmfd_cfg: &CmfdConfig,
+    st: &ResidentState,
+    solved: Option<f64>,
+    ratio: &mut [f64],
+) -> (f64, bool) {
+    let Some(k_c) = solved else {
+        return (st.k, false);
+    };
+    let omega = damping_omega(st.omega_level);
+    if node_prolong_ratios(
+        cell_volumes,
+        agg.spatial_agg(),
+        agg.node_fluxes(),
+        cmfd_cfg,
+        omega,
+        ratio,
+    ) {
+        (k_c, true)
+    } else {
+        (st.k, false)
+    }
+}
+
 /// Coarse half of one cycle: restriction, node solve, node prolongation ratios.
 /// Returns `(k_est, prolonged)`; on `prolonged` the ratios are in `ratio`.
 #[allow(
@@ -1095,22 +1169,14 @@ fn resident_coarse_half<B: ResidentCmfdBackend>(
     } else {
         coarse_solve_state(agg, p.group_map, cmfd_cfg, sched, st.k)
     };
-    let Some(k_c) = solved else {
-        return Ok((st.k, false));
-    };
-    let omega = damping_omega(st.omega_level);
-    if node_prolong_ratios(
+    Ok(finalize_coarse_prolong(
+        agg,
         &p.cache.cell_volumes,
-        agg.spatial_agg(),
-        agg.node_fluxes(),
         cmfd_cfg,
-        omega,
+        st,
+        solved,
         ratio,
-    ) {
-        Ok((k_c, true))
-    } else {
-        Ok((st.k, false))
-    }
+    ))
 }
 
 /// One resident cycle (mirror of `run_one_cmfd_cycle`); `Some` when converged.
@@ -1141,13 +1207,7 @@ fn resident_cycle<B: ResidentCmfdBackend>(
     if prolonged && !normalized {
         k_est = st.k;
     }
-    let eff_inner_floor = (tol.inner_floor.min(1.0e-3) * st.inner_tighten).max(1.0e-13);
-    let inner_tol = if st.outer_rel > 1.0e-3 {
-        (0.05 * st.outer_rel).clamp(eff_inner_floor, 5.0e-3)
-    } else {
-        (0.02 * st.outer_rel * st.inner_tighten).clamp(eff_inner_floor, 1.0e-3)
-    };
-    let inner_cfg = (inner_tol, eigen_cfg.allow_upscatter, eigen_cfg.max_inner);
+    let inner_cfg = cycle_inner_cfg(st, tol, eigen_cfg);
     for _ in 0..cmfd_cfg.fine_sweeps_per_cycle.max(1) {
         backend.sweep_work(&mut k_est, inner_cfg)?;
     }
@@ -1239,19 +1299,14 @@ where
         return Err(NeutronicsError::InvalidInput(why.to_string()));
     }
     let group_map = CoarseGroupMap::build(op.n_groups, cmfd_cfg.group_mode)?;
-    let cache = CmfdMeshCache::build_without_ilu(
-        mesh,
-        xs,
-        op.mode,
-        &group_map,
-        dir,
-        op.cell_pattern(),
-    )?;
+    let topo = super::CmfdMeshTopology::build(mesh, op.cell_pattern(), false)?;
+    let cache =
+        CmfdMeshCache::from_topology_resident(mesh, &topo, xs, op.mode, &group_map, dir)?;
     let spatial_agg = match partition {
         Some(part) => SpatialAgg::from_partition(part.clone(), cache.n_cells)?,
         None => SpatialAgg::uniform(cache.n_cells, cmfd_cfg.spatial_block.max(1))?,
     };
-    let mut agg = AggState::build(
+    let mut agg = AggState::build_resident(
         mesh,
         &cache,
         group_map.n_coarse,
@@ -1275,22 +1330,7 @@ where
         ratio: vec![1.0_f64; agg.coarse().n_cells],
         node_phi: vec![0.0_f64; agg.n_nodes()],
     };
-    let mut st = ResidentState {
-        k: 1.0,
-        outer_rel: 1.0,
-        omega_level: 0,
-        inner_tighten: 1.0,
-        prev_dq: f64::INFINITY,
-        stall_count: 0,
-        best_dq: f64::INFINITY,
-        best_k: 1.0,
-        best_cycle: 0,
-        best_check_res: f64::INFINITY,
-        cmfd_cycles: 0,
-        fine_sweeps: 0,
-        cmfd_wall_ns: 0,
-        fine_wall_ns: 0,
-    };
+    let mut st = new_state();
     resident_init(&p, eigen_cfg, cmfd_cfg, tol, guess, &mut backend, &mut st)?;
     st.best_k = st.k;
     backend.save_best()?;

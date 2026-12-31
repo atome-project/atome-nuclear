@@ -33,6 +33,7 @@ pub mod error;
 pub mod gpu_bench;
 pub mod kernels;
 pub mod launch;
+pub mod moc_gpu;
 pub mod nvrtc_cache;
 pub mod operators;
 pub mod oracle_verify;
@@ -45,8 +46,9 @@ pub use error::{CudaError, Result as CudaResult};
 #[cfg(feature = "cuda")]
 pub use atg_gpu::GpuAtgInt8Engine;
 pub use atg_gpu::{
-    AtgGemmCert, AtgGemmMode, AtgInt8BenchRow, build_deterministic_gemm_inputs,
-    format_atg_int8_csv, write_atg_int8_csv,
+    ATG_DP4A_MAX_SLICES, ATG_TILED_MIN_DIM, AtgGemmCert, AtgGemmMode, AtgInt8BenchRow,
+    build_deterministic_gemm_inputs, format_atg_int8_csv, resolve_atg_gemm_mode,
+    write_atg_int8_csv,
 };
 #[cfg(feature = "cuda")]
 pub use context::CudaRuntime;
@@ -70,12 +72,18 @@ pub use gpu_bench::{query_device_peak_spec, sample_used_vram_mib, time_cuda_even
 pub use kernels::GpuKernelLibrary;
 pub use kernels::{
     ATG_INT8_KERNEL_SRC, CMFD_RESIDENT_KERNEL_SRC, CRAM16_BATCHED_KERNEL_SRC,
-    SP3_BSR_KERNEL_SRC, SUBCHANNEL_TH_KERNEL_SRC, checked_grid_1d,
+    MOC_2D_KERNEL_SRC, SP3_BSR_KERNEL_SRC, SUBCHANNEL_TH_KERNEL_SRC, checked_grid_1d,
     is_nvrtc_header_free_clean, validate_embedded_kernels_metadata,
 };
 pub use launch::{
     BlockRule, GridRule, KERNEL_SIGS, KernelSig, ParamKind, kernel_sig,
     parse_cu_signatures,
+};
+#[cfg(feature = "cuda")]
+pub use moc_gpu::GpuMoc2dEngine;
+pub use moc_gpu::{
+    MOC_SWEEP_BLOCK_SIZE, MOC_SWEEP_KERNEL_NAME, MocGpuConfig, MocSweepBatchOutput,
+    moc_sweep_ray_batch_cpu_ref,
 };
 pub use nvrtc_cache::PtxDiskCache;
 pub use operators::{CudaDepletionEngine, CudaNeutronicsOperator, CudaSubchannelTh};
@@ -111,26 +119,37 @@ pub const DEFAULT_GPU_VRAM_CAP_BYTES: usize = 6 * 1024 * 1024 * 1024;
 
 // - enumerations section                                                             - //
 
-/// Locked M8b GPU within-group neutronics storage and solver architecture.
+/// GPU within-group neutronics storage and solver architecture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GpuNeutronicsStrategy {
-    /// Primary M8b baseline: stream 1 group at a time using a reusable `i32` BSR buffer + `f32`
+    /// Primary baseline: stream 1 group at a time using a reusable `i32` BSR buffer + `f32`
     /// within-group preconditioner + lean Krylov + `1G`/`2G` CMFD acceleration.
     SingleGroupReusableBsrSp3Cmfd,
     /// Matrix-free face-based `SP3` `SpMV` reading cell cross sections directly from GPU `SoA` buffers.
     MatrixFreeFaceSp3Cmfd,
-    /// Level 2 Trigonal-Z NEM response-matrix / `D_hat` outer sweep with `1G`/`2G` CMFD.
+    /// Trigonal-Z NEM response-matrix / `D_hat` outer sweep with `1G`/`2G` CMFD.
     TrigonalNemOuterCmfd,
 }
 
 // - structures section                                                               - //
 
-/// Runtime GPU execution parameters carrying the M8c `batch_size` warp-batching stride hook.
+/// Runtime GPU execution parameters carrying the multi-replica `batch_size` warp-batching hook.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::GpuRunConfig;
+///
+/// let mut cfg = GpuRunConfig::default();
+/// assert!(cfg.validate().is_ok());
+/// cfg.batch_size = 0;
+/// assert!(cfg.validate().is_err());
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GpuRunConfig {
     /// Neutronics GPU memory & operator strategy.
     pub strategy: GpuNeutronicsStrategy,
-    /// Simultaneous core replica count (`1` for M8b single-core, `B <= 64` for M8c BEPU/sweeps).
+    /// Simultaneous core replica count (`1` for single-core execution, `B <= 64` for batched BEPU/sweeps).
     pub batch_size: usize,
     /// Store/apply within-group preconditioner in FP32 while keeping outer vectors in strict FP64.
     pub precond_f32: bool,
@@ -181,6 +200,21 @@ impl GpuRunConfig {
 
 /// Estimates working-set VRAM `[bytes]` for multi-group flux + Krylov basis + operator matrices
 /// under the chosen [`GpuNeutronicsStrategy`].
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::{
+///     DEFAULT_GPU_VRAM_CAP_BYTES, GpuRunConfig, estimate_core_vram_bytes,
+/// };
+/// use atome_data::GpuBufferLayout;
+///
+/// let layout = GpuBufferLayout::single_core(33, 220_560, 2)?;
+/// let cfg = GpuRunConfig::default();
+/// let bytes = estimate_core_vram_bytes(&layout, 7 * 220_560, &cfg)?;
+/// assert!(bytes > 0 && bytes < DEFAULT_GPU_VRAM_CAP_BYTES);
+/// # Ok::<(), atome_cuda::CudaError>(())
+/// ```
 ///
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] on integer overflow or invalid configuration.

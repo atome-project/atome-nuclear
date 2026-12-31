@@ -144,6 +144,7 @@ run_cmd() {
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/common.sh
 source "${SCRIPT_DIR}/lib/common.sh"
+atome_enable_err_trap
 
 if [[ -n "${BUNDLE_DIR}" ]]; then
   BUNDLE_DIR="$(atome_abs_path "${BUNDLE_DIR}")"

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Milestone 7b Verification Tests: 1-Group and 2-Group odCMFD Acceleration
+//! 1-Group and 2-Group `odCMFD` Acceleration Verification Tests:
 //!
 //! - Exact fixed-point preservation & external face-current (`face_j0`) equivalence;
 //! - 2-group 3D Hex-Z heterogeneous core (7-hex and 307-hex): 1G-CMFD vs Wielandt
@@ -32,6 +32,8 @@ use atome_neutronics::{
     condense_cmfd_operator, solve_adjoint_cmfd, solve_adjoint_cmfd_resident,
     solve_eigenvalue_cmfd, solve_eigenvalue_cmfd_resident, wielandt_solve,
 };
+
+// - tests section                                                                    - //
 
 fn dense_to_csr(ng: usize, dense: &[f64]) -> CsrMatrixF64 {
     let mut indptr = Vec::with_capacity(ng + 1);
@@ -2165,7 +2167,7 @@ fn resident_cmfd_cell_level_matches_cpu_cmfd() {
     }
 }
 
-// ---- Generic Wielandt solve (the algorithm the GPU backend runs) --------------------------------
+// - generic wielandt solve section                                                   - //
 
 /// The Wielandt test operators: the resident cores (with and without upscatter), the 19-hex core
 /// in `P1` and a 33-group ECCO-33 core, each with its eigen configuration.

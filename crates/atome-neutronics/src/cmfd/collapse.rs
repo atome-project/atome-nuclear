@@ -59,7 +59,7 @@ impl CellCollapseBuffers {
     }
 }
 
-// - functions section                                                                - //
+// - flux transpose section                                                           - //
 
 /// Transposes group-major flux slice `[g * dof_g + ...]` into cell-major `p0_cell`/`p0h_cell`
 /// (`[loc_i * ng + g]`) for a contiguous cell chunk.
@@ -213,7 +213,7 @@ type Collapse2gXsOut<'a> = (
     &'a mut [f64],
 );
 
-// - functions section                                                                - //
+// - cell collapse section                                                            - //
 
 pub(super) fn collapse_cell_1g_into(
     cache: &CmfdMeshCache,
@@ -630,7 +630,7 @@ pub(super) fn compute_interior_aj(
     };
     let p_own = &p0h[iface.owner * ng + gs..iface.owner * ng + ge];
     let p_nei = &p0h[iface.neighbor * ng + gs..iface.neighbor * ng + ge];
-    let tau_f = &cache.fine_tau0_fm[int_idx * ng + gs..int_idx * ng + ge];
+    let tau_f = &cache.fine_tau0_slice()[int_idx * ng + gs..int_idx * ng + ge];
     let (t4, t_rem) = tau_f.as_chunks::<4>();
     let (o4, o_rem) = p_own.as_chunks::<4>();
     let (n4, n_rem) = p_nei.as_chunks::<4>();
@@ -708,7 +708,91 @@ pub(super) fn assemble_coarse_group_within_into(
     face_j0: Option<&[f64]>,
     aj_int: &mut [f64],
     values: &mut [f64],
+    face_diag_out: Option<(&mut [f64], &mut [f64], &mut [f64])>,
+) {
+    assemble_coarse_group_within_with_scratch(
+        cache,
+        bufs,
+        phi,
+        c,
+        gs_ge,
+        gc,
+        od_damping,
+        face_j0,
+        aj_int,
+        values,
+        face_diag_out,
+        None,
+    );
+}
+
+/// Computes `(tau_c, d_hat)` for one interior coarse face.
+#[inline]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "pure per-face coupling helper shared by serial and parallel assembly paths"
+)]
+fn interior_face_coupling(
+    bufs: &CellCollapseBuffers,
+    iface: &InteriorFaceSlot,
+    aj: f64,
+    c: usize,
+    gc: usize,
+    c_cell_off: usize,
+    od_damping: f64,
+    safe_phi_floor: f64,
+) -> (f64, f64) {
+    let phi_i = bufs.phi_c_pos[c_cell_off + iface.owner];
+    let phi_j = bufs.phi_c_pos[c_cell_off + iface.neighbor];
+    let d_i = bufs.d_coarse[iface.owner * gc + c];
+    let d_j = bufs.d_coarse[iface.neighbor * gc + c];
+    let h_f = iface.d_own + iface.d_nei;
+    let d_od_i = if od_damping > 0.0 {
+        d_i + 0.25 * od_damping * h_f
+    } else {
+        d_i
+    };
+    let d_od_j = if od_damping > 0.0 {
+        d_j + 0.25 * od_damping * h_f
+    } else {
+        d_j
+    };
+    let tau_raw = iface.area / (iface.d_own / d_od_i + iface.d_nei / d_od_j);
+    let raw_d_hat = (tau_raw * (phi_i - phi_j) - aj) / (phi_i + phi_j);
+    // `C31`: beyond `|d_hat| <= tau` switch to the current-consistent upwind pair so the coarse
+    // operator stays an M-matrix (the floor-guarded clamp keeps its own band).
+    if phi_i < safe_phi_floor || phi_j < safe_phi_floor {
+        (
+            tau_raw,
+            atome_nuclear_kernel::nodal::nodal_d_hat_clamp_f64(raw_d_hat, tau_raw, 0.95)
+                .unwrap_or_else(|_| raw_d_hat.clamp(-0.95 * tau_raw, 0.95 * tau_raw)),
+        )
+    } else {
+        consistent_face_coupling_f64(tau_raw, raw_d_hat, aj, phi_i, phi_j)
+    }
+}
+
+/// Variant of [`assemble_coarse_group_within_into`] that optionally parallelizes per-face
+/// `(tau_c, d_hat)` math into caller-owned `face_couplings` before applying the exact sequential
+/// CSR scatter loop (100% bitwise identical to serial assembly).
+#[allow(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "internal zero-allocation per-coarse-group CSR assembly with optional parallel scratch"
+)]
+pub(super) fn assemble_coarse_group_within_with_scratch(
+    cache: &CmfdMeshCache,
+    bufs: &CellCollapseBuffers,
+    phi: &[f64],
+    c: usize,
+    gs_ge: (usize, usize),
+    gc: usize,
+    od_damping: f64,
+    face_j0: Option<&[f64]>,
+    aj_int: &mut [f64],
+    values: &mut [f64],
     mut face_diag_out: Option<(&mut [f64], &mut [f64], &mut [f64])>,
+    face_couplings: Option<&mut Vec<(f64, f64)>>,
 ) {
     let nc = cache.n_cells;
     let nf = cache.n_faces;
@@ -758,51 +842,71 @@ pub(super) fn assemble_coarse_group_within_into(
             });
     }
 
-    for (int_idx, iface) in cache.interior_faces.iter().enumerate() {
-        let aj = if par_aj {
-            aj_int[int_idx]
-        } else {
-            compute_interior_aj(cache, bufs, int_idx, iface, gs, ge, face_j0)
-        };
-        let phi_i = bufs.phi_c_pos[c_cell_off + iface.owner];
-        let phi_j = bufs.phi_c_pos[c_cell_off + iface.neighbor];
-        let d_i = bufs.d_coarse[iface.owner * gc + c];
-        let d_j = bufs.d_coarse[iface.neighbor * gc + c];
-        let h_f = iface.d_own + iface.d_nei;
-        let d_od_i = if od_damping > 0.0 {
-            d_i + 0.25 * od_damping * h_f
-        } else {
-            d_i
-        };
-        let d_od_j = if od_damping > 0.0 {
-            d_j + 0.25 * od_damping * h_f
-        } else {
-            d_j
-        };
-        let tau_raw = iface.area / (iface.d_own / d_od_i + iface.d_nei / d_od_j);
-        let raw_d_hat = (tau_raw * (phi_i - phi_j) - aj) / (phi_i + phi_j);
-        // `C31`: beyond `|d_hat| <= tau` switch to the current-consistent upwind pair so the coarse
-        // operator stays an M-matrix (the floor-guarded clamp keeps its own band).
-        let (tau_c, d_hat) = if phi_i < safe_phi_floor || phi_j < safe_phi_floor {
-            (
-                tau_raw,
-                atome_nuclear_kernel::nodal::nodal_d_hat_clamp_f64(
-                    raw_d_hat, tau_raw, 0.95,
-                )
-                .unwrap_or_else(|_| raw_d_hat.clamp(-0.95 * tau_raw, 0.95 * tau_raw)),
-            )
-        } else {
-            consistent_face_coupling_f64(tau_raw, raw_d_hat, aj, phi_i, phi_j)
-        };
-
-        if let Some((tau_faces, d_hat_faces, _)) = &mut face_diag_out {
-            tau_faces[c_face_off + iface.f_idx] = tau_c;
-            d_hat_faces[c_face_off + iface.f_idx] = d_hat;
+    let use_par_couplings = face_diag_out.is_none()
+        && cache.interior_faces.len() >= 16_384
+        && rayon::current_thread_index().is_none()
+        && face_couplings.is_some();
+    if use_par_couplings && let Some(fc) = face_couplings {
+        let n_int = cache.interior_faces.len();
+        if fc.len() != n_int {
+            fc.resize(n_int, (0.0, 0.0));
         }
-        values[iface.k_ii] += tau_c - d_hat;
-        values[iface.k_jj] += tau_c + d_hat;
-        values[iface.k_ij] -= tau_c + d_hat;
-        values[iface.k_ji] -= tau_c - d_hat;
+        let aj_slice: &[f64] = aj_int;
+        fc.par_iter_mut()
+            .zip(cache.interior_faces.par_iter())
+            .enumerate()
+            .with_min_len(1024)
+            .for_each(|(int_idx, (out, iface))| {
+                let aj = if par_aj {
+                    aj_slice[int_idx]
+                } else {
+                    compute_interior_aj(cache, bufs, int_idx, iface, gs, ge, face_j0)
+                };
+                *out = interior_face_coupling(
+                    bufs,
+                    iface,
+                    aj,
+                    c,
+                    gc,
+                    c_cell_off,
+                    od_damping,
+                    safe_phi_floor,
+                );
+            });
+        // Exact sequential scatter preserves bit-identical IEEE-754 summation order.
+        for (iface, &(tau_c, d_hat)) in cache.interior_faces.iter().zip(fc.iter()) {
+            values[iface.k_ii] += tau_c - d_hat;
+            values[iface.k_jj] += tau_c + d_hat;
+            values[iface.k_ij] -= tau_c + d_hat;
+            values[iface.k_ji] -= tau_c - d_hat;
+        }
+    } else {
+        for (int_idx, iface) in cache.interior_faces.iter().enumerate() {
+            let aj = if par_aj {
+                aj_int[int_idx]
+            } else {
+                compute_interior_aj(cache, bufs, int_idx, iface, gs, ge, face_j0)
+            };
+            let (tau_c, d_hat) = interior_face_coupling(
+                bufs,
+                iface,
+                aj,
+                c,
+                gc,
+                c_cell_off,
+                od_damping,
+                safe_phi_floor,
+            );
+
+            if let Some((tau_faces, d_hat_faces, _)) = &mut face_diag_out {
+                tau_faces[c_face_off + iface.f_idx] = tau_c;
+                d_hat_faces[c_face_off + iface.f_idx] = d_hat;
+            }
+            values[iface.k_ii] += tau_c - d_hat;
+            values[iface.k_jj] += tau_c + d_hat;
+            values[iface.k_ij] -= tau_c + d_hat;
+            values[iface.k_ji] -= tau_c - d_hat;
+        }
     }
 
     for bface in &*cache.boundary_faces {

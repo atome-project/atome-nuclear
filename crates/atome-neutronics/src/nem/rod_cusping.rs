@@ -15,7 +15,7 @@ use atome_mesh::{FaceKind, GeometryEngine};
 use super::topo::unit_normal;
 use crate::NeutronicsError;
 
-// === Bilinear Flux-Weighted Rod-Cusping Macro-XS Blending ===
+// - bilinear flux-weighted rod-cusping macro-xs blending                             - //
 
 /// Extracts physical scalar flux `phi_0` in `[g * nc + cell]` layout from either a `P1`
 /// (`nc * ng`) or `SP3` (`2 * nc * ng`) [`FluxVec`].

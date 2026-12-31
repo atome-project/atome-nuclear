@@ -2,6 +2,8 @@
 
 //! Build script compiling the C `libhdf5` FFI shim for `atome-io`.
 
+// - build script section                                                             - //
+
 fn main() {
     if std::env::var_os("DOCS_RS").is_some() {
         return;

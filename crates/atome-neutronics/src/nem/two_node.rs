@@ -7,7 +7,7 @@ use atome_nuclear_kernel::marshak::{b11_f64, b12_f64, b21_f64, b22_f64};
 
 use crate::NeutronicsError;
 
-// - structures section                                                               - //
+// - eigenmode structures section                                                     - //
 
 /// Analytical 1D SP3 2x2 eigendecomposition `A = T * diag(lambda0_sq, lambda2_sq) * T^{-1}`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,7 +26,7 @@ pub struct Sp3EigenModes {
     pub t_inv: [f64; 4],
 }
 
-// - functions section                                                                - //
+// - eigenmode solvers section                                                        - //
 
 /// Analytically diagonalizes the 1D SP3 2x2 operator
 /// `A = [[Sig_r/D0, -2*Sig_r/D0], [-2*Sig_r/(5*D2), (4*Sig_r/5 + Sig_t2)/D2]]`
@@ -104,7 +104,7 @@ pub fn sp3_1d_eigen_modes(
     })
 }
 
-// - structures section                                                               - //
+// - node 1d structure section                                                        - //
 
 /// Single-node 1D SP3 data along a face-normal direction `xi in [-d_cm, +d_cm]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -144,7 +144,7 @@ pub struct TwoNodeSp3Current {
     pub phi2_f: f64,
 }
 
-// - functions section                                                                - //
+// - hyperbolic basis section                                                         - //
 
 /// Overflow-free evaluation of `(beta0, alpha0, alpha2)` for dimensionless root `kappa = lambda * d`:
 /// - `beta0(k) = k * coth(k)`
@@ -204,7 +204,7 @@ pub(super) fn solve_2x2(
     ])
 }
 
-// - structures section                                                               - //
+// - interface matrices section                                                       - //
 
 /// Assembled 1D `SP3` interface data for one node side: surface conductance `K` `[1/cm]`
 /// (`k_mat`) plus homogeneous (`k_e`) and particular (`d_t_g`) current terms.
@@ -238,7 +238,7 @@ pub(super) struct NodeStatics {
     pub(super) d2_sq: f64,
 }
 
-// - functions section                                                                - //
+// - matrix algebra helpers section                                                   - //
 
 /// Multiplies two `2x2` matrices stored as row arrays `[[a00, a01], [a10, a11]]`.
 #[inline]
@@ -353,7 +353,7 @@ pub(super) fn node_statics(
     })
 }
 
-// - structures section                                                               - //
+// - fast node statics section                                                        - //
 
 /// Compact flux-independent SP3 node interface coefficients (`176 B` vs `352 B` [`NodeStatics`]),
 /// holding only the fields accessed in the hot `D_hat` update loop for 2x higher L1 cache density.
@@ -384,7 +384,7 @@ impl From<NodeStatics> for FastNodeStatics {
     }
 }
 
-// - functions section                                                                - //
+// - two node solvers section                                                         - //
 
 /// Evaluates the transverse-leakage-independent part of `v = K e - D T g_+` directly from
 /// precomputed [`FastNodeStatics`].
@@ -682,6 +682,84 @@ pub(super) fn two_node_from_interfaces(
     })
 }
 
+/// Solves the coupled 1D SP3 Helmholtz ODEs across an interior face `(owner -> neighbor)`
+/// with Smith (1986) Generalized Equivalence Theory assembly discontinuity factors
+/// `(f_owner, f_neighbor)`: enforces `f_owner * phi0_hat_own^s = f_neighbor * phi0_hat_nei^s =
+/// phi0_tilde^s`, continuous `phi2_own^s = phi2_nei^s = phi2_s`, and continuous `(J0, J2)`:
+///
+/// `(K_own * F_i^{-1} + K_nei * F_j^{-1}) * phi_tilde^s = v_own + v_nei`,
+/// `J = v_own - K_own * F_i^{-1} * phi_tilde^s`, where `F_i = diag(f_i, 1)`, `F_j = diag(f_j, 1)`.
+///
+/// When `f_owner == 1.0 && f_neighbor == 1.0`, this delegates directly to
+/// [`solve_two_node_sp3_current`].
+///
+/// # Errors
+/// Returns [`NeutronicsError`] if nodal metrics/cross sections or discontinuity factors fail
+/// domain checks or the interface matrix is singular.
+#[expect(
+    clippy::float_cmp,
+    reason = "exact unity ADF delegates directly to bit-identical continuous-flux path"
+)]
+pub fn solve_two_node_sp3_current_with_adf(
+    owner: &NemNode1d,
+    neighbor: &NemNode1d,
+    f_owner: f64,
+    f_neighbor: f64,
+) -> Result<TwoNodeSp3Current, NeutronicsError> {
+    if !f_owner.is_finite()
+        || f_owner <= 0.0
+        || !f_neighbor.is_finite()
+        || f_neighbor <= 0.0
+    {
+        return Err(NeutronicsError::InvalidInput(format!(
+            "invalid two-node ADF factors (f_owner={f_owner}, f_neighbor={f_neighbor})"
+        )));
+    }
+    if f_owner == 1.0 && f_neighbor == 1.0 {
+        return solve_two_node_sp3_current(owner, neighbor);
+    }
+    let m_own = build_node_interface_matrices(owner, true)?;
+    let m_nei = build_node_interface_matrices(neighbor, false)?;
+    two_node_from_interfaces_with_adf(&m_own, &m_nei, f_owner, f_neighbor)
+}
+
+/// Interface GET flux continuity and owner-side currents with `F_i = diag(f_i, 1)` and
+/// `F_j = diag(f_j, 1)`.
+pub(super) fn two_node_from_interfaces_with_adf(
+    m_own: &NodeInterfaceMatrices,
+    m_nei: &NodeInterfaceMatrices,
+    f_owner: f64,
+    f_neighbor: f64,
+) -> Result<TwoNodeSp3Current, NeutronicsError> {
+    let inv_fo = 1.0 / f_owner;
+    let inv_fn = 1.0 / f_neighbor;
+    let k_o_fi = [
+        [m_own.k_mat[0][0] * inv_fo, m_own.k_mat[0][1]],
+        [m_own.k_mat[1][0] * inv_fo, m_own.k_mat[1][1]],
+    ];
+    let k_n_fj = [
+        [m_nei.k_mat[0][0] * inv_fn, m_nei.k_mat[0][1]],
+        [m_nei.k_mat[1][0] * inv_fn, m_nei.k_mat[1][1]],
+    ];
+    let lhs = [
+        [k_o_fi[0][0] + k_n_fj[0][0], k_o_fi[0][1] + k_n_fj[0][1]],
+        [k_o_fi[1][0] + k_n_fj[1][0], k_o_fi[1][1] + k_n_fj[1][1]],
+    ];
+    let v_own = [m_own.k_e[0] - m_own.d_t_g[0], m_own.k_e[1] - m_own.d_t_g[1]];
+    let v_nei = [m_nei.k_e[0] + m_nei.d_t_g[0], m_nei.k_e[1] + m_nei.d_t_g[1]];
+    let rhs = [v_own[0] + v_nei[0], v_own[1] + v_nei[1]];
+    let phi_tilde = solve_2x2(lhs, rhs)?;
+    let j0 = v_own[0] - (k_o_fi[0][0] * phi_tilde[0] + k_o_fi[0][1] * phi_tilde[1]);
+    let j2 = v_own[1] - (k_o_fi[1][0] * phi_tilde[0] + k_o_fi[1][1] * phi_tilde[1]);
+
+    Ok(TwoNodeSp3Current {
+        j0,
+        j2,
+        phi0_hat_f: phi_tilde[0],
+        phi2_f: phi_tilde[1],
+    })
+}
+
 /// Solves the 1D SP3 Helmholtz ODE on an external boundary node `owner` subject to the exact
 /// Marshak SP3 boundary condition (`atome_nuclear_kernel::marshak`) or homogeneous Dirichlet condition.
 ///
@@ -820,6 +898,37 @@ pub(super) fn solve_two_node_p1_current(
         j0,
         j2: 0.0,
         phi0_hat_f: phi_f,
+        phi2_f: 0.0,
+    }
+}
+
+/// Solves the coupled 1D `P1` diffusion equation across an interior face with Smith (1986) GET
+/// discontinuity factors `(f_owner, f_neighbor)`:
+/// `(k_o / f_owner + k_n / f_neighbor) * phi_tilde = v_own + v_nei`,
+/// `j0 = v_own - (k_o / f_owner) * phi_tilde`.
+#[expect(
+    clippy::float_cmp,
+    reason = "exact unity ADF delegates directly to bit-identical continuous-flux path"
+)]
+pub(super) fn solve_two_node_p1_current_with_adf(
+    owner: &NemNode1d,
+    neighbor: &NemNode1d,
+    f_owner: f64,
+    f_neighbor: f64,
+) -> TwoNodeSp3Current {
+    if f_owner == 1.0 && f_neighbor == 1.0 {
+        return solve_two_node_p1_current(owner, neighbor);
+    }
+    let (k_o, ke_o, dg_o) = build_node_p1_scalar(owner, true);
+    let (k_n, ke_n, dg_n) = build_node_p1_scalar(neighbor, false);
+    let ko_fi = k_o / f_owner;
+    let kn_fj = k_n / f_neighbor;
+    let phi_tilde = (ke_o + ke_n - dg_o + dg_n) / (ko_fi + kn_fj);
+    let j0 = ke_o - ko_fi * phi_tilde - dg_o;
+    TwoNodeSp3Current {
+        j0,
+        j2: 0.0,
+        phi0_hat_f: phi_tilde,
         phi2_f: 0.0,
     }
 }

@@ -1,9 +1,9 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 147 0 147 45 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 156 0 156 45 *)
 
 let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
-let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 143 4 145 59
-let%span sbateman'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 128 8 128 56
-let%span sbateman'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 136 8 136 57
+let%span sbateman = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 152 4 154 59
+let%span sbateman'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 137 8 137 56
+let%span sbateman'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 145 8 145 57
 
 use real.Real
 
@@ -11,10 +11,10 @@ predicate ge_log_Real [@inline:trivial] (self: Real.real) (other: Real.real) = [
 
 meta "rewrite_def" predicate ge_log_Real
 
-function clamp_nonneg_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 126 0 126 41] (x: Real.real) : Real.real
+function clamp_nonneg_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 135 0 135 41] (x: Real.real) : Real.real
  = [%#sbateman'0] if ge_log_Real x Real.zero then x else Real.zero
 
-function clamped_loss_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 134 0 134 41] (x: Real.real) : Real.real
+function clamped_loss_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 143 0 143 41] (x: Real.real) : Real.real
  = [%#sbateman'1] if ge_log_Real x Real.zero then Real.zero else Real.(-_) x
 
 meta "compute_max_steps" 1000000
@@ -23,7 +23,7 @@ meta "select_lsinst" "all"
 
 constant x : Real.real
 
-function clamp_nonneg_exact_accounting [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 147 0 147 45] (x: Real.real) : ()
+function clamp_nonneg_exact_accounting [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/bateman.rs" 156 0 156 45] (x: Real.real) : ()
 
 goal vc_clamp_nonneg_exact_accounting:
   [@stop_split] [@expl:clamp_nonneg_exact_accounting ensures] [%#sbateman] ge_log_Real (clamp_nonneg_real x) Real.zero

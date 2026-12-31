@@ -1,0 +1,23 @@
+# Implementation TODO — `atome-nuclear` (`dev/0.2.0` → `M35`)
+
+Open items for **`atome-nuclear`** on branch `dev/0.2.0` (`v0.1.0` tagged on `main` at `f5069d2`).
+
+For technical specs, see [`M20-MULTI-REACTOR-SPEC.md`](M20-MULTI-REACTOR-SPEC.md); for live gates, see [`TESTING-AND-PROMOTION.md`](TESTING-AND-PROMOTION.md); for numeric thresholds, see [`ROADMAP-VALIDATION-THRESHOLDS.md`](ROADMAP-VALIDATION-THRESHOLDS.md).
+
+---
+
+## Completed in `0.2.0`
+
+- **Formal proofs & Layer 3 `opgraph`:** `14` Rocq modules, Creusot + Kani (`55/55` incl. `atome-continuous-mc`), `opgraph/` covering `sp3_bsr_kernels.cu`, `atg_int8_kernels.cu`, `moc_2d_kernels.cu`, `cmfd_resident.cu`, `cram16_batched.cu`, and `subchannel_th.cu`; static `check_faial_drf.sh` across `11/11` `.cu` files (`113/113` `CheckedLaunch`).
+- **Live-GPU certification (NVIDIA L4 `sm_89`):** `234/234` functions `0/0 B` spill, 4-tool `compute-sanitizer` CLEAN, `ATOME_REQUIRE_GPU=1` tests PASS, Pass 2 GPU microbench + NCU counters archived in `atome-results/benchmarks/results_gpu/l4/microbench_v020/`.
+- **Physics tracks (`M20`–`M35`):** thermal upscatter + GMRES, soluble boron search, GET/NEM ADFs, `CoolantEos` (`Water`, `Helium`, `Salt`, `Lead`, `Sodium`), family crates (`atome-pwr`, `atome-htgr`, `atome-msr`), `2D MOC` + `2D/1D`, multi-cycle `180`-nuclide burnup, `plant_loop`, `two_phase`, `core_mechanics`, discrete-adjoint `GPT`/`GLLS`, and persistent GPU `atome-continuous-mc` (`23` entry points).
+- **Error & logging parity:** typed error hierarchies, unified `tracing` on `stderr`, single-boundary CLI error reporting (no duplicate `eprintln!`, no logging propagated errors).
+
+---
+
+## Remaining Open Items
+
+- [ ] Run live **Faial** DRF solver across all `6` core `atome-cuda` `.cu` files on `ghcr.io/atome-project/faial-drf:2026.12` (confirm CI job green).
+- [ ] Confirm live `creusot-replay` CI execution on `ghcr.io/atome-project/creusot-why3:0.16` (closes **Gate 6**).
+- [ ] Optional Blackwell `sm_120` / `A100` delta: record live-GPU real-`JEFF-3.3` CE parity (`atome-continuous-mc` vs OpenMC `0.15.3`) and `--fmad=false` timing deltas alongside L4 Gate 3 results.
+- [ ] After `atome-core 0.2.0` publishes to crates.io, drop the temporary sibling `[patch.crates-io]` fallback in `.github/workflows/ci.yml`.

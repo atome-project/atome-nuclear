@@ -1,16 +1,16 @@
-(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 59 0 59 62 *)
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 70 0 70 62 *)
 
 let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
-let%span sstall = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 54 11 54 52
-let%span sstall'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 55 10 55 50
-let%span sstall'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 56 10 56 89
-let%span sstall'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 57 10 57 87
-let%span sstall'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 58 10 58 50
-let%span sstall'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 48 4 48 38
+let%span sstall = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 65 11 65 52
+let%span sstall'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 66 10 66 50
+let%span sstall'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 67 10 67 89
+let%span sstall'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 68 10 68 87
+let%span sstall'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 69 10 69 50
+let%span sstall'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 59 4 59 38
 
 use int.Int
 
-function record_after [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 47 0 47 64] (best: int) (cycle: int) (renewed: bool) : int
+function record_after [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 58 0 58 64] (best: int) (cycle: int) (renewed: bool) : int
  = [%#sstall'4] if renewed then cycle else best
 
 predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
@@ -27,7 +27,7 @@ constant cycle : int
 
 constant window : int
 
-function no_progress_latency [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 59 0 59 62] (best: int) (cycle: int) (window: int) : ()
+function no_progress_latency [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/stall.rs" 70 0 70 62] (best: int) (cycle: int) (window: int) : ()
 
 goal vc_no_progress_latency: ([%#sstall] 0 <= best /\ best <= cycle /\ 0 <= window)
   -> ([@stop_split] [@expl:no_progress_latency ensures] ([@stop_split] [@expl:no_progress_latency ensures #0] [%#sstall'0] record_after best cycle false

@@ -63,6 +63,18 @@ pub struct SfrSafetyMargins {
 
 /// Evaluates oxide-SFR thermal-hydraulic safety margins against `limits`.
 ///
+/// # Examples
+///
+/// ```
+/// use atome_sfr::{SfrSafetyLimits, evaluate_sfr_safety_margins};
+///
+/// let limits = SfrSafetyLimits::default_oxide_sfr();
+/// let margins = evaluate_sfr_safety_margins(150.0, 900.0, 2200.0, limits)?;
+/// assert!(margins.all_within_limits);
+/// assert!((margins.boiling_margin_k - 140.0).abs() < 1.0e-12);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
 /// # Errors
 /// Returns [`SfrError::InvalidSpec`] if any input temperature or limit is non-finite.
 pub fn evaluate_sfr_safety_margins(

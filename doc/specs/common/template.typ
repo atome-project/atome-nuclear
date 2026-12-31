@@ -255,7 +255,7 @@
     rule
     v(1fr)
     // docs/assets/logo_atome.svg: its square canvas leaves an empty band under the
-    // "Nuclear Simulation" line; the box trims only that band.
+    // "Computational Physics" line; the box trims only that band.
     let logo-w = 15cm
     align(center, box(width: logo-w, height: 0.93 * logo-w, clip: true, image(
       "../assets/logo_atome.svg",

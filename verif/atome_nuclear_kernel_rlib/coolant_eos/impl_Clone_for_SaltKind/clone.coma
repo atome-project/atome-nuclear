@@ -1,0 +1,17 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 340 9 340 26 *)
+
+(* <coolant_eos::SaltKind as std::clone::Clone> *)
+
+use creusot.prelude.Any
+
+type t_SaltKind = Flibe | NafZrf4
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let clone_SaltKind [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/coolant_eos.rs" 340 9 340 26]
+  (self: t_SaltKind) (return (x: t_SaltKind)) = (! bb0
+  [ bb0 = s0 [ s0 = [ &_ret <- self ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: t_SaltKind = Any.any_l () | & self: t_SaltKind = self ])
+  [ return (result: t_SaltKind) -> (! return {result}) ]

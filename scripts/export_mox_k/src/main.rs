@@ -32,6 +32,35 @@ const T_MIN: f64 = 298.15;
 /// Upper temperature bound of the tabulated MOX conductivity domain [K].
 const T_MAX: f64 = 3100.0;
 
+// - errors section                                                                   - //
+
+#[derive(Debug)]
+enum ExportMoxError {
+    Usage(String),
+    Io(String),
+    Validation(String),
+    Format(core::fmt::Error),
+}
+
+impl core::fmt::Display for ExportMoxError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Usage(msg) | Self::Io(msg) | Self::Validation(msg) => f.write_str(msg),
+            Self::Format(err) => write!(f, "format error: {err}"),
+        }
+    }
+}
+
+impl ExportMoxError {
+    fn exit_code(&self) -> ExitCode {
+        match self {
+            Self::Usage(_) => ExitCode::from(2),
+            Self::Validation(_) => ExitCode::from(3),
+            Self::Io(_) | Self::Format(_) => ExitCode::from(1),
+        }
+    }
+}
+
 // - functions section                                                                - //
 
 /// Evaluates the analytic Carbajo (2001) fresh-MOX thermal conductivity correlation
@@ -47,8 +76,12 @@ fn eval_mox_k_analytic(t_k: f64) -> f64 {
 }
 
 /// Decomposes any finite `f64` into exact integer `(m, e)` such that `v == m * 2^e`.
-fn f64_to_exact_dyadic(v: f64) -> (i64, i32) {
-    assert!(v.is_finite(), "expected finite f64, got {v}");
+fn f64_to_exact_dyadic(v: f64) -> Result<(i64, i32), ExportMoxError> {
+    if !v.is_finite() {
+        return Err(ExportMoxError::Validation(format!(
+            "expected finite f64, got {v}"
+        )));
+    }
     let bits = v.to_bits();
     let sign: i64 = if (bits >> 63) != 0 { -1 } else { 1 };
     let exp_bits = ((bits >> 52) & 0x7ff) as i32;
@@ -56,28 +89,33 @@ fn f64_to_exact_dyadic(v: f64) -> (i64, i32) {
     if exp_bits == 0 {
         // Subnormal (or signed zero): fixed exponent -1074 with no implicit leading 1 bit.
         if frac == 0 {
-            return (0, 0);
+            return Ok((0, 0));
         }
-        (sign * (frac as i64), -1074)
+        Ok((sign * (frac as i64), -1074))
     } else {
         // Normal IEEE-754 binary64: restore implicit leading 1 bit and remove bias + 52.
         let mant = ((1_u64 << 52) | frac) as i64;
-        (sign * mant, exp_bits - 1023 - 52)
+        Ok((sign * mant, exp_bits - 1023 - 52))
     }
 }
 
 /// Evaluates `m * 2^e` back to `f64` and verifies exact bit equality (up to `-0.0` vs `+0.0`).
-fn verify_roundtrip(v: f64, m: i64, e: i32) {
+fn verify_roundtrip(v: f64, m: i64, e: i32) -> Result<(), ExportMoxError> {
     if v == 0.0 {
-        assert_eq!(m, 0);
-        return;
+        if m != 0 {
+            return Err(ExportMoxError::Validation(format!(
+                "zero dyadic roundtrip mismatch: m={m}"
+            )));
+        }
+        return Ok(());
     }
     let recon = libm::ldexp(m as f64, e);
-    assert_eq!(
-        v.to_bits(),
-        recon.to_bits(),
-        "dyadic roundtrip mismatch for {v:e}: ({m}, {e}) -> {recon:e}"
-    );
+    if v.to_bits() != recon.to_bits() {
+        return Err(ExportMoxError::Validation(format!(
+            "dyadic roundtrip mismatch for {v:e}: ({m}, {e}) -> {recon:e}"
+        )));
+    }
+    Ok(())
 }
 
 /// Returns the lowercase hexadecimal SHA-256 digest of `bytes`.
@@ -85,7 +123,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut hex = String::with_capacity(64);
     for b in digest {
-        write!(hex, "{b:02x}").expect("write hex byte");
+        let _ = write!(hex, "{b:02x}");
     }
     hex
 }
@@ -143,57 +181,64 @@ fn eval_clenshaw(c: &[f64; DEG_P1], u: f64) -> f64 {
 
 /// Renders the generated `rocq/theories/MoxKCoeffs.v` module containing exact dyadic
 /// `(m, e)` pairs, the SHA-256 digest header, and structural length lemmas.
-fn render_mox_k_v(coeffs: &[[f64; DEG_P1]; N_PANELS], digest: &str) -> String {
+fn render_mox_k_v(
+    coeffs: &[[f64; DEG_P1]; N_PANELS],
+    digest: &str,
+) -> Result<String, ExportMoxError> {
     let mut out = String::new();
-    writeln!(out, "(* SPDX-License-Identifier: MIT *)").unwrap();
-    writeln!(out, "(* GENERATED FILE -- do not edit by hand. *)").unwrap();
+    writeln!(out, "(* SPDX-License-Identifier: MIT *)")
+        .map_err(ExportMoxError::Format)?;
+    writeln!(out, "(* GENERATED FILE -- do not edit by hand. *)")
+        .map_err(ExportMoxError::Format)?;
     writeln!(
         out,
         "(* Source : Carbajo (2001) fresh-MOX Chebyshev table (scripts/export_mox_k) *)"
     )
-    .unwrap();
+    .map_err(ExportMoxError::Format)?;
     writeln!(
         out,
         "(* State  : x_stoich = 0.02, p_porosity = 0.05, bu_gwd_thm = 0.0 *)"
     )
-    .unwrap();
+    .map_err(ExportMoxError::Format)?;
     writeln!(
         out,
         "(* Domain : [298.15, 3100.0] K, 64 uniform panels, degree 9 (10 coeffs/panel) *)"
     )
-    .unwrap();
-    writeln!(out, "(* SHA256 (640 x f64 LE bytes): {digest} *)").unwrap();
+    .map_err(ExportMoxError::Format)?;
+    writeln!(out, "(* SHA256 (640 x f64 LE bytes): {digest} *)")
+        .map_err(ExportMoxError::Format)?;
     writeln!(
         out,
         "(* Regenerate via: cargo run --manifest-path scripts/export_mox_k/Cargo.toml *)"
     )
-    .unwrap();
-    writeln!(out).unwrap();
-    writeln!(out, "From Stdlib Require Import Utf8 ZArith List.").unwrap();
-    writeln!(out, "Import ListNotations.").unwrap();
-    writeln!(out, "Open Scope Z_scope.").unwrap();
-    writeln!(out).unwrap();
+    .map_err(ExportMoxError::Format)?;
+    writeln!(out).map_err(ExportMoxError::Format)?;
+    writeln!(out, "From Stdlib Require Import Utf8 ZArith List.")
+        .map_err(ExportMoxError::Format)?;
+    writeln!(out, "Import ListNotations.").map_err(ExportMoxError::Format)?;
+    writeln!(out, "Open Scope Z_scope.").map_err(ExportMoxError::Format)?;
+    writeln!(out).map_err(ExportMoxError::Format)?;
     writeln!(
         out,
         "(* - constants section                                                      - *)"
     )
-    .unwrap();
-    writeln!(out).unwrap();
+    .map_err(ExportMoxError::Format)?;
+    writeln!(out).map_err(ExportMoxError::Format)?;
     writeln!(
         out,
         "(* Exact IEEE-754 binary64 encoding: (m, e) represents m * 2^e bit-for-bit. *)"
     )
-    .unwrap();
+    .map_err(ExportMoxError::Format)?;
     writeln!(
         out,
         "Definition mox_k_panels_dyadic : list (list (Z * Z)) := ["
     )
-    .unwrap();
+    .map_err(ExportMoxError::Format)?;
     for (p, row) in coeffs.iter().enumerate() {
-        write!(out, "  [ ").unwrap();
+        write!(out, "  [ ").map_err(ExportMoxError::Format)?;
         for (k, &v) in row.iter().enumerate() {
-            let (m, e) = f64_to_exact_dyadic(v);
-            verify_roundtrip(v, m, e);
+            let (m, e) = f64_to_exact_dyadic(v)?;
+            verify_roundtrip(v, m, e)?;
             let sep = if k + 1 == DEG_P1 { " " } else { "; " };
             let ms = if m < 0 {
                 format!("({m})")
@@ -205,52 +250,67 @@ fn render_mox_k_v(coeffs: &[[f64; DEG_P1]; N_PANELS], digest: &str) -> String {
             } else {
                 format!("{e}")
             };
-            write!(out, "({ms}, {es}){sep}").unwrap();
+            write!(out, "({ms}, {es}){sep}").map_err(ExportMoxError::Format)?;
         }
         let end = if p + 1 == N_PANELS { " ]" } else { " ];" };
-        writeln!(out, "{end}").unwrap();
+        writeln!(out, "{end}").map_err(ExportMoxError::Format)?;
     }
-    writeln!(out, "].").unwrap();
-    writeln!(out).unwrap();
+    writeln!(out, "].").map_err(ExportMoxError::Format)?;
+    writeln!(out).map_err(ExportMoxError::Format)?;
     writeln!(
         out,
         "(* - lemmas section                                                         - *)"
     )
-    .unwrap();
-    writeln!(out).unwrap();
+    .map_err(ExportMoxError::Format)?;
+    writeln!(out).map_err(ExportMoxError::Format)?;
     writeln!(
         out,
         "(* Structural check: table contains exactly 64 uniform temperature panels. *)"
     )
-    .unwrap();
+    .map_err(ExportMoxError::Format)?;
     writeln!(
         out,
         "Lemma mox_k_coeffs_panel_count : length mox_k_panels_dyadic = 64%nat."
     )
-    .unwrap();
-    writeln!(out, "Proof. reflexivity. Qed.").unwrap();
-    writeln!(out).unwrap();
+    .map_err(ExportMoxError::Format)?;
+    writeln!(out, "Proof. reflexivity. Qed.").map_err(ExportMoxError::Format)?;
+    writeln!(out).map_err(ExportMoxError::Format)?;
     writeln!(
         out,
         "(* Structural check: every panel contains degree-9 + 1 = 10 coefficients. *)"
     )
-    .unwrap();
-    writeln!(out, "Lemma mox_k_coeffs_all_len10 :").unwrap();
+    .map_err(ExportMoxError::Format)?;
+    writeln!(out, "Lemma mox_k_coeffs_all_len10 :").map_err(ExportMoxError::Format)?;
     writeln!(
         out,
         "  Forall (λ row, length row = 10%nat) mox_k_panels_dyadic."
     )
-    .unwrap();
-    writeln!(out, "Proof. repeat constructor. Qed.").unwrap();
-    out
+    .map_err(ExportMoxError::Format)?;
+    writeln!(out, "Proof. repeat constructor. Qed.").map_err(ExportMoxError::Format)?;
+    Ok(out)
 }
 
 // - main section                                                                     - //
 
-/// Builds and cross-checks the 64x10 coefficient table against [`eval_mox_k_analytic`],
-/// then either checks `rocq/theories/MoxKCoeffs.v` for drift (`--check`) or rewrites it.
-fn main() -> ExitCode {
-    let check_only = std::env::args().skip(1).any(|arg| arg == "--check");
+fn run_export() -> Result<Option<String>, ExportMoxError> {
+    let mut check_only = false;
+    for arg in std::env::args().skip(1) {
+        match arg.as_str() {
+            "--check" => check_only = true,
+            "-h" | "--help" => {
+                return Ok(Some(
+                    "usage: export_mox_k [--check]\n\
+                     Regenerates rocq/theories/MoxKCoeffs.v or checks freshness."
+                        .to_owned(),
+                ));
+            }
+            other => {
+                return Err(ExportMoxError::Usage(format!(
+                    "unknown flag '{other}' (usage: export_mox_k [--check])"
+                )));
+            }
+        }
+    }
     let coeffs = build_coeffs_exact();
 
     // Cross-check Chebyshev Clenshaw evaluation against the analytic correlation.
@@ -264,10 +324,11 @@ fn main() -> ExitCode {
             let u = (2.0 * t - (a + b)) / (b - a);
             let got = eval_clenshaw(seg_coeffs, u);
             let want = eval_mox_k_analytic(t);
-            assert!(
-                (got - want).abs() <= 1.0e-12,
-                "panel {seg} mismatch at T={t}: {got} vs {want}"
-            );
+            if (got - want).abs() > 1.0e-12 {
+                return Err(ExportMoxError::Validation(format!(
+                    "panel {seg} mismatch at T={t}: {got} vs {want}"
+                )));
+            }
         }
     }
 
@@ -278,38 +339,51 @@ fn main() -> ExitCode {
         }
     }
     let digest = sha256_hex(&raw_bytes);
-    let expected = render_mox_k_v(&coeffs, &digest);
+    let expected = render_mox_k_v(&coeffs, &digest)?;
 
     let out_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../rocq/theories/MoxKCoeffs.v");
 
     if check_only {
-        let actual = match fs::read_to_string(&out_path) {
-            Ok(text) => text,
-            Err(err) => {
-                eprintln!("FAIL: cannot read {}: {err}", out_path.display());
-                return ExitCode::FAILURE;
-            }
-        };
+        let actual = fs::read_to_string(&out_path).map_err(|err| {
+            ExportMoxError::Io(format!("cannot read {}: {err}", out_path.display()))
+        })?;
         if actual != expected {
-            eprintln!(
-                "FAIL: {} drifted from Carbajo (2001) generator (expected sha256={digest}); \
+            return Err(ExportMoxError::Validation(format!(
+                "{} drifted from Carbajo (2001) generator (expected sha256={digest}); \
                  regenerate via `cargo run --manifest-path scripts/export_mox_k/Cargo.toml`",
                 out_path.display()
-            );
-            return ExitCode::FAILURE;
+            )));
         }
         println!(
             "PASS: {} is fresh (64 panels x 10 coeffs, sha256={digest})",
             out_path.display()
         );
-        return ExitCode::SUCCESS;
+        return Ok(None);
     }
 
-    fs::write(&out_path, expected).expect("write MoxKCoeffs.v");
+    fs::write(&out_path, expected).map_err(|err| {
+        ExportMoxError::Io(format!("cannot write {}: {err}", out_path.display()))
+    })?;
     println!(
         "Wrote {} (64 panels x 10 coeffs, sha256={digest})",
         out_path.display()
     );
-    ExitCode::SUCCESS
+    Ok(None)
+}
+
+/// Builds and cross-checks the 64x10 coefficient table against [`eval_mox_k_analytic`],
+/// then either checks `rocq/theories/MoxKCoeffs.v` for drift (`--check`) or rewrites it.
+fn main() -> ExitCode {
+    match run_export() {
+        Ok(Some(msg)) => {
+            println!("{msg}");
+            ExitCode::SUCCESS
+        }
+        Ok(None) => ExitCode::SUCCESS,
+        Err(err) => {
+            eprintln!("FAIL: {err}");
+            err.exit_code()
+        }
+    }
 }

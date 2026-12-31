@@ -1,0 +1,28 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 77 0 77 84 *)
+
+let%span sm20_contracts = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 68 11 68 49
+let%span sm20_contracts'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 69 11 69 45
+let%span sm20_contracts'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 70 11 70 47
+let%span sm20_contracts'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 72 4 72 33
+
+use real.Real
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant f_left : Real.real
+
+constant f_right : Real.real
+
+constant f_min : Real.real
+
+constant f_max : Real.real
+
+function adf_ratio_bounded_real [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/m20_contracts.rs" 77 0 77 84] (f_left: Real.real) (f_right: Real.real) (f_min: Real.real) (f_max: Real.real) : ()
+
+goal vc_adf_ratio_bounded_real: ([%#sm20_contracts] Real.(<) Real.zero f_min /\ Real.(<=) f_min f_max)
+  -> ([%#sm20_contracts'0] Real.(<=) f_min f_left /\ Real.(<=) f_left f_max)
+  -> ([%#sm20_contracts'1] Real.(<=) f_min f_right /\ Real.(<=) f_right f_max)
+  -> ([@stop_split] [@expl:adf_ratio_bounded_real ensures] [%#sm20_contracts'2] let ratio = Real.(/) f_left f_right in let lo = Real.(/) f_min f_max in let hi = Real.(/) f_max f_min in Real.(<) Real.zero lo
+  /\ Real.(<=) lo ratio /\ Real.(<=) ratio hi)

@@ -13,8 +13,8 @@ use atome_nuclear_kernel::wielandt::{wielandt_shift_f64, wielandt_shift_raise_f6
 
 use super::operator::{GroupSweepWorkspace, MultiGroupOperator};
 use super::schur::{
-    is_subdiag_nonzero, random_orthogonal_unit, real_schur_qr, schur_frobenius_norm,
-    sort_schur_descending, upper_schur_eigenvector,
+    DenseSq, is_subdiag_nonzero, random_orthogonal_unit_into, real_schur_qr,
+    schur_frobenius_norm, sort_schur_descending, upper_schur_eigenvector,
 };
 use super::{
     EigenConfig, EigenProfile, EigenSolution, EigenSolverKind, KineticsParams,
@@ -27,7 +27,7 @@ use crate::krylov::{
 };
 use crate::sp3::TransportMode;
 
-// - structures section                                                               - //
+// - solver structure section                                                         - //
 
 /// Default Level 1 FVM-SP3 / P1 multi-group criticality & discrete adjoint solver.
 #[derive(Clone, Copy, Debug)]
@@ -38,11 +38,12 @@ pub struct FvmNeutronicsSolver {
     pub config: EigenConfig,
 }
 
-/// Borrowed Arnoldi basis and real Schur `(Q, T)` matrices passed to [`FvmNeutronicsSolver::extract_ritz_solutions`].
+/// Borrowed flat Arnoldi basis and real Schur `(Q, T)` matrices passed to
+/// [`FvmNeutronicsSolver::extract_ritz_solutions`].
 struct SchurContext<'a> {
-    basis: &'a [Vec<f64>],
-    q: &'a [Vec<f64>],
-    t: &'a [Vec<f64>],
+    basis: &'a [f64],
+    q: &'a DenseSq,
+    t: &'a DenseSq,
     t_norm: f64,
 }
 
@@ -52,9 +53,9 @@ struct SchurContext<'a> {
 type WielandtInitState = (Vec<f64>, Vec<f64>, f64, f64, f64, usize);
 
 /// Paired eigenvalue solution and detailed profiling counters.
-pub type ProfiledEigen = (EigenSolution, EigenProfile);
+pub(crate) type ProfiledEigen = (EigenSolution, EigenProfile);
 
-// - structures section                                                               - //
+// - wielandt workspace section                                                       - //
 
 /// Reusable workspace for Wielandt-shifted power iteration and its inner `FGMRES` solves.
 #[derive(Default)]
@@ -185,28 +186,6 @@ impl FvmNeutronicsSolver {
         Ok(())
     }
 
-    fn solve_loss_inv(
-        &self,
-        op: &MultiGroupOperator,
-        adjoint: bool,
-        rhs: &[f64],
-        inner_tol: f64,
-        x_init: Option<&[f64]>,
-        prof: Option<&mut EigenProfile>,
-    ) -> Result<Vec<f64>, NeutronicsError> {
-        op.solve_group_sweep(
-            adjoint,
-            rhs,
-            (
-                inner_tol,
-                self.config.allow_upscatter,
-                self.config.max_inner,
-            ),
-            x_init,
-            prof,
-        )
-    }
-
     #[allow(
         clippy::too_many_arguments,
         reason = "internal zero-allocation group sweep wrapper"
@@ -231,30 +210,6 @@ impl FvmNeutronicsSolver {
             ),
             x_init,
             ws,
-            prof,
-        )
-    }
-
-    /// Computes relative eigenpair residual `||M phi - F phi / k||_2 / ||F phi||_2` (or adjoint).
-    fn eigen_residual(
-        op: &MultiGroupOperator,
-        adjoint: bool,
-        keff: f64,
-        phi: &[f64],
-        prof: &mut Option<&mut EigenProfile>,
-    ) -> Result<f64, NeutronicsError> {
-        let n = op.total_dof();
-        let mut m_phi = vec![0.0_f64; n];
-        let mut f_phi = vec![0.0_f64; n];
-        let mut phi_scratch = Vec::new();
-        Self::eigen_residual_ws(
-            op,
-            adjoint,
-            keff,
-            phi,
-            &mut phi_scratch,
-            &mut m_phi,
-            &mut f_phi,
             prof,
         )
     }
@@ -782,58 +737,77 @@ impl FvmNeutronicsSolver {
         )))
     }
 
-    /// Extends the Arnoldi basis `V_{j+1}` and Hessenberg matrix `H` for operator `M^{-1} F` using
-    /// two-pass classical Gram-Schmidt re-orthogonalization.
+    /// Reusable scratch workspace for restarted Krylov-Schur Arnoldi expansion and Ritz checks.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal zero-allocation Arnoldi basis expansion reuses flat buffers"
+    )]
     fn expand_arnoldi_basis(
         &self,
         op: &MultiGroupOperator,
         adjoint: bool,
         inner_floor: f64,
+        m_sub: usize,
         range: std::ops::Range<usize>,
-        basis_h: (&mut Vec<Vec<f64>>, &mut [Vec<f64>]),
+        basis_h: (&mut [f64], &mut [f64]),
+        ws: (&mut GroupSweepWorkspace, &mut Vec<f64>, &mut Vec<f64>),
         mut prof: Option<&mut EigenProfile>,
     ) -> Result<(), NeutronicsError> {
         let (basis, h) = basis_h;
+        let (sweep_ws, fv, phi_scratch) = ws;
         let n = op.total_dof();
         for j in range {
-            let fv = Self::apply_fiss_timed(op, adjoint, &basis[j], &mut prof)?;
-            let mut w = self.solve_loss_inv(
+            Self::apply_fiss_timed_into(
                 op,
                 adjoint,
-                &fv,
+                &basis[j * n..(j + 1) * n],
+                phi_scratch,
+                fv,
+                &mut prof,
+            )?;
+            self.solve_loss_inv_into(
+                op,
+                adjoint,
+                fv,
                 inner_floor,
                 None,
+                sweep_ws,
                 prof.as_deref_mut(),
             )?;
-            let w_norm_init = dot(&w, &w).sqrt();
+            let w = &mut sweep_ws.x[..n];
+            let w_norm_init = dot(w, w).sqrt();
             for _pass in 0..2 {
                 for i in 0..=j {
-                    let hij = dot(&w, &basis[i]);
-                    h[i][j] += hij;
-                    for row in 0..n {
-                        w[row] -= hij * basis[i][row];
+                    let bi = &basis[i * n..(i + 1) * n];
+                    let hij = dot(w, bi);
+                    h[i * m_sub + j] += hij;
+                    for (w_row, &b_row) in w.iter_mut().zip(bi.iter()) {
+                        *w_row -= hij * b_row;
                     }
                 }
             }
-            let h_next = dot(&w, &w).sqrt();
-            let v_next = if h_next > 1.0e-13 * w_norm_init.max(1.0e-30) {
-                h[j + 1][j] = h_next;
+            let h_next = dot(w, w).sqrt();
+            let (prev_basis, next_tail) = basis.split_at_mut((j + 1) * n);
+            let v_next = &mut next_tail[..n];
+            if h_next > 1.0e-13 * w_norm_init.max(1.0e-30) {
+                h[(j + 1) * m_sub + j] = h_next;
                 let inv = 1.0 / h_next;
-                w.into_iter().map(|wi| wi * inv).collect()
+                for (dst, &wi) in v_next.iter_mut().zip(w.iter()) {
+                    *dst = wi * inv;
+                }
             } else {
-                h[j + 1][j] = 0.0;
-                random_orthogonal_unit(basis, j + 1)
-            };
-            if basis.len() == j + 1 {
-                basis.push(v_next);
-            } else {
-                basis[j + 1] = v_next;
+                h[(j + 1) * m_sub + j] = 0.0;
+                random_orthogonal_unit_into(prev_basis, n, j + 1, v_next);
             }
         }
         Ok(())
     }
 
     /// Extracts the leading `n_modes` converged real Ritz eigenpairs from the sorted real Schur form.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "internal Ritz extraction reuses caller residual scratch buffers"
+    )]
     fn extract_ritz_solutions(
         op: &MultiGroupOperator,
         adjoint: bool,
@@ -841,11 +815,14 @@ impl FvmNeutronicsSolver {
         tol: &EigenTol,
         restart: usize,
         schur: &SchurContext<'_>,
+        res_ws: (&mut Vec<f64>, &mut [f64], &mut [f64]),
     ) -> Result<(Vec<EigenSolution>, bool), NeutronicsError> {
         let (basis, q, t, t_norm) = (schur.basis, schur.q, schur.t, schur.t_norm);
+        let (phi_scratch, m_phi, f_phi) = res_ws;
         let n = op.total_dof();
-        let m_sub = q.len();
+        let m_sub = q.dim();
         let mut solutions = Vec::with_capacity(n_modes);
+        let mut ritz_q = vec![0.0_f64; m_sub];
         let mut all_conv = true;
         let mut idx = 0usize;
 
@@ -854,35 +831,45 @@ impl FvmNeutronicsSolver {
                 idx += 2;
                 continue;
             }
-            let lam = t[idx][idx];
+            let lam = t.get(idx, idx);
             if lam <= 0.0 || !lam.is_finite() {
                 all_conv = false;
                 idx += 1;
                 continue;
             }
             let y = upper_schur_eigenvector(t, idx, t_norm);
-            let mut ritz_q = vec![0.0_f64; m_sub];
-            for r in 0..m_sub {
+            for (r, rq) in ritz_q.iter_mut().enumerate().take(m_sub) {
+                let q_row = q.row(r);
                 let mut sum = 0.0;
                 for c in 0..=idx {
-                    sum += q[r][c] * y[c];
+                    sum += q_row[c] * y[c];
                 }
-                ritz_q[r] = sum;
+                *rq = sum;
             }
             let ritz_norm = dot(&ritz_q, &ritz_q).sqrt().max(1.0e-30);
+            let inv_rn = 1.0 / ritz_norm;
             for v in &mut ritz_q {
-                *v /= ritz_norm;
+                *v *= inv_rn;
             }
 
             let mut phi = vec![0.0_f64; n];
             for (c, &rc) in ritz_q.iter().enumerate() {
-                for row in 0..n {
-                    phi[row] += rc * basis[c][row];
+                let bc = &basis[c * n..(c + 1) * n];
+                for (dst, &b_row) in phi.iter_mut().zip(bc.iter()) {
+                    *dst += rc * b_row;
                 }
             }
             let mut dummy_prof: Option<&mut EigenProfile> = None;
-            let res = match Self::eigen_residual(op, adjoint, lam, &phi, &mut dummy_prof)
-            {
+            let res = match Self::eigen_residual_ws(
+                op,
+                adjoint,
+                lam,
+                &phi,
+                phi_scratch,
+                m_phi,
+                f_phi,
+                &mut dummy_prof,
+            ) {
                 Ok(r) => r,
                 Err(NeutronicsError::NonConverged(_)) => {
                     all_conv = false;
@@ -945,19 +932,27 @@ impl FvmNeutronicsSolver {
             .min(m_sub.saturating_sub(2))
             .max(n_modes);
 
-        let mut v0 = vec![1.0_f64; n];
-        if n_modes > 1 {
-            for (idx, val) in v0.iter_mut().enumerate() {
-                *val += 0.17 * (usize_to_f64((idx * 37 + 11) % 23) - 11.0) / 11.0;
+        let mut basis = vec![0.0_f64; (m_sub + 1) * n];
+        let mut new_basis = vec![0.0_f64; (m_sub + 1) * n];
+        for (idx, val) in basis[..n].iter_mut().enumerate() {
+            let mut v = 1.0_f64;
+            if n_modes > 1 {
+                v += 0.17 * (usize_to_f64((idx * 37 + 11) % 23) - 11.0) / 11.0;
             }
+            *val = v;
         }
-        let v0_norm = dot(&v0, &v0).sqrt();
-        for val in &mut v0 {
-            *val /= v0_norm;
+        let v0_norm = dot(&basis[..n], &basis[..n]).sqrt();
+        let inv_v0 = 1.0 / v0_norm;
+        for val in &mut basis[..n] {
+            *val *= inv_v0;
         }
 
-        let mut basis: Vec<Vec<f64>> = vec![v0];
-        let mut h = vec![vec![0.0_f64; m_sub]; m_sub + 1];
+        let mut h = vec![0.0_f64; (m_sub + 1) * m_sub];
+        let mut sweep_ws = GroupSweepWorkspace::default();
+        let mut fv = vec![0.0_f64; n];
+        let mut phi_scratch = Vec::new();
+        let mut m_phi = vec![0.0_f64; n];
+        let mut f_phi = vec![0.0_f64; n];
         let mut k_start = 0usize;
 
         for restart in 0..self.config.max_outer {
@@ -968,13 +963,14 @@ impl FvmNeutronicsSolver {
                 op,
                 adjoint,
                 tol.inner_floor,
+                m_sub,
                 k_start..m_sub,
                 (&mut basis, &mut h),
+                (&mut sweep_ws, &mut fv, &mut phi_scratch),
                 prof.as_deref_mut(),
             )?;
 
-            let hm: Vec<Vec<f64>> =
-                h[..m_sub].iter().map(|r| r[..m_sub].to_vec()).collect();
+            let hm = DenseSq::from_slice(m_sub, &h[..m_sub * m_sub]);
             let (mut q, mut t) = real_schur_qr(&hm)?;
             sort_schur_descending(&mut q, &mut t);
             let t_norm = schur_frobenius_norm(&t);
@@ -991,6 +987,7 @@ impl FvmNeutronicsSolver {
                     t: &t,
                     t_norm,
                 },
+                (&mut phi_scratch, &mut m_phi, &mut f_phi),
             )?;
             if all_conv && solutions.len() == n_modes {
                 return Ok(solutions);
@@ -1005,30 +1002,31 @@ impl FvmNeutronicsSolver {
                 }
             }
 
-            let mut new_basis = vec![vec![0.0_f64; n]; p];
-            for (col, v) in new_basis.iter_mut().enumerate() {
-                for (row_q, q_row) in q.iter().enumerate().take(m_sub) {
-                    let c_val = q_row[col];
-                    for (v_row, &b_row) in v.iter_mut().zip(&basis[row_q]) {
+            new_basis[..p * n].fill(0.0);
+            for col in 0..p {
+                let dst = &mut new_basis[col * n..(col + 1) * n];
+                for row_q in 0..m_sub {
+                    let c_val = q.get(row_q, col);
+                    let src = &basis[row_q * n..(row_q + 1) * n];
+                    for (v_row, &b_row) in dst.iter_mut().zip(src.iter()) {
                         *v_row += c_val * b_row;
                     }
                 }
             }
-            new_basis.push(std::mem::take(&mut basis[m_sub]));
+            new_basis[p * n..(p + 1) * n]
+                .copy_from_slice(&basis[m_sub * n..(m_sub + 1) * n]);
 
-            let beta_last = h[m_sub][m_sub - 1];
-            h = vec![vec![0.0_f64; m_sub]; m_sub + 1];
+            let beta_last = h[m_sub * m_sub + (m_sub - 1)];
+            h.fill(0.0);
             for r in 0..p {
-                h[r][..p].copy_from_slice(&t[r][..p]);
+                h[r * m_sub..r * m_sub + p].copy_from_slice(&t.row(r)[..p]);
             }
-            h[p][..p].copy_from_slice(
-                &q[m_sub - 1][..p]
-                    .iter()
-                    .map(|&v| beta_last * v)
-                    .collect::<Vec<_>>(),
-            );
+            let q_last = q.row(m_sub - 1);
+            for (dst, &qv) in h[p * m_sub..p * m_sub + p].iter_mut().zip(&q_last[..p]) {
+                *dst = beta_last * qv;
+            }
 
-            basis = new_basis;
+            std::mem::swap(&mut basis, &mut new_basis);
             k_start = p;
         }
 

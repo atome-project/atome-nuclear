@@ -6,7 +6,17 @@
 //! Builds the diagonal loss vector `-(lambda_j + 1e-24 * sum_g sigma_dest[j,g] * phi[g])`,
 //! non-SF decay and spontaneous fission fragment production, neutron transmutation channels, and
 //! induced fission yields with optional `OpenMC`-style cumulative chain reduction and parent-keyed
-//! `LFP` remapping, finalized into canonical `C9` CSR (sorted columns, explicit diagonal).
+//! `LFP` remapping, finalized into canonical Bateman CSR (strictly sorted columns per row,
+//! explicit `(r, r)` diagonal slot, `n_nuc < u32::MAX`, verified by contract `C9`).
+//!
+//! # Memory & Assembly Invariants
+//! - Reverse decay parent lookup uses a flat CSR (`DecayParentsCsr`) rather than `Vec<Vec<_>>`
+//!   so traversal touches one contiguous allocation per burnup step.
+//! - Cumulative yields are flattened into a single contiguous `[n_energies * n_nuc]` slice
+//!   (`FlatCumTable`) rather than one heap vector per incident-energy bin.
+//! - Off-diagonal productions accumulate into flat `u32`/`f64` triplet arrays, pass kernel
+//!   bounds validation, and counting-sort into row-major CSR; triplet arrays are dropped
+//!   immediately after staging and final CSR buffers call `shrink_to_fit()`.
 
 use crate::DepletionError;
 use std::collections::HashMap;
@@ -167,22 +177,58 @@ pub(crate) fn transmutation_sigma_b(
     }
 }
 
-/// Per-row off-diagonal production buffers, diagonal loss rates (`[1/s]`), and triplet indices for
-/// `C9` validation prior to CSR canonicalization.
+/// Flat CSR reverse decay adjacency `parents[daughter] = [(parent_row, br), ...]` over tracked
+/// non-SF (`mode_id != 5`) decay edges for `OpenMC`-style fission-yield chain reduction.
+struct DecayParentsCsr {
+    indptr: Vec<u32>,
+    entries: Vec<(u32, f64)>,
+}
+
+impl DecayParentsCsr {
+    #[inline]
+    fn row(&self, daughter: usize) -> &[(u32, f64)] {
+        let (s, e) = csr_row_range(&self.indptr, daughter);
+        &self.entries[s..e]
+    }
+}
+
+/// Flat contiguous `[n_energies * n_nuc]` cumulative fission yield table avoiding `ne` heap vectors.
+struct FlatCumTable {
+    n_nuc: usize,
+    data: Vec<f64>,
+}
+
+impl FlatCumTable {
+    #[inline]
+    fn row(&self, e: usize) -> &[f64] {
+        let off = e * self.n_nuc;
+        &self.data[off..off + self.n_nuc]
+    }
+
+    #[inline]
+    fn row_mut(&mut self, e: usize) -> &mut [f64] {
+        let off = e * self.n_nuc;
+        &mut self.data[off..off + self.n_nuc]
+    }
+}
+
+/// Flat triplet off-diagonal production buffers and diagonal loss rates (`[1/s]`) for
+/// `C9` validation prior to counting-sort CSR canonicalization.
 struct BatemanTripletAccum {
-    row_entries: Vec<Vec<(u32, f64)>>,
     diag: Vec<f64>,
     triplet_rows: Vec<u32>,
     triplet_cols: Vec<u32>,
+    triplet_vals: Vec<f64>,
 }
 
 impl BatemanTripletAccum {
     fn new(n_nuc: usize) -> Self {
+        let est = n_nuc.saturating_mul(4);
         Self {
-            row_entries: vec![Vec::new(); n_nuc],
             diag: vec![0.0_f64; n_nuc],
-            triplet_rows: Vec::new(),
-            triplet_cols: Vec::new(),
+            triplet_rows: Vec::with_capacity(est),
+            triplet_cols: Vec::with_capacity(est),
+            triplet_vals: Vec::with_capacity(est),
         }
     }
 
@@ -193,24 +239,56 @@ impl BatemanTripletAccum {
         j_u32: u32,
         val: f64,
     ) -> Result<(), DepletionError> {
-        self.row_entries[dst_row].push((j_u32, val));
         self.triplet_rows.push(usize_to_u32(dst_row)?);
         self.triplet_cols.push(j_u32);
+        self.triplet_vals.push(val);
         Ok(())
     }
 }
 
-/// Builds reverse decay adjacency `parents[daughter] = [(parent_row, br), ...]` over tracked
-/// non-SF (`mode_id != 5`) decay edges for `OpenMC`-style fission-yield chain reduction.
+/// Builds flat CSR reverse decay adjacency `parents[daughter] = [(parent_row, br), ...]` over
+/// tracked non-SF (`mode_id != 5`) decay edges for `OpenMC`-style fission-yield chain reduction.
 fn collect_tracked_decay_parents(
     nucs: &[&NuclideData],
     zai_to_row: &HashMap<u32, usize>,
-) -> Vec<Vec<(usize, f64)>> {
-    let mut parents = vec![Vec::new(); nucs.len()];
+) -> Result<DecayParentsCsr, DepletionError> {
+    let n_nuc = nucs.len();
+    let mut counts = vec![0_u32; n_nuc];
+    let mut total = 0_usize;
     for (u, nuc_u) in nucs.iter().enumerate() {
         if nuc_u.decay_lambda_s_inv <= 0.0 {
             continue;
         }
+        let db = &nuc_u.decay_branching;
+        for k in 0..db.mode_id.len() {
+            if db.mode_id[k] != 5
+                && db.branching_ratios[k] > 0.0
+                && let Some(&dst_row) = zai_to_row.get(&db.target_zais[k])
+                && dst_row != u
+            {
+                counts[dst_row] += 1;
+                total += 1;
+            }
+        }
+    }
+    let mut indptr = Vec::with_capacity(n_nuc + 1);
+    let mut write_pos = Vec::with_capacity(n_nuc);
+    let mut acc = 0_usize;
+    for &c in &counts {
+        let p = usize_to_u32(acc)?;
+        indptr.push(p);
+        write_pos.push(acc);
+        acc += u32_to_usize(c);
+    }
+    indptr.push(usize_to_u32(acc)?);
+    drop(counts);
+
+    let mut entries = vec![(0_u32, 0.0_f64); total];
+    for (u, nuc_u) in nucs.iter().enumerate() {
+        if nuc_u.decay_lambda_s_inv <= 0.0 {
+            continue;
+        }
+        let u_u32 = usize_to_u32(u)?;
         let db = &nuc_u.decay_branching;
         for k in 0..db.mode_id.len() {
             let br = db.branching_ratios[k];
@@ -219,11 +297,13 @@ fn collect_tracked_decay_parents(
                 && let Some(&dst_row) = zai_to_row.get(&db.target_zais[k])
                 && dst_row != u
             {
-                parents[dst_row].push((u, br));
+                let pos = write_pos[dst_row];
+                entries[pos] = (u_u32, br);
+                write_pos[dst_row] = pos + 1;
             }
         }
     }
-    parents
+    Ok(DecayParentsCsr { indptr, entries })
 }
 
 /// Shared read-only inputs for per-nuclide Bateman column assembly (shielded XS, group flux
@@ -234,8 +314,8 @@ struct BatemanAsmCtx<'a> {
     group_mid_ev: &'a [f64],
     options: &'a BatemanOptions,
     zai_to_row: &'a HashMap<u32, usize>,
-    tracked_decay_parents: &'a [Vec<(usize, f64)>],
-    cached_cum_by_parent: Option<&'a [Option<Vec<Vec<f64>>>]>,
+    tracked_decay_parents: &'a DecayParentsCsr,
+    cached_cum_by_parent: Option<&'a [Option<FlatCumTable>]>,
 }
 
 /// Emits off-diagonal column-`j` production rates (`[1/s]`) from radioactive decay (excluding
@@ -312,19 +392,22 @@ fn add_decay_sf_and_transmutation(
     Ok(())
 }
 
-/// Builds `[energy_idx][row]` cumulative fission yields for `parent_zai`, propagating yields down
-/// tracked decay edges to daughters that lack direct cumulative entries in the table.
+/// Builds flat `[energy_idx * n_nuc + row]` cumulative fission yields for `parent_zai`,
+/// propagating yields down tracked decay edges to daughters lacking direct cumulative entries.
 fn build_cum_by_row(
     fy: &atome_data::FissionYields,
     parent_zai: u32,
     options: &BatemanOptions,
     zai_to_row: &HashMap<u32, usize>,
-    tracked_decay_parents: &[Vec<(usize, f64)>],
-) -> Vec<Vec<f64>> {
+    tracked_decay_parents: &DecayParentsCsr,
+) -> FlatCumTable {
     let ne = fy.incident_energies_ev.len();
     let ky = fy.product_zais.len();
     let n_nuc = zai_to_row.len();
-    let mut cum_by_row = vec![vec![0.0_f64; n_nuc]; ne];
+    let mut table = FlatCumTable {
+        n_nuc,
+        data: vec![0.0_f64; ne * n_nuc],
+    };
     let mut has_direct_cum = vec![false; n_nuc];
 
     // Seed only unmapped rows so LFP-remapped independent yields never leak into parent-feed
@@ -335,8 +418,8 @@ fn build_cum_by_row(
                 resolve_lfp_target(options, parent_zai, zai_to_row, raw_pz)
         {
             has_direct_cum[row] = true;
-            for (e, row_vec) in cum_by_row.iter_mut().enumerate() {
-                row_vec[row] = fy.cum_yields[e * ky + p];
+            for e in 0..ne {
+                table.row_mut(e)[row] = fy.cum_yields[e * ky + p];
             }
         }
     }
@@ -345,13 +428,15 @@ fn build_cum_by_row(
     for _sweep in 0..n_nuc {
         let mut changed = false;
         for row in 0..n_nuc {
-            if has_direct_cum[row] || tracked_decay_parents[row].is_empty() {
+            let parents = tracked_decay_parents.row(row);
+            if has_direct_cum[row] || parents.is_empty() {
                 continue;
             }
-            for row_vec in &mut cum_by_row {
-                let val: f64 = tracked_decay_parents[row]
+            for e in 0..ne {
+                let row_vec = table.row_mut(e);
+                let val: f64 = parents
                     .iter()
-                    .map(|&(u, br)| br * row_vec[u])
+                    .map(|&(u, br)| br * row_vec[u32_to_usize(u)])
                     .sum();
                 if (val - row_vec[row]).abs() > 1.0e-15 {
                     row_vec[row] = val;
@@ -363,7 +448,7 @@ fn build_cum_by_row(
             break;
         }
     }
-    cum_by_row
+    table
 }
 
 /// Evaluates the effective fission yield for flat table entry `ep_idx = e * ky + p` under
@@ -374,7 +459,7 @@ fn product_effective_yield(
     resolved_pz: u32,
     was_lfp_mapped: bool,
     options: &BatemanOptions,
-    parents: &[(usize, f64)],
+    parents: &[(u32, f64)],
     cum_row_e: &[f64],
 ) -> f64 {
     if was_lfp_mapped {
@@ -395,7 +480,10 @@ fn product_effective_yield(
         // OpenMC-style reduction subtracts production already accounted for by tracked parents.
         let y_cum = fy.cum_yields[ep_idx];
         if y_cum > 0.0 {
-            let parent_feed: f64 = parents.iter().map(|&(u, br)| br * cum_row_e[u]).sum();
+            let parent_feed: f64 = parents
+                .iter()
+                .map(|&(u, br)| br * cum_row_e[u32_to_usize(u)])
+                .sum();
             (y_cum - parent_feed).max(0.0)
         } else {
             fy.indep_yields[ep_idx]
@@ -442,20 +530,19 @@ fn add_induced_fission_yields(
     }
 
     let cum_owned;
-    let cum_by_row: &[Vec<f64>] = if let Some(cached) =
-        ctx.cached_cum_by_parent.and_then(|arr| arr[j].as_deref())
-    {
-        cached
-    } else {
-        cum_owned = build_cum_by_row(
-            fy,
-            nuc.zai,
-            ctx.options,
-            ctx.zai_to_row,
-            ctx.tracked_decay_parents,
-        );
-        &cum_owned
-    };
+    let cum_by_row: &FlatCumTable =
+        if let Some(cached) = ctx.cached_cum_by_parent.and_then(|arr| arr[j].as_ref()) {
+            cached
+        } else {
+            cum_owned = build_cum_by_row(
+                fy,
+                nuc.zai,
+                ctx.options,
+                ctx.zai_to_row,
+                ctx.tracked_decay_parents,
+            );
+            &cum_owned
+        };
     for (p, &raw_pz) in fy.product_zais.iter().enumerate() {
         let Some((dst_row, resolved_pz, was_lfp_mapped)) =
             resolve_lfp_target(ctx.options, nuc.zai, ctx.zai_to_row, raw_pz)
@@ -465,7 +552,7 @@ fn add_induced_fission_yields(
         if dst_row == j {
             continue;
         }
-        let parents = &ctx.tracked_decay_parents[dst_row];
+        let parents = ctx.tracked_decay_parents.row(dst_row);
         if !was_lfp_mapped
             && !is_lfp_zai(resolved_pz)
             && ctx.options.yield_mode == YieldMode::Cumulative
@@ -488,7 +575,7 @@ fn add_induced_fission_yields(
                     was_lfp_mapped,
                     ctx.options,
                     parents,
-                    &cum_by_row[e],
+                    cum_by_row.row(e),
                 )
             })
             .sum();
@@ -499,11 +586,12 @@ fn add_induced_fission_yields(
     Ok(())
 }
 
-/// Validates triplet bounds, injects explicit diagonal slots `(r, r)`, sorts and merges
-/// duplicate columns per row, and returns a `C9`-canonical `CsrMatrixF64`.
+/// Validates triplet bounds, counting-sorts flat triplets by row, drops the triplets immediately,
+/// sorts and merges duplicate columns per row (with explicit `(r, r)` diagonals), and returns a
+/// `C9`-canonical `CsrMatrixF64`.
 fn finalize_bateman_csr(
     n_nuc: usize,
-    mut acc: BatemanTripletAccum,
+    acc: BatemanTripletAccum,
 ) -> Result<CsrMatrixF64, DepletionError> {
     if !validate_bateman_triplets(n_nuc, &acc.triplet_rows, &acc.triplet_cols) {
         return Err(DepletionError::InvalidInput(
@@ -511,17 +599,65 @@ fn finalize_bateman_csr(
         ));
     }
 
-    let mut indptr = Vec::with_capacity(n_nuc + 1);
-    let mut indices = Vec::with_capacity(acc.triplet_rows.len());
-    let mut values = Vec::with_capacity(acc.triplet_rows.len());
+    let mut row_counts = vec![0_usize; n_nuc];
+    for &r in &acc.triplet_rows {
+        row_counts[u32_to_usize(r)] += 1;
+    }
+    let mut row_ptr = Vec::with_capacity(n_nuc + 1);
+    let mut write_pos = Vec::with_capacity(n_nuc);
+    let mut total = 0_usize;
+    for &cnt in &row_counts {
+        row_ptr.push(total);
+        write_pos.push(total);
+        total += cnt;
+    }
+    row_ptr.push(total);
+    drop(row_counts);
 
-    for (r, entries) in acc.row_entries.iter_mut().enumerate() {
+    // Stage flat (col, val) entries grouped by row and immediately release triplet arrays.
+    let mut staged = vec![(0_u32, 0.0_f64); total];
+    for ((&r, &c), &v) in acc
+        .triplet_rows
+        .iter()
+        .zip(&acc.triplet_cols)
+        .zip(&acc.triplet_vals)
+    {
+        let ri = u32_to_usize(r);
+        let pos = write_pos[ri];
+        staged[pos] = (c, v);
+        write_pos[ri] = pos + 1;
+    }
+    let diag = acc.diag;
+    drop(acc.triplet_rows);
+    drop(acc.triplet_cols);
+    drop(acc.triplet_vals);
+    drop(write_pos);
+
+    let mut indptr = Vec::with_capacity(n_nuc + 1);
+    let mut indices = Vec::with_capacity(total);
+    let mut values = Vec::with_capacity(total);
+    let mut row_buf: Vec<(u32, f64)> = Vec::new();
+
+    for (r, &diag_v) in diag.iter().enumerate() {
         let row_start = indices.len();
         indptr.push(usize_to_u32(row_start)?);
-        entries.push((usize_to_u32(r)?, acc.diag[r]));
-        entries.sort_unstable_by_key(|&(col, _)| col);
+        let slice = &staged[row_ptr[r]..row_ptr[r + 1]];
+        row_buf.clear();
+        row_buf.extend_from_slice(slice);
+        // Ensure diagonal is merged at most once even if it was also recorded in triplets.
+        if row_buf.iter().any(|&(c, _)| u32_to_usize(c) == r) {
+            for &mut (c, ref mut v) in &mut row_buf {
+                if u32_to_usize(c) == r {
+                    *v += diag_v;
+                    break;
+                }
+            }
+        } else {
+            row_buf.push((usize_to_u32(r)?, diag_v));
+        }
+        row_buf.sort_unstable_by_key(|&(col, _)| col);
 
-        for &(col, val) in entries.iter() {
+        for &(col, val) in &row_buf {
             if !val.is_finite() {
                 return Err(DepletionError::InvalidInput(format!(
                     "non-finite Bateman entry in row {r}, col {col}"
@@ -538,6 +674,8 @@ fn finalize_bateman_csr(
         }
     }
     indptr.push(usize_to_u32(indices.len())?);
+    indices.shrink_to_fit();
+    values.shrink_to_fit();
 
     if !validate_bateman_csr(n_nuc, &indptr, &indices) {
         return Err(DepletionError::InvalidInput(
@@ -619,7 +757,7 @@ pub fn assemble_bateman_from_micro_xs(
     let group_mid_ev: Vec<f64> = (0..ng)
         .map(|g| (m.energy_bounds_ev[g] * m.energy_bounds_ev[g + 1]).sqrt())
         .collect();
-    let tracked_decay_parents = collect_tracked_decay_parents(&nucs, &zai_to_row);
+    let tracked_decay_parents = collect_tracked_decay_parents(&nucs, &zai_to_row)?;
 
     let ctx = BatemanAsmCtx {
         micro_xs,
@@ -656,6 +794,7 @@ fn assemble_bateman_with_ctx(
         acc.diag[j] = -(nuc.decay_lambda_s_inv + dest_rate);
         acc.triplet_rows.push(j_u32);
         acc.triplet_cols.push(j_u32);
+        acc.triplet_vals.push(0.0_f64);
 
         add_decay_sf_and_transmutation(j, j_u32, nuc, ctx, &mut acc)?;
         add_induced_fission_yields(j, j_u32, nuc, ctx, &mut acc)?;
@@ -666,6 +805,22 @@ fn assemble_bateman_with_ctx(
 
 /// Computes `max_j (|sum_k A_{kj}| / max(|A_{jj}|, 1e-300))` to verify closed-chain atom
 /// conservation (`sum_k A_{kj} == 0`, `ATOME-SPEC-01` Proof P2).
+///
+/// # Examples
+///
+/// ```
+/// use atome_data::CsrMatrixF64;
+/// use atome_depletion::check_closed_chain_column_balance;
+///
+/// let closed = CsrMatrixF64 {
+///     n_rows: 2,
+///     n_cols: 2,
+///     indptr: vec![0, 1, 3],
+///     indices: vec![0, 0, 1],
+///     values: vec![-2.0e-4, 2.0e-4, 0.0],
+/// };
+/// assert_eq!(check_closed_chain_column_balance(&closed), 0.0);
+/// ```
 #[must_use]
 pub fn check_closed_chain_column_balance(csr: &CsrMatrixF64) -> f64 {
     let n = u32_to_usize(csr.n_rows);
@@ -703,8 +858,8 @@ pub struct BundleBatemanBuilder<'a> {
     zai_to_row: HashMap<u32, usize>,
     nucs: Vec<&'a NuclideData>,
     group_mid_ev: Vec<f64>,
-    tracked_decay_parents: Vec<Vec<(usize, f64)>>,
-    cum_by_parent: Vec<Option<Vec<Vec<f64>>>>,
+    tracked_decay_parents: DecayParentsCsr,
+    cum_by_parent: Vec<Option<FlatCumTable>>,
     ones_sph: Vec<f64>,
 }
 
@@ -765,8 +920,8 @@ impl<'a> BundleBatemanBuilder<'a> {
         let group_mid_ev: Vec<f64> = (0..ng)
             .map(|g| (m.energy_bounds_ev[g] * m.energy_bounds_ev[g + 1]).sqrt())
             .collect();
-        let tracked_decay_parents = collect_tracked_decay_parents(&nucs, &zai_to_row);
-        let cum_by_parent: Vec<Option<Vec<Vec<f64>>>> = nucs
+        let tracked_decay_parents = collect_tracked_decay_parents(&nucs, &zai_to_row)?;
+        let mut cum_by_parent: Vec<Option<FlatCumTable>> = nucs
             .iter()
             .map(|nuc| {
                 let fy = &nuc.fission_yields;
@@ -783,6 +938,10 @@ impl<'a> BundleBatemanBuilder<'a> {
                 }
             })
             .collect();
+        cum_by_parent.shrink_to_fit();
+        nucs.shrink_to_fit();
+        let mut group_mid_ev = group_mid_ev;
+        group_mid_ev.shrink_to_fit();
         let ones_sph = vec![1.0_f64; ng];
         let xs_provider = BondarenkoXsProvider::new(bundle);
         Ok(Self {
@@ -864,19 +1023,27 @@ impl<'a> BundleBatemanBuilder<'a> {
             )));
         }
         let reg_idx = self.zone_region_idx[zone_id];
-        let temps_k = vec![temp_k; self.chain_zais.len()];
         let sph_override = if self.options.apply_sph {
             None
         } else {
             Some(self.ones_sph.as_slice())
         };
-        Ok(self.xs_provider.evaluate_cell_shielded_micro_xs(
-            reg_idx,
-            &self.chain_zais,
-            densities,
-            &temps_k,
-            sph_override,
-        )?)
+        thread_local! {
+            static TEMPS_BUF: std::cell::RefCell<Vec<f64>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
+        let n_nuc = self.chain_zais.len();
+        TEMPS_BUF.with(|buf| {
+            let mut temps_k = buf.borrow_mut();
+            temps_k.clear();
+            temps_k.resize(n_nuc, temp_k);
+            Ok(self.xs_provider.evaluate_cell_shielded_micro_xs(
+                reg_idx,
+                &self.chain_zais,
+                densities,
+                &temps_k,
+                sph_override,
+            )?)
+        })
     }
 
     /// Assembles a canonical Bateman [`CsrMatrixF64`] from pre-evaluated `micro_xs` using the

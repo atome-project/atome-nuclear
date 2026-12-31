@@ -1,0 +1,83 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 287 0 287 81 *)
+
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 58 8 58 20
+let%span sord'0 = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span smoc_rays = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 288 19 288 20
+let%span smoc_rays'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 288 38 288 39
+let%span smoc_rays'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 291 24 291 25
+let%span smoc_rays'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 291 12 291 26
+let%span smoc_rays'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 291 12 291 39
+let%span smoc_rays'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 292 20 292 21
+let%span smoc_rays'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 292 16 292 21
+let%span smoc_rays'6 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 293 16 293 26
+let%span smoc_rays'7 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 273 10 280 1
+
+use creusot.int.UInt64
+use creusot.prelude.Any
+use int.ComputerDivision
+use int.Int
+
+type t_Option_usize = None | Some UInt64.t
+
+constant const_MAX: UInt64.t = (18446744073709551615: UInt64.t)
+
+predicate gt_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other < self
+
+meta "rewrite_def" predicate gt_log_Int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord'0] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let moc_track_count_for_pitch [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 287 0 287 81]
+  (pitch_um: UInt64.t) (spacing_um: UInt64.t) (return (x: t_Option_usize)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_7 <- pitch_um = ([%#smoc_rays] (0: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_7 = false} (! bb2) | br1 -> {_7} (! bb4) ] ]
+  | bb2 = s0
+    [ s0 = [ &_9 <- spacing_um = ([%#smoc_rays'0] (0: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_9 = false} (! bb5) | br1 -> {_9} (! bb4) ] ]
+  | bb4 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ]
+  | bb5 = s0
+    [ s0 = UInt64.sub [%#smoc_rays'2] {pitch_um} {[%#smoc_rays'1] (1: UInt64.t)}
+        (fun (_x: UInt64.t) -> [ &_13 <- _x ] s1)
+    | s1 = [ &_15 <- spacing_um ] s2
+    | s2 = [ &_16 <- _15 = ([%#smoc_rays'3] (0: UInt64.t)) ] s3
+    | s3 = {[@expl:division by zero] [%#smoc_rays'3] not _16} s4
+    | s4 = UInt64.div [%#smoc_rays'3] {_13} {_15} (fun (_x: UInt64.t) -> [ &q <- _x ] s5)
+    | s5 = UInt64.add [%#smoc_rays'5] {q} {[%#smoc_rays'4] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &n_u64 <- _x ] s6)
+    | s6 = [ &_22 <- [%#smoc_rays'6] const_MAX ] s7
+    | s7 = [ &_20 <- UInt64.gt n_u64 _22 ] s8
+    | s8 = any [ br0 -> {_20 = false} (! bb8) | br1 -> {_20} (! bb7) ] ]
+  | bb7 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ]
+  | bb8 = s0 [ s0 = [ &_24 <- n_u64 ] s1 | s1 = [ &_ret <- Some _24 ] s2 | s2 = return {_ret} ] ]
+  [ & _ret: t_Option_usize = Any.any_l ()
+  | & pitch_um: UInt64.t = pitch_um
+  | & spacing_um: UInt64.t = spacing_um
+  | & _7: bool = Any.any_l ()
+  | & _9: bool = Any.any_l ()
+  | & q: UInt64.t = Any.any_l ()
+  | & _13: UInt64.t = Any.any_l ()
+  | & _15: UInt64.t = Any.any_l ()
+  | & _16: bool = Any.any_l ()
+  | & n_u64: UInt64.t = Any.any_l ()
+  | & _20: bool = Any.any_l ()
+  | & _22: UInt64.t = Any.any_l ()
+  | & _24: UInt64.t = Any.any_l () ])
+  [ return (result: t_Option_usize) ->
+  {[@stop_split] [@expl:moc_track_count_for_pitch ensures] [%#smoc_rays'7] match result with
+      | Some n -> gt_log_Int (UInt64.t'int pitch_um) 0
+      /\ gt_log_Int (UInt64.t'int spacing_um) 0
+      /\ ge_log_Int (UInt64.t'int n) 1
+      /\ ge_log_Int (UInt64.t'int n * UInt64.t'int spacing_um) (UInt64.t'int pitch_um)
+      /\ (UInt64.t'int n - 1) * UInt64.t'int spacing_um < UInt64.t'int pitch_um
+      | None -> UInt64.t'int pitch_um = 0
+      \/ UInt64.t'int spacing_um = 0
+      \/ gt_log_Int (1
+      + ComputerDivision.div (UInt64.t'int pitch_um - 1) (UInt64.t'int spacing_um)) (UInt64.t'int const_MAX)
+      end}
+    (! return {result}) ]

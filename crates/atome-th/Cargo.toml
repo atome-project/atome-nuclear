@@ -15,7 +15,7 @@ documentation = "https://docs.rs/atome-th"
 readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
-description = "Radial MOX pin TDMA, liquid-sodium channel TH, and Picard AA coupling for Atome"
+description = "Multi-coolant reactor thermal-hydraulics, fuel-pin TDMA, plant-loop, and core-mechanics solver for Atome"
 exclude = [
   "why3find.proofs/",
   "verif/",
@@ -29,8 +29,8 @@ exclude = [
 # runtime
 [dependencies]
 atome-kernel.workspace = true
-atome-nuclear-kernel = { path = "../atome-nuclear-kernel", version = "0.1.0" }
-atome-data = { path = "../atome-data", version = "0.1.0" }
+atome-nuclear-kernel = { path = "../atome-nuclear-kernel", version = "0.2.0" }
+atome-data = { path = "../atome-data", version = "0.2.0" }
 atome-mesh.workspace = true
 rayon = "1.12"
 thiserror.workspace = true
@@ -38,7 +38,7 @@ tracing.workspace = true
 
 # dev
 [dev-dependencies]
-atome-neutronics = { path = "../atome-neutronics", version = "0.1.0" }
+atome-neutronics = { path = "../atome-neutronics", version = "0.2.0" }
 
 
 # - lints section                                                                      - #

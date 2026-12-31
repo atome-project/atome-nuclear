@@ -3,7 +3,7 @@
 
 = Reference Reactor & Modular Physics Architecture <sec:phys-arch>
 
-This chapter establishes the physical scope, validation baseline, spatial domain abstractions, and modular extension points of the *Atome* simulation framework. The continuous conservation laws of Chapters 2 through 6 are written in architecture-independent form. The implementation covers one reactor type, the sodium-cooled fast reactor (SFR), with the French *Superphénix 1* core as its reference; @sec:phys-contract lists which extension points exist in the code and which are formulation only.
+This chapter establishes the physical scope, validation baseline, spatial domain abstractions, and modular extension points of the `v0.2.0` *Atome* simulation ecosystem. The ecosystem spans six decoupled repositories: `atome-core` (physics-agnostic verified numerical, mesh, UQ, and visualization substrate), `atome-mc` (physics-agnostic verified Monte Carlo kernel and CUDA primitives), `atome-ndgen` (standalone OxCaml `5.4.0+ox` nuclear data compiler), `atome-nuclear` (deterministic reactor physics across SFR, PWR, HTGR, and MSR family crates plus continuous-energy nuclear/fusion Monte Carlo in `atome-continuous-mc`), `atome-astro` (relativistic astrophysics and cosmology built atop `atome-mc`), and `atome-results` (study drivers, SHA-256 archived CPU/GPU datasets, and Typst reports). The continuous conservation laws of Chapters 2 through 6 are written in architecture-independent form, anchored on the French *Superphénix 1* SFR as the flagship validation baseline; Chapter 8 extends this to continuous-energy Monte Carlo and D--T fusion, and Chapter 9 adds cosmology and relativistic astrophysics. @sec:phys-contract summarizes which reactor extension points are implemented in `v0.2.0`.
 
 == Superphénix 1 Start-Up Core Baseline <sec:phys-spx>
 
@@ -69,21 +69,21 @@ Every neutronic PDE in Chapter 2 is formulated over an abstract bounded spatial 
 3. *3D Hexagonal-$Z$ ($3"D-Hex-"Z$, $d = 3$):*
    The full three-dimensional core is represented by the product domain $Omega_"HexZ" = Omega_"hex" times [0, H_"tot"]$, partitioned axially into material and burnup planes (active core, axial blankets, plena, and control rod follower zones) with standard 3D Euclidean operators:
    $ grad f = (pdv(f, x), thin pdv(f, y), thin pdv(f, z))^T, quad divg (D grad f) = pdv(, x)(D pdv(f, x)) + pdv(, y)(D pdv(f, y)) + pdv(, z)(D pdv(f, z)). $ <eq:ops-hexz>
-   For Superphénix, $H_"tot" = 200 thin "cm"$ with the five axial zones of @tab:spx-core; withdrawn absorbers park above the active core and a sodium follower fills the vacated length. A 3D Cartesian ($X$-$Y$-$Z$) engine for square-lattice cores would share @eq:ops-hexz; it is not implemented and no milestone schedules it.
+   For Superphénix, $H_"tot" = 200 thin "cm"$ with the five axial zones of @tab:spx-core; withdrawn absorbers park above the active core and a sodium follower fills the vacated length. Structured 3D Cartesian ($X$-$Y$-$Z$) geometry for square-lattice cores is also implemented in `atome-mesh::Xyz3dMesh` (`VTK_HEXAHEDRON` export) alongside conformal explicit Voronoi pin-lattice cutout meshes (`PinCutoutHex2dMesh`, `PinCutoutHexZMesh`).
 
 == Multi-Reactor Extensibility Contract <sec:phys-contract>
 
-The continuous formulation keeps five physical interface points open for other reactor types (@tab:reactor-contract). Only the SFR column is implemented. Some points exist in the code as Rust traits (`GeometryEngine`, `CrossSectionProvider`, `CoolantEos`, `ThermalHydraulicsModel`) with SFR implementations only; the thermal-spectrum and fluid-fuel extensions in the third column are formulation only, and no milestone of the roadmap schedules them.
+The continuous formulation keeps five physical interface points open across reactor families (@tab:reactor-contract). In `v0.2.0`, the SFR stack (`atome-sfr`) serves as the primary full-core validated baseline, while companion reactor-family crates (`atome-pwr`, `atome-htgr`, `atome-msr`), the 3D Cartesian mesh (`atome-mesh::Xyz3dMesh`), and the continuous-energy Monte Carlo engine (`atome-continuous-mc`, Chapter 8) provide thermal-lattice, fluid-fuel, and fusion coverage behind unified traits (`GeometryEngine`, `CrossSectionProvider`, `CoolantEos`, `ThermalHydraulicsModel`).
 
 #figure(
   table(
     columns: (1.1fr, 1.5fr, 1.4fr),
-    [*Physical Hook*], [*Superphénix SFR Baseline (implemented)*], [*Other Reactor Types (formulation only)*],
-    [Energy group count $G$ & scattering], [Bundle-defined $G$ (ECCO $G = 33$, or condensed); full $G times G$ matrix $Sigmas(0, g', g)$, up-scattering accepted], [Thermal up-scattering libraries ($2$--$69$+ groups) for PWR / BWR / CANDU],
-    [Neutronics angular fidelity], [Runtime toggle #SP3 ($phi0hatg(g), phi2g(g)$) or #P1 ($phi2g(g) equiv 0$) on $R$-$Z$, 2D-Hex and Hex-$Z$], [The same operator on an $X$-$Y$-$Z$ geometry],
-    [Precursor transport $divg (uf C_i)$], [$uf equiv arrow(0)$ (immobile solid pellets); no advection term in the code], [Advection field $uf (rvec, t) != arrow(0)$ for circulating-fuel MSRs],
-    [Coolant equation of state & phase], [Single-phase liquid Na (Fink--Leibowitz @fink1995) behind the `CoolantEos` trait; boiling alarm], [Subcooled water (PWR/CANDU), two-phase drift-flux (BWR), molten salt (MSR)],
-    [Fuel geometry & reactivity feedback], [Annular or solid oxide pins ($R_"in" >= 0$) + 316Ti clad; axial, diagrid/above-core load-pad & driveline expansion], [$"UO"_2$ + Zircaloy (PWR/BWR), moderator density feedback, on-line refueling],
+    [*Physical Hook*], [*Superphénix SFR Baseline (implemented)*], [*Other Families (`v0.2.0` status)*],
+    [Energy group count $G$ & scattering], [Bundle-defined $G$ (ECCO $G = 33$, or condensed); full $G times G$ matrix $Sigmas(0, g', g)$, up-scattering accepted], [Thermal up-scattering (`MF=7` / `THERMR` in `atome-ndgen 0.2.0`), C5G7 2D & BEAVRS HZP (`atome-pwr`), continuous-energy MC (`atome-continuous-mc`)],
+    [Neutronics angular fidelity], [Runtime toggle #SP3 ($phi0hatg(g), phi2g(g)$) or #P1 ($phi2g(g) equiv 0$) on $R$-$Z$, 2D-Hex and Hex-$Z$; 3D `DGFEM-P1` $S_N$ $P_0$--$P_3$], [`Xyz3dMesh` implemented in `atome-mesh`; 2D MoC (`moc_2d_kernels.cu`) for thermal lattices],
+    [Precursor transport $divg (uf C_i)$], [$uf equiv arrow(0)$ (immobile solid pellets); no advection term in SFR path], [Fluid-fuel precursor-drift models under `atome-msr` (formulation + MSRE study crate)],
+    [Coolant equation of state & phase], [Single-phase liquid Na (Fink--Leibowitz @fink1995) behind the `CoolantEos` trait; boiling alarm], [Light-water (`atome-pwr`), helium gas (`atome-htgr`), and fluoride-salt (`atome-msr`) family abstractions],
+    [Fuel geometry & reactivity feedback], [Annular or solid oxide pins ($R_"in" >= 0$) + 316Ti clad; axial, diagrid/above-core load-pad & driveline expansion], [$"UO"_2$ + Zircaloy (`atome-pwr` / `vera-model` / `beavrs-model`), TRISO graphite (`atome-htgr`), MSR salt expansion (`msre-model`)],
   ),
-  caption: [Multi-reactor extensibility contract: implemented SFR baseline and formulation-only extensions.],
+  caption: [Multi-reactor extensibility contract across the `v0.2.0` `atome-nuclear` family crates.],
 ) <tab:reactor-contract>

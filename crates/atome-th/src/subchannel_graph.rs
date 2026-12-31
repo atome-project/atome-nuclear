@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: MIT
 
 //! Flat `i32` CSR & `SoA` subchannel adjacency graphs for 271-pin MOX (`546` subchannels)
-//! and 91-pin radial blanket (`186` subchannels) wire-wrapped hexagonal bundles (`M8a`/`M8b`).
+//! and 91-pin radial blanket (`186` subchannels) wire-wrapped hexagonal bundles.
 //!
-//! Zero Array-of-Structures (`Vec<Subchannel>`) or runtime `HashMap` lookups occur during solves:
-//! once constructed via [`SubchannelGraph::try_build`], every per-subchannel metric, neighbor link,
-//! and pin-to-subchannel/subchannel-to-pin weight lives in contiguous `Vec<f64>` and signed `i32`
-//! CSR buffers validated by Creusot `C17` (`bundle_subchannel_counts`) and `C29`
-//! (`validate_subchannel_csr_i32`, `validate_pin_subchannel_map_i32`).
+//! # Memory & Layout Invariants
+//! - Zero Array-of-Structures (`Vec<Subchannel>`) or runtime `HashMap` lookups occur during
+//!   solves: once constructed via [`SubchannelGraph::try_build`], every per-subchannel metric,
+//!   neighbor link, and pin-to-subchannel/subchannel-to-pin weight lives in contiguous
+//!   `Vec<f64>` and signed `i32` CSR buffers (matching `cuSPARSE`/CUDA device ABI directly).
+//! - Construction validates counts and symmetric CSR topology via Creusot-verified
+//!   `atome_kernel::hexgeom::bundle_subchannel_counts` (contract `C17`) and
+//!   `atome_nuclear_kernel::subchannel` (`validate_subchannel_csr_symmetric_i32`,
+//!   `validate_pin_subchannel_map_i32`, contract `C29`).
+//! - Edge assembly uses fixed `[usize::MAX; 2]` sentinels (avoiding `Option` discriminant
+//!   overhead per triangle edge), stages links in flat counting-sorted buffers, drops staging
+//!   scratch immediately, and calls `shrink_to_fit()` on all retained CSR vectors.
 
 use crate::ThError;
 use crate::materials::BundleGeometry;
@@ -60,6 +67,21 @@ type PinSubCsrPair = (WeightedCsr, WeightedCsr);
 // - structures section                                                               - //
 
 /// Immutable flat `SoA` + signed `i32` CSR subchannel and pin-bundle connectivity graph.
+///
+/// # Examples
+///
+/// ```
+/// use atome_th::{BundleGeometry, SubchannelGraph};
+///
+/// let bundle = BundleGeometry::try_new(7, 0.029, 0.0098, 0.0085, 0.0012, 0.18)?;
+/// let graph = SubchannelGraph::try_build(1, bundle, true)?;
+/// assert_eq!(graph.n_pins, 7);
+/// assert_eq!(graph.n_sub, 18);
+/// assert_eq!(graph.n_interior, 6);
+/// assert_eq!(graph.n_edge, 6);
+/// assert_eq!(graph.n_corner, 6);
+/// # Ok::<(), atome_th::ThError>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct SubchannelGraph {
     /// Outermost pin ring index `R` (`9` for 271-pin MOX, `5` for 91-pin RB).
@@ -180,7 +202,7 @@ impl SubchannelGraph {
             interior_tri_pins: Vec::with_capacity(n_interior),
             edge_key_to_perim: BTreeMap::new(),
             perim_loop: Vec::with_capacity(n_edge + n_corner),
-            pin_links: vec![Vec::new(); n_pins],
+            pin_links: Vec::with_capacity(n_pins.saturating_mul(6)),
         };
         let r_outer = i32::try_from(outer_ring)
             .map_err(|_| ThError::InvalidInput("outer_ring exceeds i32".to_owned()))?;
@@ -199,9 +221,33 @@ impl SubchannelGraph {
             adj_swirl_dir,
         ) = build_adjacency_csr(&bundle, edge_wall_gap_m, swirl_ccw, &raw)?;
         let (
-            (pin_sub_row_ptr, pin_sub_col_idx, pin_sub_weight),
-            (sub_pin_row_ptr, sub_pin_col_idx, sub_pin_weight),
+            (mut pin_sub_row_ptr, mut pin_sub_col_idx, mut pin_sub_weight),
+            (mut sub_pin_row_ptr, mut sub_pin_col_idx, mut sub_pin_weight),
         ) = build_pin_sub_csr(n_pins, n_sub, &raw.pin_links)?;
+        let (
+            mut adj_row_ptr,
+            mut adj_col_idx,
+            mut adj_gap_width_m,
+            mut adj_centroid_dist_m,
+            mut adj_swirl_dir,
+        ) = (
+            adj_row_ptr,
+            adj_col_idx,
+            adj_gap_width_m,
+            adj_centroid_dist_m,
+            adj_swirl_dir,
+        );
+        adj_row_ptr.shrink_to_fit();
+        adj_col_idx.shrink_to_fit();
+        adj_gap_width_m.shrink_to_fit();
+        adj_centroid_dist_m.shrink_to_fit();
+        adj_swirl_dir.shrink_to_fit();
+        pin_sub_row_ptr.shrink_to_fit();
+        pin_sub_col_idx.shrink_to_fit();
+        pin_sub_weight.shrink_to_fit();
+        sub_pin_row_ptr.shrink_to_fit();
+        sub_pin_col_idx.shrink_to_fit();
+        sub_pin_weight.shrink_to_fit();
 
         Ok(Self {
             outer_ring,
@@ -463,7 +509,8 @@ struct SubchannelBuildRaw {
     interior_tri_pins: Vec<[usize; 3]>,
     edge_key_to_perim: BTreeMap<(usize, usize), usize>,
     perim_loop: Vec<usize>,
-    pin_links: Vec<Vec<(usize, f64)>>,
+    /// Flat `(pin, sc, weight)` link tuples avoiding `n_pins` heap vectors.
+    pin_links: Vec<(usize, usize, f64)>,
 }
 
 /// Per-kind `[Interior, Edge, Corner]` subchannel areas `[m^2]`, perimeters `[m]`, and `D_h` `[m]`.
@@ -588,7 +635,7 @@ fn populate_interior_subchannels(
                     push_subchannel_entry(raw, SUB_KIND_INTERIOR, gc, [cx, cy]);
                     raw.interior_tri_pins.push([i0, i1, i2]);
                     for p_idx in [i0, i1, i2] {
-                        raw.pin_links[p_idx].push((sc, 1.0 / 6.0));
+                        raw.pin_links.push((p_idx, sc, 1.0 / 6.0));
                     }
                 }
             }
@@ -647,8 +694,8 @@ fn populate_perimeter_subchannels(
                 f64::midpoint(pin_y[pa], pin_y[pb]) + 0.5 * gc.w_m * n_curr[1],
             ]);
             raw.edge_key_to_perim.insert(ordered_pair(pa, pb), sc);
-            raw.pin_links[pa].push((sc, 0.25));
-            raw.pin_links[pb].push((sc, 0.25));
+            raw.pin_links.push((pa, sc, 0.25));
+            raw.pin_links.push((pb, sc, 0.25));
             raw.perim_loop.push(sc);
         }
     }
@@ -658,14 +705,14 @@ fn populate_perimeter_subchannels(
     for (cpin, xy) in corner_slots {
         let sc = raw.sub_kind.len();
         push_subchannel_entry(raw, SUB_KIND_CORNER, gc, xy);
-        raw.pin_links[cpin].push((sc, 1.0 / 6.0));
+        raw.pin_links.push((cpin, sc, 1.0 / 6.0));
     }
     Ok(())
 }
 
-/// Inserts a symmetric adjacency edge `(u, v)` with opposite perimeter swirl signs `(+swirl_uv, -swirl_uv)`.
+/// Appends a symmetric adjacency edge `(u, v)` with opposite perimeter swirl signs `(+swirl_uv, -swirl_uv)`.
 fn add_adjacency_link(
-    adj_rows: &mut [Vec<(usize, f64, f64, i8)>],
+    edges: &mut Vec<(usize, usize, f64, f64, i8)>,
     u: usize,
     v: usize,
     gap_w: f64,
@@ -674,12 +721,12 @@ fn add_adjacency_link(
     swirl_uv: i8,
 ) {
     let dist = (x_m[u] - x_m[v]).hypot(y_m[u] - y_m[v]).max(1.0e-6);
-    adj_rows[u].push((v, gap_w, dist, swirl_uv));
-    adj_rows[v].push((u, gap_w, dist, -swirl_uv));
+    edges.push((u, v, gap_w, dist, swirl_uv));
+    edges.push((v, u, gap_w, dist, -swirl_uv));
 }
 
 /// Builds and `C29`-validates the sorted symmetric subchannel adjacency CSR with gap widths,
-/// centroid distances `[m]`, and perimeter wire-wrap swirl directions.
+/// centroid distances `[m]`, and perimeter wire-wrap swirl directions using flat staging buffers.
 #[allow(
     clippy::type_complexity,
     reason = "internal helper packing symmetric adjacency CSR buffers"
@@ -691,46 +738,40 @@ fn build_adjacency_csr(
     raw: &SubchannelBuildRaw,
 ) -> Result<(Vec<i32>, Vec<i32>, Vec<f64>, Vec<f64>, Vec<i8>), ThError> {
     let n_sub = raw.sub_kind.len();
-    let mut adj_rows: Vec<Vec<(usize, f64, f64, i8)>> = vec![Vec::new(); n_sub];
+    let mut edges: Vec<(usize, usize, f64, f64, i8)> =
+        Vec::with_capacity(n_sub.saturating_mul(3));
     let pin_gap = bundle.pin_pitch_m - bundle.d_pin_m;
-    let mut tri_edge_map: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
+    // Fixed `[usize::MAX; 2]` slots record up to two interior triangles sharing an undirected
+    // pin-to-pin edge without heap-allocating small vectors or `Option` tags per edge.
+    let mut tri_edge_map: BTreeMap<(usize, usize), [usize; 2]> = BTreeMap::new();
     for (sc, &[i0, i1, i2]) in raw.interior_tri_pins.iter().enumerate() {
         for (u, v) in [(i0, i1), (i1, i2), (i2, i0)] {
-            tri_edge_map.entry(ordered_pair(u, v)).or_default().push(sc);
+            let slot = tri_edge_map
+                .entry(ordered_pair(u, v))
+                .or_insert([usize::MAX, usize::MAX]);
+            if slot[0] == usize::MAX {
+                slot[0] = sc;
+            } else {
+                slot[1] = sc;
+            }
         }
     }
-    for (key, scs) in &tri_edge_map {
-        if scs.len() == 2 {
-            add_adjacency_link(
-                &mut adj_rows,
-                scs[0],
-                scs[1],
-                pin_gap,
-                &raw.x_m,
-                &raw.y_m,
-                0,
-            );
-        } else if scs.len() == 1
-            && let Some(&edge_sc) = raw.edge_key_to_perim.get(key)
-        {
-            add_adjacency_link(
-                &mut adj_rows,
-                scs[0],
-                edge_sc,
-                pin_gap,
-                &raw.x_m,
-                &raw.y_m,
-                0,
-            );
+    for (key, &[s0, s1]) in &tri_edge_map {
+        if s1 != usize::MAX {
+            add_adjacency_link(&mut edges, s0, s1, pin_gap, &raw.x_m, &raw.y_m, 0);
+        } else if let Some(&edge_sc) = raw.edge_key_to_perim.get(key) {
+            add_adjacency_link(&mut edges, s0, edge_sc, pin_gap, &raw.x_m, &raw.y_m, 0);
         }
     }
+    drop(tri_edge_map);
+
     let dir_sign: i8 = if swirl_ccw { 1 } else { -1 };
     let n_perim = raw.perim_loop.len();
     for idx in 0..n_perim {
         let u = raw.perim_loop[idx];
         let v = raw.perim_loop[(idx + 1) % n_perim];
         add_adjacency_link(
-            &mut adj_rows,
+            &mut edges,
             u,
             v,
             edge_wall_gap_m,
@@ -740,17 +781,46 @@ fn build_adjacency_csr(
         );
     }
 
-    let (mut row_ptr, mut col_idx, mut gap_w, mut c_dist, mut swirl) = (
-        Vec::with_capacity(n_sub + 1),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
+    let mut counts = vec![0_usize; n_sub];
+    for &(u, _, _, _, _) in &edges {
+        counts[u] += 1;
+    }
+    let mut row_ptr = Vec::with_capacity(n_sub + 1);
+    let mut write_pos = Vec::with_capacity(n_sub);
+    let mut nnz = 0_usize;
+    for &cnt in &counts {
+        row_ptr.push(
+            i32::try_from(nnz)
+                .map_err(|_| ThError::InvalidInput("CSR nnz overflow".to_owned()))?,
+        );
+        write_pos.push(nnz);
+        nnz += cnt;
+    }
+    row_ptr.push(
+        i32::try_from(nnz)
+            .map_err(|_| ThError::InvalidInput("CSR nnz overflow".to_owned()))?,
     );
-    row_ptr.push(0_i32);
-    for row in &mut adj_rows {
-        row.sort_by_key(|e| e.0);
-        for &(nbr, g, d, sd) in row.iter() {
+    drop(counts);
+
+    let mut staged = vec![(0_usize, 0.0_f64, 0.0_f64, 0_i8); nnz];
+    for (u, v, g, d, sd) in edges {
+        let pos = write_pos[u];
+        staged[pos] = (v, g, d, sd);
+        write_pos[u] = pos + 1;
+    }
+    drop(write_pos);
+
+    let mut col_idx = Vec::with_capacity(nnz);
+    let mut gap_w = Vec::with_capacity(nnz);
+    let mut c_dist = Vec::with_capacity(nnz);
+    let mut swirl = Vec::with_capacity(nnz);
+    for r in 0..n_sub {
+        let s = usize::try_from(row_ptr[r])
+            .map_err(|_| ThError::InvalidInput("CSR row_ptr".to_owned()))?;
+        let e = usize::try_from(row_ptr[r + 1])
+            .map_err(|_| ThError::InvalidInput("CSR row_ptr".to_owned()))?;
+        staged[s..e].sort_by_key(|x| x.0);
+        for &(nbr, g, d, sd) in &staged[s..e] {
             col_idx.push(i32::try_from(nbr).map_err(|_| {
                 ThError::InvalidInput("neighbor index overflow".to_owned())
             })?);
@@ -758,10 +828,6 @@ fn build_adjacency_csr(
             c_dist.push(d);
             swirl.push(sd);
         }
-        row_ptr.push(
-            i32::try_from(col_idx.len())
-                .map_err(|_| ThError::InvalidInput("CSR nnz overflow".to_owned()))?,
-        );
     }
     if !validate_subchannel_csr_symmetric_i32(n_sub, &row_ptr, &col_idx) {
         return Err(ThError::InvalidInput(
@@ -771,25 +837,54 @@ fn build_adjacency_csr(
     Ok((row_ptr, col_idx, gap_w, c_dist, swirl))
 }
 
-/// Packs adjacency lists into a column-sorted, `C29`-validated signed `i32` CSR matrix.
-fn pack_weighted_csr(
+/// Packs flat `(row, col, weight)` link tuples into a column-sorted, `C29`-validated signed `i32` CSR matrix.
+fn pack_weighted_csr_flat(
     n_rows: usize,
     n_cols: usize,
-    rows: &[Vec<(usize, f64)>],
+    links: &[(usize, usize, f64)],
+    transpose: bool,
     require_unit_row_sum: bool,
     label: &str,
 ) -> Result<WeightedCsr, ThError> {
-    let (mut sorted_buf, mut row_ptr, mut col_idx, mut weights) = (
-        Vec::<(usize, f64)>::new(),
-        Vec::with_capacity(n_rows + 1),
-        Vec::new(),
-        Vec::new(),
+    let mut counts = vec![0_usize; n_rows];
+    for &(r0, c0, _) in links {
+        let r = if transpose { c0 } else { r0 };
+        counts[r] += 1;
+    }
+    let mut row_ptr = Vec::with_capacity(n_rows + 1);
+    let mut write_pos = Vec::with_capacity(n_rows);
+    let mut nnz = 0_usize;
+    for &cnt in &counts {
+        row_ptr.push(
+            i32::try_from(nnz)
+                .map_err(|_| ThError::InvalidInput(format!("{label} nnz overflow")))?,
+        );
+        write_pos.push(nnz);
+        nnz += cnt;
+    }
+    row_ptr.push(
+        i32::try_from(nnz)
+            .map_err(|_| ThError::InvalidInput(format!("{label} nnz overflow")))?,
     );
-    row_ptr.push(0_i32);
-    for (r_idx, links) in rows.iter().enumerate() {
-        sorted_buf.clear();
-        sorted_buf.extend_from_slice(links);
-        let sorted = &mut sorted_buf;
+    drop(counts);
+
+    let mut staged = vec![(0_usize, 0.0_f64); nnz];
+    for &(r0, c0, w) in links {
+        let (r, c) = if transpose { (c0, r0) } else { (r0, c0) };
+        let pos = write_pos[r];
+        staged[pos] = (c, w);
+        write_pos[r] = pos + 1;
+    }
+    drop(write_pos);
+
+    let mut col_idx = Vec::with_capacity(nnz);
+    let mut weights = Vec::with_capacity(nnz);
+    for r_idx in 0..n_rows {
+        let s = usize::try_from(row_ptr[r_idx])
+            .map_err(|_| ThError::InvalidInput(format!("{label} row_ptr")))?;
+        let e = usize::try_from(row_ptr[r_idx + 1])
+            .map_err(|_| ThError::InvalidInput(format!("{label} row_ptr")))?;
+        let sorted = &mut staged[s..e];
         sorted.sort_by_key(|x| x.0);
         if require_unit_row_sum {
             let w_sum: f64 = sorted.iter().map(|x| x.1).sum();
@@ -807,10 +902,6 @@ fn pack_weighted_csr(
             );
             weights.push(w);
         }
-        row_ptr.push(
-            i32::try_from(col_idx.len())
-                .map_err(|_| ThError::InvalidInput(format!("{label} nnz overflow")))?,
-        );
     }
     if !validate_pin_subchannel_map_i32(n_rows, n_cols, &row_ptr, &col_idx) {
         return Err(ThError::InvalidInput(format!(
@@ -824,16 +915,10 @@ fn pack_weighted_csr(
 fn build_pin_sub_csr(
     n_pins: usize,
     n_sub: usize,
-    pin_links: &[Vec<(usize, f64)>],
+    pin_links: &[(usize, usize, f64)],
 ) -> Result<PinSubCsrPair, ThError> {
-    let fwd = pack_weighted_csr(n_pins, n_sub, pin_links, true, "pin_sub")?;
-    let mut rev_lists: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n_sub];
-    for (pin, links) in pin_links.iter().enumerate() {
-        for &(sc, w) in links {
-            rev_lists[sc].push((pin, w));
-        }
-    }
-    let rev = pack_weighted_csr(n_sub, n_pins, &rev_lists, false, "sub_pin")?;
+    let fwd = pack_weighted_csr_flat(n_pins, n_sub, pin_links, false, true, "pin_sub")?;
+    let rev = pack_weighted_csr_flat(n_sub, n_pins, pin_links, true, false, "sub_pin")?;
     Ok((fwd, rev))
 }
 

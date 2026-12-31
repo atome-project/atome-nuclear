@@ -142,6 +142,161 @@ dev_mma_m16n8k32_s8(const atome::int32_t* __restrict__ sh_a_slice,
 #endif
 }
 
+template <atome::int32_t S_MAX>
+__device__ __forceinline__ void
+dev_atg_ozaki_tiled_s8_body(const atome::int32_t batch,
+                            const atome::int32_t m,
+                            const atome::int32_t n,
+                            const atome::int32_t k_words,
+                            const atome::int32_t n_slices,
+                            const atome::int32_t* __restrict__ a_packed,
+                            const atome::int32_t* __restrict__ b_packed,
+                            const atome::int32_t* __restrict__ exp_a,
+                            const atome::int32_t* __restrict__ exp_b,
+                            atome::f64* __restrict__ c_out,
+                            atome::int64_t* __restrict__ max_acc_out,
+                            atome::int32_t* sh_a,
+                            atome::int32_t* sh_b)
+{
+    const atome::int32_t tiles_m         = (m + k_tile_m - 1) / k_tile_m;
+    const atome::int32_t tiles_n         = (n + k_tile_n - 1) / k_tile_n;
+    const atome::int32_t tiles_per_batch = tiles_m * tiles_n;
+    const atome::int32_t blk = static_cast<atome::int32_t>(blockIdx.x);
+    const atome::int32_t b   = blk / tiles_per_batch;
+    if (b >= batch) {
+        return;
+    }
+
+    const atome::int32_t rem      = blk - b * tiles_per_batch;
+    const atome::int32_t tile_m   = (rem / tiles_n) * k_tile_m;
+    const atome::int32_t tile_n   = (rem % tiles_n) * k_tile_n;
+    const atome::int32_t tid      = static_cast<atome::int32_t>(threadIdx.x);
+    const atome::int32_t warp_id  = tid >> 5;
+    const atome::int32_t lane     = tid & 31;
+    const atome::int32_t group_id = lane >> 2;
+    const atome::int32_t tid_in_group = lane & 3;
+    const atome::int32_t warp_m       = (warp_id >> 2) * 16;
+    const atome::int32_t warp_n       = (warp_id & 3) * 8;
+    const atome::int32_t ld_r         = tid >> 3;
+    const atome::int32_t ld_kw        = tid & 7;
+
+    constexpr atome::int32_t k_slice_elems_a = k_tile_m * k_tile_stride;
+    constexpr atome::int32_t k_slice_elems_b = k_tile_n * k_tile_stride;
+
+    atome::int64_t diag_acc[S_MAX][4] = {};
+
+    const atome::int64_t a_batch_off = static_cast<atome::int64_t>(b)
+                                       * n_slices * m * k_words;
+    const atome::int64_t b_batch_off = static_cast<atome::int64_t>(b)
+                                       * n_slices * n * k_words;
+
+    for (atome::int32_t k_tile = 0; k_tile < k_words; k_tile += k_tile_kw) {
+        const atome::int32_t g_kw   = k_tile + ld_kw;
+        const atome::int32_t g_r    = tile_m + ld_r;
+        const atome::int32_t g_c    = tile_n + ld_r;
+        const bool           a_ok   = (g_r < m) && (g_kw < k_words);
+        const bool           b_ok   = (g_c < n) && (g_kw < k_words);
+        const atome::int32_t sh_off = ld_r * k_tile_stride + ld_kw;
+
+#pragma unroll
+        for (atome::int32_t s = 0; s < S_MAX; ++s) {
+            if (s < n_slices) {
+                atome::int32_t av = 0;
+                if (a_ok) {
+                    const atome::int64_t a_idx =
+                        a_batch_off
+                        + (static_cast<atome::int64_t>(s) * m + g_r) * k_words
+                        + g_kw;
+                    av = a_packed[a_idx];
+                }
+                sh_a[s * k_slice_elems_a + sh_off] = av;
+
+                atome::int32_t bv = 0;
+                if (b_ok) {
+                    const atome::int64_t b_idx =
+                        b_batch_off
+                        + (static_cast<atome::int64_t>(s) * n + g_c) * k_words
+                        + g_kw;
+                    bv = b_packed[b_idx];
+                }
+                sh_b[s * k_slice_elems_b + sh_off] = bv;
+            }
+        }
+        __syncthreads();
+
+#pragma unroll
+        for (atome::int32_t diag = 0; diag < S_MAX; ++diag) {
+            if (diag < n_slices) {
+#pragma unroll
+                for (atome::int32_t sa = 0; sa <= diag; ++sa) {
+                    const atome::int32_t sb = diag - sa;
+                    atome::int32_t       d0 = 0;
+                    atome::int32_t       d1 = 0;
+                    atome::int32_t       d2 = 0;
+                    atome::int32_t       d3 = 0;
+                    dev_mma_m16n8k32_s8(sh_a + sa * k_slice_elems_a,
+                                        sh_b + sb * k_slice_elems_b,
+                                        warp_m,
+                                        warp_n,
+                                        group_id,
+                                        tid_in_group,
+                                        d0,
+                                        d1,
+                                        d2,
+                                        d3);
+                    diag_acc[diag][0] += static_cast<atome::int64_t>(d0);
+                    diag_acc[diag][1] += static_cast<atome::int64_t>(d1);
+                    diag_acc[diag][2] += static_cast<atome::int64_t>(d2);
+                    diag_acc[diag][3] += static_cast<atome::int64_t>(d3);
+                }
+            }
+        }
+        __syncthreads();
+    }
+
+    const atome::int32_t out_r[4] = {
+        tile_m + warp_m + group_id,
+        tile_m + warp_m + group_id,
+        tile_m + warp_m + group_id + 8,
+        tile_m + warp_m + group_id + 8,
+    };
+    const atome::int32_t out_c[4] = {
+        tile_n + warp_n + 2 * tid_in_group,
+        tile_n + warp_n + 2 * tid_in_group + 1,
+        tile_n + warp_n + 2 * tid_in_group,
+        tile_n + warp_n + 2 * tid_in_group + 1,
+    };
+
+    const atome::int64_t out_batch_off = static_cast<atome::int64_t>(b) * m
+                                         * n;
+    for (atome::int32_t e = 0; e < 4; ++e) {
+        const atome::int32_t rr = out_r[e];
+        const atome::int32_t cc = out_c[e];
+        if (rr < m && cc < n) {
+            const atome::int32_t ea      = exp_a[b * m + rr];
+            const atome::int32_t eb      = exp_b[b * n + cc];
+            atome::f64           sum     = 0.0;
+            atome::int64_t       max_acc = 0;
+#pragma unroll
+            for (atome::int32_t diag = S_MAX - 1; diag >= 0; --diag) {
+                if (diag < n_slices) {
+                    const atome::int64_t acc     = diag_acc[diag][e];
+                    const atome::int64_t abs_acc = (acc < 0) ? -acc : acc;
+                    if (abs_acc > max_acc) {
+                        max_acc = abs_acc;
+                    }
+                    const atome::int32_t shift = ea + eb - k_slice_bits * diag;
+                    const atome::f64     scale = ldexp(k_inv_127_sq, shift);
+                    sum += static_cast<atome::f64>(acc) * scale;
+                }
+            }
+            const atome::int64_t out_idx = out_batch_off + rr * n + cc;
+            c_out[out_idx]               = sum;
+            max_acc_out[out_idx]         = max_acc;
+        }
+    }
+}
+
 }  // namespace atome::atg_int8
 
 
@@ -268,33 +423,6 @@ extern "C" __global__ __launch_bounds__(256) void atg_ozaki_gemm_tiled_s8_f64(
         || n_slices > atome::atg_int8::k_max_slices) {
         return;
     }
-
-    const atome::int32_t tiles_m         = (m + atome::atg_int8::k_tile_m - 1)
-                                           / atome::atg_int8::k_tile_m;
-    const atome::int32_t tiles_n         = (n + atome::atg_int8::k_tile_n - 1)
-                                           / atome::atg_int8::k_tile_n;
-    const atome::int32_t tiles_per_batch = tiles_m * tiles_n;
-    const atome::int32_t blk = static_cast<atome::int32_t>(blockIdx.x);
-    const atome::int32_t b   = blk / tiles_per_batch;
-    if (b >= batch) {
-        return;
-    }
-
-    const atome::int32_t rem    = blk - b * tiles_per_batch;
-    const atome::int32_t tile_m = (rem / tiles_n) * atome::atg_int8::k_tile_m;
-    const atome::int32_t tile_n = (rem % tiles_n) * atome::atg_int8::k_tile_n;
-
-    const atome::int32_t tid      = static_cast<atome::int32_t>(threadIdx.x);
-    const atome::int32_t warp_id  = tid >> 5;
-    const atome::int32_t lane     = tid & 31;
-    const atome::int32_t group_id = lane >> 2;
-    const atome::int32_t tid_in_group = lane & 3;
-    const atome::int32_t warp_m       = (warp_id >> 2) * 16;
-    const atome::int32_t warp_n       = (warp_id & 3) * 8;
-
-    const atome::int32_t ld_r  = tid >> 3;
-    const atome::int32_t ld_kw = tid & 7;
-
     constexpr atome::int32_t k_slice_elems_a =
         atome::atg_int8::k_tile_m * atome::atg_int8::k_tile_stride;
     constexpr atome::int32_t k_slice_elems_b =
@@ -304,113 +432,63 @@ extern "C" __global__ __launch_bounds__(256) void atg_ozaki_gemm_tiled_s8_f64(
     __shared__ atome::int32_t
                sh_b[atome::atg_int8::k_max_slices * k_slice_elems_b];
 
-    atome::int64_t diag_acc[atome::atg_int8::k_max_slices][4] = {};
-
-    const atome::int64_t a_batch_off = static_cast<atome::int64_t>(b)
-                                       * n_slices * m * k_words;
-    const atome::int64_t b_batch_off = static_cast<atome::int64_t>(b)
-                                       * n_slices * n * k_words;
-
-    for (atome::int32_t k_tile = 0; k_tile < k_words;
-         k_tile += atome::atg_int8::k_tile_kw) {
-        const atome::int32_t g_kw   = k_tile + ld_kw;
-        const atome::int32_t g_r    = tile_m + ld_r;
-        const atome::int32_t g_c    = tile_n + ld_r;
-        const bool           a_ok   = (g_r < m) && (g_kw < k_words);
-        const bool           b_ok   = (g_c < n) && (g_kw < k_words);
-        const atome::int32_t sh_off = ld_r * atome::atg_int8::k_tile_stride
-                                      + ld_kw;
-
-        for (atome::int32_t s = 0; s < n_slices; ++s) {
-            atome::int32_t av = 0;
-            if (a_ok) {
-                const atome::int64_t a_idx =
-                    a_batch_off
-                    + (static_cast<atome::int64_t>(s) * m + g_r) * k_words
-                    + g_kw;
-                av = a_packed[a_idx];
-            }
-            sh_a[s * k_slice_elems_a + sh_off] = av;
-
-            atome::int32_t bv = 0;
-            if (b_ok) {
-                const atome::int64_t b_idx =
-                    b_batch_off
-                    + (static_cast<atome::int64_t>(s) * n + g_c) * k_words
-                    + g_kw;
-                bv = b_packed[b_idx];
-            }
-            sh_b[s * k_slice_elems_b + sh_off] = bv;
-        }
-        __syncthreads();
-
-        for (atome::int32_t diag = 0; diag < n_slices; ++diag) {
-            for (atome::int32_t sa = 0; sa <= diag; ++sa) {
-                const atome::int32_t sb = diag - sa;
-                atome::int32_t       d0 = 0;
-                atome::int32_t       d1 = 0;
-                atome::int32_t       d2 = 0;
-                atome::int32_t       d3 = 0;
-                atome::atg_int8::dev_mma_m16n8k32_s8(
-                    sh_a + sa * k_slice_elems_a,
-                    sh_b + sb * k_slice_elems_b,
-                    warp_m,
-                    warp_n,
-                    group_id,
-                    tid_in_group,
-                    d0,
-                    d1,
-                    d2,
-                    d3);
-                diag_acc[diag][0] += static_cast<atome::int64_t>(d0);
-                diag_acc[diag][1] += static_cast<atome::int64_t>(d1);
-                diag_acc[diag][2] += static_cast<atome::int64_t>(d2);
-                diag_acc[diag][3] += static_cast<atome::int64_t>(d3);
-            }
-        }
-        __syncthreads();
-    }
-
-    const atome::int32_t out_r[4] = {
-        tile_m + warp_m + group_id,
-        tile_m + warp_m + group_id,
-        tile_m + warp_m + group_id + 8,
-        tile_m + warp_m + group_id + 8,
-    };
-    const atome::int32_t out_c[4] = {
-        tile_n + warp_n + 2 * tid_in_group,
-        tile_n + warp_n + 2 * tid_in_group + 1,
-        tile_n + warp_n + 2 * tid_in_group,
-        tile_n + warp_n + 2 * tid_in_group + 1,
-    };
-
-    const atome::int64_t out_batch_off = static_cast<atome::int64_t>(b) * m
-                                         * n;
-    for (atome::int32_t e = 0; e < 4; ++e) {
-        const atome::int32_t rr = out_r[e];
-        const atome::int32_t cc = out_c[e];
-        if (rr < m && cc < n) {
-            const atome::int32_t ea      = exp_a[b * m + rr];
-            const atome::int32_t eb      = exp_b[b * n + cc];
-            atome::f64           sum     = 0.0;
-            atome::int64_t       max_acc = 0;
-            for (atome::int32_t diag = n_slices - 1; diag >= 0; --diag) {
-                const atome::int64_t acc     = diag_acc[diag][e];
-                const atome::int64_t abs_acc = (acc < 0) ? -acc : acc;
-                if (abs_acc > max_acc) {
-                    max_acc = abs_acc;
-                }
-                const atome::int32_t shift = ea + eb
-                                             - atome::atg_int8::k_slice_bits
-                                                   * diag;
-                const atome::f64 scale = ldexp(atome::atg_int8::k_inv_127_sq,
-                                               shift);
-                sum += static_cast<atome::f64>(acc) * scale;
-            }
-            const atome::int64_t out_idx = out_batch_off + rr * n + cc;
-            c_out[out_idx]               = sum;
-            max_acc_out[out_idx]         = max_acc;
-        }
+    if (n_slices == 4) {
+        atome::atg_int8::dev_atg_ozaki_tiled_s8_body<4>(batch,
+                                                        m,
+                                                        n,
+                                                        k_words,
+                                                        4,
+                                                        a_packed,
+                                                        b_packed,
+                                                        exp_a,
+                                                        exp_b,
+                                                        c_out,
+                                                        max_acc_out,
+                                                        sh_a,
+                                                        sh_b);
+    } else if (n_slices == 6) {
+        atome::atg_int8::dev_atg_ozaki_tiled_s8_body<6>(batch,
+                                                        m,
+                                                        n,
+                                                        k_words,
+                                                        6,
+                                                        a_packed,
+                                                        b_packed,
+                                                        exp_a,
+                                                        exp_b,
+                                                        c_out,
+                                                        max_acc_out,
+                                                        sh_a,
+                                                        sh_b);
+    } else if (n_slices == 8) {
+        atome::atg_int8::dev_atg_ozaki_tiled_s8_body<8>(batch,
+                                                        m,
+                                                        n,
+                                                        k_words,
+                                                        8,
+                                                        a_packed,
+                                                        b_packed,
+                                                        exp_a,
+                                                        exp_b,
+                                                        c_out,
+                                                        max_acc_out,
+                                                        sh_a,
+                                                        sh_b);
+    } else {
+        atome::atg_int8::dev_atg_ozaki_tiled_s8_body<
+            atome::atg_int8::k_max_slices>(batch,
+                                           m,
+                                           n,
+                                           k_words,
+                                           n_slices,
+                                           a_packed,
+                                           b_packed,
+                                           exp_a,
+                                           exp_b,
+                                           c_out,
+                                           max_acc_out,
+                                           sh_a,
+                                           sh_b);
     }
 }
 

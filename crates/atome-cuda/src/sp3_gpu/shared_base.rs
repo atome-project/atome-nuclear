@@ -21,35 +21,69 @@ use crate::CudaError;
 
 /// Sparse cell-to-overlay index map shared across all lanes and groups of a batch.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SharedBasePertMap {
+pub(crate) struct SharedBasePertMap {
     /// Per-cell overlay slot (`-1` if unperturbed across all groups and lanes, else `0..n_pert`).
-    pub pert_slot: Vec<i32>,
+    pub(crate) pert_slot: Vec<i32>,
     /// Cell indices belonging to each overlay slot (`len == n_pert`).
-    pub pert_cells: Vec<usize>,
+    pub(crate) pert_cells: Vec<usize>,
     /// Exclusive-prefix offset into each lane's `pert_off` buffer (`len == n_pert + 1`).
-    pub pert_off_ptr: Vec<i32>,
+    pub(crate) pert_off_ptr: Vec<i32>,
     /// Total off-diagonal coupling entries across all perturbed cells.
-    pub total_pert_off: usize,
+    pub(crate) total_pert_off: usize,
 }
 
 impl SharedBasePertMap {
     // functions
     /// Number of perturbed cells stored in the overlay.
     #[must_use]
-    pub fn n_pert(&self) -> usize {
+    pub(crate) fn n_pert(&self) -> usize {
         self.pert_cells.len()
     }
 }
 
-/// Extracted per-group, per-lane compact overlay values for one batch.
+/// Extracted per-group, per-lane compact overlay values for one batch stored in contiguous
+/// `[group * n_lanes + lane][entry]` buffers.
 #[derive(Clone, Debug)]
-pub struct SharedBaseOverlay {
-    /// `[g][l][4 * n_pert]` perturbed `2x2` diagonal blocks.
-    pub pert_diag: Vec<Vec<Vec<f64>>>,
-    /// `[g][l][2 * total_pert_off]` perturbed diagonal-off-diagonal couplings.
-    pub pert_off: Vec<Vec<Vec<f64>>>,
-    /// `[g][l][4 * n_pert]` narrowed `f32` `2x2` diagonal-block inverses.
-    pub pert_inv_f32: Vec<Vec<Vec<f32>>>,
+pub(crate) struct SharedBaseOverlay {
+    /// Number of lanes per energy group.
+    pub(crate) n_lanes: usize,
+    /// Stride `4 * n_pert` per `(group, lane)` in [`Self::diag`] and [`Self::inv_f32`].
+    pub(crate) diag_stride: usize,
+    /// Stride `2 * total_pert_off` per `(group, lane)` in [`Self::off`].
+    pub(crate) off_stride: usize,
+    /// Flat `[ng * n_lanes * 4 * n_pert]` perturbed `2x2` diagonal blocks.
+    pub(crate) diag: Vec<f64>,
+    /// Flat `[ng * n_lanes * 2 * total_pert_off]` perturbed off-diagonal couplings.
+    pub(crate) off: Vec<f64>,
+    /// Flat `[ng * n_lanes * 4 * n_pert]` narrowed `f32` `2x2` diagonal-block inverses.
+    pub(crate) inv_f32: Vec<f32>,
+}
+
+impl SharedBaseOverlay {
+    // functions
+    /// Contiguous `4 * n_pert` diagonal overlay slice for `(g, lane)`.
+    #[inline]
+    #[must_use]
+    pub(crate) fn diag_slice(&self, g: usize, lane: usize) -> &[f64] {
+        let base = (g * self.n_lanes + lane) * self.diag_stride;
+        &self.diag[base..base + self.diag_stride]
+    }
+
+    /// Contiguous `2 * total_pert_off` off-diagonal overlay slice for `(g, lane)`.
+    #[inline]
+    #[must_use]
+    pub(crate) fn off_slice(&self, g: usize, lane: usize) -> &[f64] {
+        let base = (g * self.n_lanes + lane) * self.off_stride;
+        &self.off[base..base + self.off_stride]
+    }
+
+    /// Contiguous `4 * n_pert` FP32 diagonal-inverse overlay slice for `(g, lane)`.
+    #[inline]
+    #[must_use]
+    pub(crate) fn inv_f32_slice(&self, g: usize, lane: usize) -> &[f32] {
+        let base = (g * self.n_lanes + lane) * self.diag_stride;
+        &self.inv_f32[base..base + self.diag_stride]
+    }
 }
 
 // - functions section                                                                - //
@@ -113,7 +147,7 @@ fn f64_bits_eq<const N: usize>(a: [f64; N], b: [f64; N]) -> bool {
     clippy::too_many_lines,
     reason = "validates CompactSp3 patterns, scans cells in parallel, and verifies C47 map"
 )]
-pub fn build_shared_base_pert_map(
+pub(crate) fn build_shared_base_pert_map(
     ops: &[&MultiGroupOperator],
     adjoint: bool,
 ) -> Option<SharedBasePertMap> {
@@ -145,23 +179,22 @@ pub fn build_shared_base_pert_map(
             }
         }
     }
-    // Scan cells in parallel to find any cell perturbed in any (group, lane >= 1).
-    let views: Vec<Vec<_>> = ops
-        .iter()
-        .map(|op| {
-            (0..ng)
-                .filter_map(|g| op.within_group_sp3_compact(g))
-                .collect()
-        })
-        .collect();
+    // Scan cells in parallel using a flat `[n_lanes * ng]` CompactSp3 view table.
+    let n_lanes = ops.len();
+    let mut views = Vec::with_capacity(n_lanes * ng);
+    for op in ops {
+        for g in 0..ng {
+            views.push(op.within_group_sp3_compact(g)?);
+        }
+    }
+    let v0 = &views[..ng];
+    let vrest = &views[ng..];
     let is_pert: Vec<bool> = if nc >= 4_096 {
         let n_threads = std::thread::available_parallelism()
             .map_or(1, std::num::NonZeroUsize::get)
             .min(8);
         let chunk_sz = nc.div_ceil(n_threads);
         let mut flags = vec![false; nc];
-        let v0 = &views[0];
-        let vrest = &views[1..];
         std::thread::scope(|scope| {
             for (ti, dst) in flags.chunks_mut(chunk_sz).enumerate() {
                 let c_start = ti * chunk_sz;
@@ -171,7 +204,7 @@ pub fn build_shared_base_pert_map(
                         let s = usize::try_from(off_ptr[c]).unwrap_or(0);
                         let e = usize::try_from(off_ptr[c + 1]).unwrap_or(0);
                         let mut hit = false;
-                        'lanes: for lane_views in vrest {
+                        'lanes: for lane_views in vrest.chunks_exact(ng) {
                             for (g, v_l) in lane_views.iter().enumerate() {
                                 if !f64_bits_eq(v_l.diag[c], v0[g].diag[c]) {
                                     hit = true;
@@ -196,14 +229,13 @@ pub fn build_shared_base_pert_map(
             .map(|c| {
                 let s = usize::try_from(off_ptr[c]).unwrap_or(0);
                 let e = usize::try_from(off_ptr[c + 1]).unwrap_or(0);
-                for lane_views in &views[1..] {
+                for lane_views in vrest.chunks_exact(ng) {
                     for (g, v_l) in lane_views.iter().enumerate() {
-                        let v_0 = &views[0][g];
-                        if !f64_bits_eq(v_l.diag[c], v_0.diag[c]) {
+                        if !f64_bits_eq(v_l.diag[c], v0[g].diag[c]) {
                             return true;
                         }
                         for k in s..e {
-                            if !f64_bits_eq(v_l.off_vals[k], v_0.off_vals[k]) {
+                            if !f64_bits_eq(v_l.off_vals[k], v0[g].off_vals[k]) {
                                 return true;
                             }
                         }
@@ -257,50 +289,41 @@ pub fn build_shared_base_pert_map(
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] if any lane is missing `CompactSp3` views or has a
 /// singular / overflowing `2x2` diagonal block.
-pub fn extract_shared_base_overlay(
+pub(crate) fn extract_shared_base_overlay(
     ops: &[&MultiGroupOperator],
     map: &SharedBasePertMap,
 ) -> Result<SharedBaseOverlay, CudaError> {
     let ng = ops[0].n_groups;
     let n_lanes = ops.len();
-    let n_pert = map.n_pert();
-    let tot_off = map.total_pert_off;
-    let mut pert_diag = Vec::with_capacity(ng);
-    let mut pert_off = Vec::with_capacity(ng);
-    let mut pert_inv_f32 = Vec::with_capacity(ng);
+    let diag_stride = 4 * map.n_pert();
+    let off_stride = 2 * map.total_pert_off;
+    let mut diag = Vec::with_capacity(ng * n_lanes * diag_stride);
+    let mut off = Vec::with_capacity(ng * n_lanes * off_stride);
+    let mut inv_f32 = Vec::with_capacity(ng * n_lanes * diag_stride);
     for g in 0..ng {
-        let mut gd = Vec::with_capacity(n_lanes);
-        let mut go = Vec::with_capacity(n_lanes);
-        let mut gi = Vec::with_capacity(n_lanes);
         for op in ops {
             let v = op.within_group_sp3_compact(g).ok_or_else(|| {
                 CudaError::InvalidInput(format!("group {g} missing CompactSp3 view"))
             })?;
-            let mut diag = Vec::with_capacity(4 * n_pert);
-            let mut off = Vec::with_capacity(2 * tot_off);
-            let mut inv = Vec::with_capacity(4 * n_pert);
             for &c in &map.pert_cells {
                 let d = v.diag[c];
                 diag.extend_from_slice(&d);
-                inv.extend_from_slice(&invert_diag_2x2_f32(d, c)?);
+                inv_f32.extend_from_slice(&invert_diag_2x2_f32(d, c)?);
                 let s = usize::try_from(v.off_ptr[c]).unwrap_or(0);
                 let e = usize::try_from(v.off_ptr[c + 1]).unwrap_or(0);
                 for block in v.off_vals.iter().take(e).skip(s) {
                     off.extend_from_slice(block);
                 }
             }
-            gd.push(diag);
-            go.push(off);
-            gi.push(inv);
         }
-        pert_diag.push(gd);
-        pert_off.push(go);
-        pert_inv_f32.push(gi);
     }
     Ok(SharedBaseOverlay {
-        pert_diag,
-        pert_off,
-        pert_inv_f32,
+        n_lanes,
+        diag_stride,
+        off_stride,
+        diag,
+        off,
+        inv_f32,
     })
 }
 
@@ -325,17 +348,17 @@ fn state_within_group_matches(
     })
 }
 
-/// Per-lane extracted `(diag, off, inv_f32)` overlay vectors grouped by energy group.
-type LaneOverlayVecs = (Vec<Vec<f64>>, Vec<Vec<f64>>, Vec<Vec<f32>>);
+/// Flat per-lane extracted `(diag, off, inv_f32)` overlay vectors (`ng * stride` each).
+type LaneOverlayVecs = (Vec<f64>, Vec<f64>, Vec<f32>);
 
-/// Marks every cell whose within-group `SP3` state differs from `base_xs` in any lane.
+/// Marks every cell whose within-group `SP3` state differs from `base_xs` in any lane (`1`).
 fn mark_changed_cells(
     base_xs: &MacroXsField,
     xs_lanes: &[&MacroXsField],
     nc: usize,
     ng: usize,
-) -> Option<Vec<bool>> {
-    let mut changed = vec![false; nc];
+) -> Option<Vec<u8>> {
+    let mut changed = vec![0_u8; nc];
     let n_b = base_xs.n_states();
     for &lx in xs_lanes {
         if lx.n_cells != nc || lx.n_groups != ng {
@@ -353,7 +376,7 @@ fn mark_changed_cells(
             tbl
         });
         for (c, flag) in changed.iter_mut().enumerate() {
-            if *flag {
+            if *flag != 0 {
                 continue;
             }
             let (sb, sl) = (base_xs.state_of_cell(c), lx.state_of_cell(c));
@@ -362,7 +385,7 @@ fn mark_changed_cells(
                 None => state_within_group_matches(base_xs, lx, ng, (sb, sl)),
             };
             if !same {
-                *flag = true;
+                *flag = 1;
             }
         }
     }
@@ -375,7 +398,7 @@ fn mark_changed_cells(
 /// Compares every lane in `xs_lanes` (including lane `0`, which may differ from `base_xs` in
 /// multi-batch S-curve sweeps) against `base_xs`.
 #[must_use]
-pub fn build_shared_base_pert_map_from_xs(
+pub(crate) fn build_shared_base_pert_map_from_xs(
     base_xs: &MacroXsField,
     base_op: &MultiGroupOperator,
     xs_lanes: &[&MacroXsField],
@@ -396,18 +419,19 @@ pub fn build_shared_base_pert_map_from_xs(
     let off_ptr = pattern.compact_off_ptr();
     let indptr = pattern.indptr();
     let indices = pattern.indices();
-    let changed = mark_changed_cells(base_xs, xs_lanes, nc, ng)?;
-    // Expand by one pattern hop because interior face conductances depend on both adjacent cells.
-    let mut mark = changed.clone();
-    for (c, &is_chg) in changed.iter().enumerate() {
-        if !is_chg {
+    let mut mark = mark_changed_cells(base_xs, xs_lanes, nc, ng)?;
+    // Expand by one pattern hop in place (`1` = changed, `2` = neighbor) without cloning `mark`.
+    for c in 0..nc {
+        if mark[c] != 1 {
             continue;
         }
         let s = usize::try_from(indptr[c]).ok()?;
         let e = usize::try_from(indptr[c + 1]).ok()?;
         for &nb in &indices[s..e] {
             let nb_u = usize::try_from(nb).ok()?;
-            mark[nb_u] = true;
+            if mark[nb_u] == 0 {
+                mark[nb_u] = 2;
+            }
         }
     }
     let mut pert_slot = vec![-1_i32; nc];
@@ -415,7 +439,7 @@ pub fn build_shared_base_pert_map_from_xs(
     let mut pert_off_ptr = vec![0_i32];
     let mut total_pert_off = 0_usize;
     for (c, &m) in mark.iter().enumerate() {
-        if !m {
+        if m == 0 {
             continue;
         }
         let slot_i32 = i32::try_from(pert_cells.len()).ok()?;
@@ -456,7 +480,7 @@ pub fn build_shared_base_pert_map_from_xs(
     clippy::too_many_arguments,
     reason = "incremental overlay builder threads mesh, base XS/op, lane XS slice, pattern, and pert map"
 )]
-pub fn extract_shared_base_overlay_from_xs(
+pub(crate) fn extract_shared_base_overlay_from_xs(
     mesh: &dyn GeometryEngine,
     base_xs: &MacroXsField,
     base_op: &MultiGroupOperator,
@@ -467,14 +491,15 @@ pub fn extract_shared_base_overlay_from_xs(
     let ng = base_op.n_groups;
     let n_lanes = xs_lanes.len();
     let n_pert = map.n_pert();
-    let tot_off = map.total_pert_off;
+    let diag_stride = 4 * n_pert;
+    let off_stride = 2 * map.total_pert_off;
     let incident = collect_incident_faces(mesh, &map.pert_slot);
     let off_ptr = pattern.compact_off_ptr();
 
     let extract_lane = |lx: &MacroXsField| -> Result<LaneOverlayVecs, CudaError> {
-        let mut ld = Vec::with_capacity(ng);
-        let mut lo = Vec::with_capacity(ng);
-        let mut li = Vec::with_capacity(ng);
+        let mut ld = Vec::with_capacity(ng * diag_stride);
+        let mut lo = Vec::with_capacity(ng * off_stride);
+        let mut li = Vec::with_capacity(ng * diag_stride);
         if std::ptr::eq(lx, base_xs) {
             for g in 0..ng {
                 let v = base_op.within_group_sp3_compact(g).ok_or_else(|| {
@@ -482,22 +507,16 @@ pub fn extract_shared_base_overlay_from_xs(
                         "base op group {g} missing CompactSp3 view"
                     ))
                 })?;
-                let mut diag = Vec::with_capacity(4 * n_pert);
-                let mut off = Vec::with_capacity(2 * tot_off);
-                let mut inv = Vec::with_capacity(4 * n_pert);
                 for &c in &map.pert_cells {
                     let d = v.diag[c];
-                    diag.extend_from_slice(&d);
-                    inv.extend_from_slice(&invert_diag_2x2_f32(d, c)?);
+                    ld.extend_from_slice(&d);
+                    li.extend_from_slice(&invert_diag_2x2_f32(d, c)?);
                     let s = usize::try_from(off_ptr[c]).unwrap_or(0);
                     let e = usize::try_from(off_ptr[c + 1]).unwrap_or(0);
                     for block in v.off_vals.iter().take(e).skip(s) {
-                        off.extend_from_slice(block);
+                        lo.extend_from_slice(block);
                     }
                 }
-                ld.push(diag);
-                lo.push(off);
-                li.push(inv);
             }
         } else {
             let sub = assemble_compact_sp3_cell_subset(
@@ -510,20 +529,14 @@ pub fn extract_shared_base_overlay_from_xs(
                 &incident,
             )?;
             for g in 0..ng {
-                let mut diag = Vec::with_capacity(4 * n_pert);
-                let mut off = Vec::with_capacity(2 * tot_off);
-                let mut inv = Vec::with_capacity(4 * n_pert);
                 for (ps, &c) in map.pert_cells.iter().enumerate() {
                     let d = sub.diag[g][ps];
-                    diag.extend_from_slice(&d);
-                    inv.extend_from_slice(&invert_diag_2x2_f32(d, c)?);
+                    ld.extend_from_slice(&d);
+                    li.extend_from_slice(&invert_diag_2x2_f32(d, c)?);
                 }
                 for pair in &sub.off_vals[g] {
-                    off.extend_from_slice(pair);
+                    lo.extend_from_slice(pair);
                 }
-                ld.push(diag);
-                lo.push(off);
-                li.push(inv);
             }
         }
         Ok((ld, lo, li))
@@ -565,20 +578,30 @@ pub fn extract_shared_base_overlay_from_xs(
             .collect::<Result<Vec<_>, CudaError>>()?
     };
 
-    let mut pert_diag = vec![Vec::with_capacity(n_lanes); ng];
-    let mut pert_off = vec![Vec::with_capacity(n_lanes); ng];
-    let mut pert_inv_f32 = vec![Vec::with_capacity(n_lanes); ng];
-    for (ld, lo, li) in per_lane {
-        for (g, ((d, o), i)) in ld.into_iter().zip(lo).zip(li).enumerate() {
-            pert_diag[g].push(d);
-            pert_off[g].push(o);
-            pert_inv_f32[g].push(i);
+    let mut diag = vec![0.0_f64; ng * n_lanes * diag_stride];
+    let mut off = vec![0.0_f64; ng * n_lanes * off_stride];
+    let mut inv_f32 = vec![0.0_f32; ng * n_lanes * diag_stride];
+    for (lane, (ld, lo, li)) in per_lane.into_iter().enumerate() {
+        for g in 0..ng {
+            let dst_d = (g * n_lanes + lane) * diag_stride;
+            let src_d = g * diag_stride;
+            diag[dst_d..dst_d + diag_stride]
+                .copy_from_slice(&ld[src_d..src_d + diag_stride]);
+            inv_f32[dst_d..dst_d + diag_stride]
+                .copy_from_slice(&li[src_d..src_d + diag_stride]);
+            let dst_o = (g * n_lanes + lane) * off_stride;
+            let src_o = g * off_stride;
+            off[dst_o..dst_o + off_stride]
+                .copy_from_slice(&lo[src_o..src_o + off_stride]);
         }
     }
     Ok(SharedBaseOverlay {
-        pert_diag,
-        pert_off,
-        pert_inv_f32,
+        n_lanes,
+        diag_stride,
+        off_stride,
+        diag,
+        off,
+        inv_f32,
     })
 }
 
@@ -694,13 +717,13 @@ mod tests {
                     } else {
                         let ps = usize::try_from(map.pert_slot[c]).unwrap();
                         assert_eq!(
-                            &ov.pert_diag[g][l][4 * ps..4 * ps + 4],
+                            &ov.diag_slice(g, l)[4 * ps..4 * ps + 4],
                             vl.diag[c].as_slice()
                         );
                         let po0 = usize::try_from(map.pert_off_ptr[ps]).unwrap();
                         for j in 0..(e - s) {
                             assert_eq!(
-                                &ov.pert_off[g][l][2 * (po0 + j)..2 * (po0 + j) + 2],
+                                &ov.off_slice(g, l)[2 * (po0 + j)..2 * (po0 + j) + 2],
                                 vl.off_vals[s + j].as_slice()
                             );
                         }
@@ -833,21 +856,24 @@ mod tests {
         for g in 0..ng {
             for (l_xs, l_ref) in [(0_usize, 1_usize), (1, 2)] {
                 assert!(
-                    ov_xs.pert_diag[g][l_xs]
+                    ov_xs
+                        .diag_slice(g, l_xs)
                         .iter()
-                        .zip(&ov_ref.pert_diag[g][l_ref])
+                        .zip(ov_ref.diag_slice(g, l_ref))
                         .all(|(a, b)| a.to_bits() == b.to_bits())
                 );
                 assert!(
-                    ov_xs.pert_off[g][l_xs]
+                    ov_xs
+                        .off_slice(g, l_xs)
                         .iter()
-                        .zip(&ov_ref.pert_off[g][l_ref])
+                        .zip(ov_ref.off_slice(g, l_ref))
                         .all(|(a, b)| a.to_bits() == b.to_bits())
                 );
                 assert!(
-                    ov_xs.pert_inv_f32[g][l_xs]
+                    ov_xs
+                        .inv_f32_slice(g, l_xs)
                         .iter()
-                        .zip(&ov_ref.pert_inv_f32[g][l_ref])
+                        .zip(ov_ref.inv_f32_slice(g, l_ref))
                         .all(|(a, b)| a.to_bits() == b.to_bits())
                 );
             }

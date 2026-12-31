@@ -25,7 +25,7 @@ use rayon::prelude::*;
 use super::{
     BoundaryFaceSlot, CellCollapseBuffers, CmfdConfig, CmfdMeshCache, CoarseGroupMap,
     CoarseOpView, CoarseSolveWorkspace, CoarseWithin, InteriorFaceSlot, SpatialPartition,
-    assemble_coarse_group_within_into, compute_boundary_aj, compute_interior_aj,
+    assemble_coarse_group_within_with_scratch, compute_boundary_aj, compute_interior_aj,
     find_csr_slot, prolong_multiplicative, solve_coarse_eigenvalue_ws,
 };
 use crate::coarse_krylov::{CsrPattern, SlabIluPlan};
@@ -127,13 +127,15 @@ impl SpatialAgg {
     }
 }
 
-// - structures section                                                               - //
+// - aggregation plan section                                                         - //
 
 /// Coarse-node topology of a spatial aggregation and the fine faces composing each coarse face.
 pub(super) struct AggPlan {
     pub(super) agg: SpatialAgg,
     /// Coarse "mesh cache": nodes as cells, coarse faces, coarse CSR pattern and slab plan.
     pub(super) coarse: CmfdMeshCache,
+    /// Lazily constructed coarse `SlabIluPlan` when built for device-resident solves.
+    lazy_ilu: std::sync::OnceLock<Option<std::sync::Arc<SlabIluPlan>>>,
     /// CSR offsets of each coarse interior face into `cif_fine`.
     pub(super) cif_ptr: Vec<usize>,
     /// `(fine interior-face slot, orientation)`: `+1` if the fine owner lies in the coarse owner.
@@ -148,17 +150,30 @@ type CoarseFaceGroups = (Vec<CoarseFaceAcc>, Vec<usize>, Vec<(usize, f64)>);
 /// Coarse CSR row pointer, column indices, and diagonal slots.
 type CoarseCsr = (Vec<u32>, Vec<u32>, Vec<usize>);
 
-// - structures section                                                               - //
+// - aggregation buffers section                                                      - //
 
 /// Per-cycle buffers of the aggregated coarse problem.
 pub(super) struct AggBuffers {
     bufs: CellCollapseBuffers,
     j0: Vec<f64>,
     aj_int: Vec<f64>,
-    within_values: Vec<Vec<f64>>,
+    /// Reusable per-face `(tau_c, d_hat)` scratch for parallel coarse assembly.
+    face_couplings: Vec<(f64, f64)>,
+    /// Flat contiguous coarse within-group CSR values `[c * within_stride .. (c + 1) * within_stride]`
+    /// across all `gc` coarse groups (eliminating per-group `Vec<f64>` allocations).
+    within_values: Vec<f64>,
+    /// Per-group CSR value stride (`nnz` of the aggregated coarse pattern).
+    within_stride: usize,
     old_fine: Vec<f64>,
     new_fine: Vec<f64>,
-    coarse_ws: CoarseSolveWorkspace,
+    /// Latest coarse node flux `[n_agg * gc]` (avoids allocating `CoarseSolveWorkspace` when GPU
+    /// coarse eigensolves handle every cycle).
+    c_phi: Vec<f64>,
+    /// Lazily allocated CPU coarse solver workspace (used only when CPU coarse solves run).
+    coarse_ws: Option<CoarseSolveWorkspace>,
+    fine_n_cells: usize,
+    gc: usize,
+    gmres_restart: usize,
     /// Diagonal of the assembled `1G` node operator (device coarse solve).
     sys_diag: Vec<f64>,
     /// Diagonal fission operator `vol chi nsf` of the nodes (device coarse solve).
@@ -171,7 +186,7 @@ pub(super) struct AggState {
     bufs: AggBuffers,
 }
 
-// - functions section                                                                - //
+// - aggregation helpers section                                                      - //
 
 /// Wraps a message into a spatial-CMFD-aggregation `NeutronicsError::InvalidInput`.
 fn agg_err(msg: &str) -> NeutronicsError {
@@ -221,7 +236,7 @@ fn node_volumes_centroids(
     Ok((vol, cen))
 }
 
-// - structures section                                                               - //
+// - coarse face accumulators section                                                 - //
 
 /// Coarse interior face: owner/neighbor nodes, area, area-weighted centre, and the owner-frame
 /// node-to-face distance estimates of each side (`[lo, hi]` area-weighted sums and areas).
@@ -236,7 +251,7 @@ struct CoarseFaceAcc {
     side_area: [f64; 2],
 }
 
-// - functions section                                                                - //
+// - face current helpers section                                                     - //
 
 /// Owner-frame distance `(x_f - c_A) . n_f` from node centroid `c_A` to fine face `f`, with the
 /// face normal `n_f` taken from the fine owner centroid (valid across periodic couplings, where
@@ -379,22 +394,47 @@ fn coarse_pattern(
     n_agg: usize,
     acc: &[CoarseFaceAcc],
 ) -> Result<CoarseCsr, NeutronicsError> {
-    let mut adj: Vec<Vec<u32>> = (0..n_agg)
-        .map(|a| usize_to_u32(a).map(|v| vec![v]))
-        .collect::<Result<_, _>>()?;
+    // 2-pass flat CSR build (1 diagonal + incident face neighbors), avoiding per-node Vecs.
+    let mut deg = vec![1_usize; n_agg];
     for f in acc {
-        adj[f.lo].push(usize_to_u32(f.hi)?);
-        adj[f.hi].push(usize_to_u32(f.lo)?);
+        deg[f.lo] += 1;
+        deg[f.hi] += 1;
+    }
+    let mut raw_ptr = Vec::with_capacity(n_agg + 1);
+    raw_ptr.push(0_usize);
+    for &d in &deg {
+        raw_ptr.push(raw_ptr[raw_ptr.len() - 1] + d);
+    }
+    let mut raw_idx = vec![0_u32; raw_ptr[n_agg]];
+    let mut cursor = raw_ptr[..n_agg].to_vec();
+    for a in 0..n_agg {
+        raw_idx[cursor[a]] = usize_to_u32(a)?;
+        cursor[a] += 1;
+    }
+    for f in acc {
+        let lo_u = usize_to_u32(f.lo)?;
+        let hi_u = usize_to_u32(f.hi)?;
+        raw_idx[cursor[f.lo]] = hi_u;
+        cursor[f.lo] += 1;
+        raw_idx[cursor[f.hi]] = lo_u;
+        cursor[f.hi] += 1;
     }
     let mut indptr = Vec::with_capacity(n_agg + 1);
-    let mut indices = Vec::new();
+    let mut indices = Vec::with_capacity(raw_idx.len());
     indptr.push(0_u32);
-    for row in &mut adj {
+    for a in 0..n_agg {
+        let row = &mut raw_idx[raw_ptr[a]..raw_ptr[a + 1]];
         row.sort_unstable();
-        row.dedup();
-        indices.extend_from_slice(row);
+        let mut prev = u32::MAX;
+        for &col in row.iter() {
+            if col != prev {
+                indices.push(col);
+                prev = col;
+            }
+        }
         indptr.push(usize_to_u32(indices.len())?);
     }
+    indices.shrink_to_fit();
     let mut diag = Vec::with_capacity(n_agg);
     for a in 0..n_agg {
         diag.push(find_csr_slot(&indptr, &indices, a, a)?);
@@ -412,6 +452,48 @@ impl AggPlan {
         fine: &CmfdMeshCache,
         gc: usize,
         agg: SpatialAgg,
+    ) -> Result<Self, NeutronicsError> {
+        Self::build_inner(mesh, fine, gc, agg, true)
+    }
+
+    /// Builds a coarse aggregation plan for device-resident solves, deferring `SlabIluPlan`
+    /// construction until a CPU coarse solve actually requests it.
+    fn build_resident(
+        mesh: &dyn GeometryEngine,
+        fine: &CmfdMeshCache,
+        gc: usize,
+        agg: SpatialAgg,
+    ) -> Result<Self, NeutronicsError> {
+        Self::build_inner(mesh, fine, gc, agg, false)
+    }
+
+    /// Returns the coarse `SlabIluPlan`, lazily constructing it if deferred at build time.
+    fn ensure_ilu_plan(&self) -> Option<&SlabIluPlan> {
+        if let Some(plan) = self.coarse.ilu_plan.as_deref() {
+            return Some(plan);
+        }
+        self.lazy_ilu
+            .get_or_init(|| {
+                SlabIluPlan::build(
+                    self.coarse.n_cells,
+                    CsrPattern {
+                        indptr: &self.coarse.indptr,
+                        indices: &self.coarse.indices,
+                        diag_slots: &self.coarse.diag_slots,
+                    },
+                )
+                .map(std::sync::Arc::new)
+            })
+            .as_deref()
+    }
+
+    /// Shared aggregation plan builder parameterized by eager vs. lazy `SlabIluPlan` creation.
+    fn build_inner(
+        mesh: &dyn GeometryEngine,
+        fine: &CmfdMeshCache,
+        gc: usize,
+        agg: SpatialAgg,
+        build_ilu: bool,
     ) -> Result<Self, NeutronicsError> {
         let n_agg = agg.n_nodes();
         let (vol, cen) = node_volumes_centroids(mesh, fine, &agg)?;
@@ -455,15 +537,23 @@ impl AggPlan {
                 bnd_idx: b,
             });
         }
-        let ilu_plan = SlabIluPlan::build(
-            n_agg,
-            CsrPattern {
-                indptr: &indptr,
-                indices: &indices,
-                diag_slots: &diag_slots,
-            },
-        )
-        .ok_or_else(|| agg_err("coarse pattern rejected by the C26 slab row windows"))?;
+        let ilu_plan = if build_ilu {
+            Some(std::sync::Arc::new(
+                SlabIluPlan::build(
+                    n_agg,
+                    CsrPattern {
+                        indptr: &indptr,
+                        indices: &indices,
+                        diag_slots: &diag_slots,
+                    },
+                )
+                .ok_or_else(|| {
+                    agg_err("coarse pattern rejected by the C26 slab row windows")
+                })?,
+            ))
+        } else {
+            None
+        };
         let coarse = CmfdMeshCache {
             n_cells: n_agg,
             n_faces: n_cif + boundary_faces.len(),
@@ -474,10 +564,11 @@ impl AggPlan {
             indptr: std::sync::Arc::from(indptr),
             indices: std::sync::Arc::from(indices),
             diag_slots: std::sync::Arc::from(diag_slots),
-            ilu_plan: Some(std::sync::Arc::new(ilu_plan)),
+            ilu_plan,
             interior_faces: std::sync::Arc::from(interior_faces),
             boundary_faces: std::sync::Arc::from(boundary_faces),
             fine_tau0_fm: Vec::new(),
+            fine_tau0_lazy: std::sync::OnceLock::new(),
             fine_bnd_h_fm: Vec::new(),
             scat_col: Vec::new(),
             sum_s_unw: Vec::new(),
@@ -491,6 +582,7 @@ impl AggPlan {
         Ok(Self {
             agg,
             coarse,
+            lazy_ilu: std::sync::OnceLock::new(),
             cif_ptr,
             cif_fine,
         })
@@ -523,10 +615,16 @@ impl AggState {
             bufs: CellCollapseBuffers::new(n_agg, gc, gc, TransportMode::DiffusionP1),
             j0: vec![0.0_f64; gc * nf],
             aj_int: vec![0.0_f64; plan.coarse.interior_faces.len()],
-            within_values: vec![vec![0.0_f64; nnz]; gc],
-            old_fine: vec![0.0_f64; gc * fine_n_cells],
-            new_fine: vec![0.0_f64; gc * fine_n_cells],
-            coarse_ws: CoarseSolveWorkspace::new(n_agg, gc, nnz, gmres_restart),
+            face_couplings: Vec::new(),
+            within_values: vec![0.0_f64; gc * nnz],
+            within_stride: nnz,
+            old_fine: Vec::new(),
+            new_fine: Vec::new(),
+            c_phi: vec![0.0_f64; gc * n_agg],
+            coarse_ws: None,
+            fine_n_cells,
+            gc,
+            gmres_restart,
             sys_diag: vec![0.0_f64; n_agg],
             sys_diag_f: vec![0.0_f64; n_agg],
         };
@@ -542,6 +640,23 @@ impl AggState {
         gmres_restart: usize,
     ) -> Result<Self, NeutronicsError> {
         let plan = Self::build_plan(mesh, fine, gc, agg)?;
+        Ok(Self::from_shared_plan(
+            plan,
+            fine.n_cells,
+            gc,
+            gmres_restart,
+        ))
+    }
+
+    /// Builds the aggregation plan and lazy buffers for device-resident solves.
+    pub(super) fn build_resident(
+        mesh: &dyn GeometryEngine,
+        fine: &CmfdMeshCache,
+        gc: usize,
+        agg: SpatialAgg,
+        gmres_restart: usize,
+    ) -> Result<Self, NeutronicsError> {
+        let plan = std::sync::Arc::new(AggPlan::build_resident(mesh, fine, gc, agg)?);
         Ok(Self::from_shared_plan(
             plan,
             fine.n_cells,
@@ -623,7 +738,7 @@ impl AggState {
     pub(super) fn prepare_coarse_system(&mut self) {
         let coarse = &self.plan.coarse;
         let ab = &mut self.bufs;
-        let values = &ab.within_values[0];
+        let values = &ab.within_values[..ab.within_stride];
         for (i, (&ds, &vol)) in coarse
             .diag_slots
             .iter()
@@ -643,7 +758,7 @@ impl AggState {
             n,
             indptr: &coarse.indptr,
             indices: &coarse.indices,
-            values: &self.bufs.within_values[0],
+            values: &self.bufs.within_values[..self.bufs.within_stride],
             diag: &self.bufs.sys_diag,
             diag_f: &self.bufs.sys_diag_f,
             phi_init: &self.bufs.bufs.phi_c_raw[..n],
@@ -653,7 +768,7 @@ impl AggState {
     /// Stores a node flux solved outside the CPU coarse solve (device) as the coarse solution.
     pub(super) fn store_coarse_solution(&mut self, phi: &[f64]) {
         let n = self.plan.coarse.n_cells;
-        self.bufs.coarse_ws.c_phi[..n].copy_from_slice(&phi[..n]);
+        self.bufs.c_phi[..n].copy_from_slice(&phi[..n]);
     }
 
     /// Node count.
@@ -664,10 +779,7 @@ impl AggState {
     /// `(restricted node flux, node flux of the last coarse solve)` (`1G`).
     pub(super) fn node_fluxes(&self) -> (&[f64], &[f64]) {
         let n = self.plan.coarse.n_cells;
-        (
-            &self.bufs.bufs.phi_c_raw[..n],
-            &self.bufs.coarse_ws.c_phi[..n],
-        )
+        (&self.bufs.bufs.phi_c_raw[..n], &self.bufs.c_phi[..n])
     }
 }
 
@@ -852,8 +964,9 @@ pub(super) fn assemble_coarse_state(
 ) {
     let AggState { plan, bufs: ab } = state;
     let gc = group_map.n_coarse;
+    let stride = ab.within_stride;
     for c in 0..gc {
-        assemble_coarse_group_within_into(
+        assemble_coarse_group_within_with_scratch(
             &plan.coarse,
             &ab.bufs,
             &[],
@@ -863,8 +976,9 @@ pub(super) fn assemble_coarse_state(
             cmfd_cfg.od_damping,
             Some(&ab.j0),
             &mut ab.aj_int,
-            &mut ab.within_values[c],
+            &mut ab.within_values[c * stride..(c + 1) * stride],
             None,
+            Some(&mut ab.face_couplings),
         );
     }
 }
@@ -880,7 +994,11 @@ pub(super) fn solve_assembled_state(
     let AggState { plan, bufs: ab } = state;
     let gc = group_map.n_coarse;
     let n_agg = plan.coarse.n_cells;
-    let ilu_plan = plan.coarse.ilu_plan.as_ref()?;
+    let ilu_plan = plan.ensure_ilu_plan()?;
+    let nnz = plan.coarse.indices.len();
+    let ws = ab.coarse_ws.get_or_insert_with(|| {
+        CoarseSolveWorkspace::new(n_agg, ab.gc, nnz, ab.gmres_restart)
+    });
     let view = CoarseOpView {
         n_cells: n_agg,
         n_coarse: gc,
@@ -889,13 +1007,16 @@ pub(super) fn solve_assembled_state(
         diag_slots: &plan.coarse.diag_slots,
         plan: ilu_plan,
         cell_volumes: &plan.coarse.cell_volumes,
-        within: CoarseWithin::Slices(&ab.within_values),
+        within: CoarseWithin::Flat {
+            values: &ab.within_values,
+            stride: ab.within_stride,
+        },
         sig_s_offdiag: &ab.bufs.sig_s_offdiag,
         has_upscatter: ab.bufs.has_upscatter,
         nu_sig_f: &ab.bufs.nu_sig_f,
         chi: &ab.bufs.chi,
     };
-    solve_coarse_eigenvalue_ws(
+    let k_c = solve_coarse_eigenvalue_ws(
         &view,
         k,
         &ab.bufs.phi_c_raw,
@@ -904,10 +1025,12 @@ pub(super) fn solve_assembled_state(
         true,
         cmfd_cfg.coarse_max_inner,
         cmfd_cfg.coarse_gmres_restart,
-        &mut ab.coarse_ws,
+        ws,
     )
     .ok()
-    .map(|(k_c, _)| k_c)
+    .map(|(k_c, _)| k_c)?;
+    ab.c_phi[..gc * n_agg].copy_from_slice(&ws.c_phi[..gc * n_agg]);
+    Some(k_c)
 }
 
 /// One aggregated coarse step: condense, solve the node eigenproblem, prolong into `phi_work`.
@@ -936,11 +1059,15 @@ pub(super) fn apply_agg_coarse_step(
     let AggState { plan, bufs: ab } = state;
     let gc = group_map.n_coarse;
     let n_agg = plan.coarse.n_cells;
-    let nc = fine.n_cells;
+    let nc = ab.fine_n_cells;
+    if ab.old_fine.len() < gc * nc {
+        ab.old_fine.resize(gc * nc, 0.0);
+        ab.new_fine.resize(gc * nc, 0.0);
+    }
     for c in 0..gc {
         for a in 0..n_agg {
             let old_v = ab.bufs.phi_c_raw[c * n_agg + a];
-            let new_v = ab.coarse_ws.c_phi[c * n_agg + a];
+            let new_v = ab.c_phi[c * n_agg + a];
             for i in plan.agg.node_range(a) {
                 ab.old_fine[c * nc + i] = old_v;
                 ab.new_fine[c * nc + i] = new_v;

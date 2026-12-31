@@ -56,6 +56,32 @@ constexpr atome::f64      k_sor_omega      = 0.85;
 constexpr atome::f64 k_na_h0 = 1658.2 * 371.0 + 0.5 * (-0.8479) * 371.0 * 371.0
                                + (4.4541e-4 / 3.0) * 371.0 * 371.0 * 371.0
                                + 2.9926e6 / 371.0;
+constexpr atome::f32 k_na_h0_f32     = 1658.2f * 371.0f
+                                       + 0.5f * (-0.8479f) * 371.0f * 371.0f
+                                       + (4.4541e-4f / 3.0f) * 371.0f * 371.0f
+                                             * 371.0f
+                                       + 2.9926e6f / 371.0f;
+constexpr atome::f32 k_sor_omega_f32 = 0.85f;
+constexpr atome::f32 k_two_pi_f32    = 6.2831853071795864f;
+
+struct MoxKConstsF32 {
+    atome::f32     a;
+    atome::f32     c;
+    atome::f32     k_mult;
+    atome::f32     omega_c;
+    atome::f32     inv_sqrt_b;
+    atome::f32     pfp_c;
+    atome::int32_t has_bu;
+};
+
+struct RossStouteConstsF32 {
+    atome::f32 inv_denom_f;
+    atome::f32 rad_coeff;
+    atome::f32 r_ratio;
+    atome::f32 two_pi_rfo;
+    atome::f32 two_pi_rco;
+    atome::f32 inv_area_fuel;
+};
 
 struct MoxKConsts {
     atome::f64     a;
@@ -78,6 +104,26 @@ struct RossStouteConsts {
 
 
 // - device helpers section                                                - //
+
+template <typename T>
+[[nodiscard]] __device__ __forceinline__ T ro_load(const T* ptr)
+{
+#if defined(__CUDACC__) && !(defined(__clang__) && defined(__CUDACC__))
+    return __ldg(ptr);
+#else
+    return *ptr;
+#endif
+}
+
+[[nodiscard]] __device__ __forceinline__ atome::f64
+dev_pow_pos(const atome::f64 x, const atome::f64 y)
+{
+#if defined(__CUDACC__) && !defined(ATOME_OPGRAPH_EXPR_DAG_H)
+    return exp(y * log(x));
+#else
+    return pow(x, y);
+#endif
+}
 
 [[nodiscard]] __device__ __forceinline__ atome::f64
 dev_na_cp(const atome::f64 t_k)
@@ -132,6 +178,123 @@ dev_na_t_from_h_guess(const atome::f64 h_j_kg, const atome::f64 t_guess)
     return t;
 }
 
+[[nodiscard]] __device__ __forceinline__ atome::f32
+dev_na_cp_f32(const atome::f32 t_k)
+{
+    return 1658.2f + t_k * (-0.8479f + 4.4541e-4f * t_k)
+           - 2.9926e6f / (t_k * t_k);
+}
+
+[[nodiscard]] __device__ __forceinline__ atome::f32
+dev_na_t_from_h_guess_f32(const atome::f32 h_j_kg, const atome::f32 t_guess)
+{
+    atome::f32 t = t_guess;
+    if (t < 371.0f) {
+        t = 371.0f;
+    }
+    if (t > 1644.0f) {
+        t = 1644.0f;
+    }
+    for (atome::int32_t it = 0; it < 8; ++it) {
+        const atome::f32 inv_t  = 1.0f / t;
+        const atome::f32 inv_t2 = inv_t * inv_t;
+        const atome::f32 raw_h  = 1658.2f * t + 0.5f * (-0.8479f) * t * t
+                                  + (4.4541e-4f / 3.0f) * t * t * t
+                                  + 2.9926e6f * inv_t;
+        const atome::f32 cp     = 1658.2f + t * (-0.8479f + 4.4541e-4f * t)
+                                  - 2.9926e6f * inv_t2;
+        const atome::f32 f      = (raw_h - k_na_h0_f32) - h_j_kg;
+        const atome::f32 dt     = f / cp;
+        t -= dt;
+        if (t < 371.0f) {
+            t = 371.0f;
+        }
+        if (t > 1644.0f) {
+            t = 1644.0f;
+        }
+        if (fabsf(dt) < 1.0e-4f) {
+            break;
+        }
+    }
+    return t;
+}
+
+[[nodiscard]] __device__ __forceinline__ MoxKConstsF32
+dev_make_mox_k_consts_f32(const MoxKConsts& mc)
+{
+    MoxKConstsF32 mf;
+    mf.a          = static_cast<atome::f32>(mc.a);
+    mf.c          = static_cast<atome::f32>(mc.c);
+    mf.k_mult     = static_cast<atome::f32>(mc.k_mult);
+    mf.omega_c    = static_cast<atome::f32>(mc.omega_c);
+    mf.inv_sqrt_b = static_cast<atome::f32>(mc.inv_sqrt_b);
+    mf.pfp_c      = static_cast<atome::f32>(mc.pfp_c);
+    mf.has_bu     = mc.has_bu;
+    return mf;
+}
+
+[[nodiscard]] __device__ __forceinline__ atome::f32
+dev_mox_k_fast_f32(const atome::f32     t_k,
+                   const MoxKConstsF32& mc,
+                   const atome::int32_t hold_above_3100)
+{
+    const atome::f32 t_eval = (hold_above_3100 != 0 && t_k > 3100.0f) ? 3100.0f
+                                                                      : t_k;
+    const atome::f32 inv_t  = 1.0f / t_eval;
+#ifdef __CUDACC__
+    const atome::f32 inv_sqrt_t = rsqrtf(t_eval);
+#else
+    const atome::f32 inv_sqrt_t = 1.0f / sqrtf(t_eval);
+#endif
+    const atome::f32 k100 = 1.1579f / (mc.a + mc.c * t_eval)
+                            + 2.3434e11f * expf(-16350.0f * inv_t)
+                                  * (inv_t * inv_t) * inv_sqrt_t;
+    if (mc.has_bu == 0) {
+        return k100 * mc.k_mult;
+    }
+    const atome::f32 omega = mc.omega_c + mc.inv_sqrt_b * sqrtf(t_eval);
+    const atome::f32 f_d   = (omega > 1.0e8f)
+                                 ? (1.0f - (1.0f / 3.0f) / (omega * omega))
+                                 : (omega * atanf(1.0f / omega));
+    const atome::f32 sig   = 1.0f / (1.0f + expf(-(t_eval - 1200.0f) * 0.01f));
+    const atome::f32 f_pfp = 1.0f + mc.pfp_c * sig;
+    const atome::f32 f_r   = 1.0f
+                             - 0.2f / (1.0f + expf((t_eval - 900.0f) / 80.0f));
+    return k100 * mc.k_mult * f_d * f_pfp * f_r;
+}
+
+[[nodiscard]] __device__ __forceinline__ atome::f32
+dev_clad_k_f32(const atome::f32 t_k)
+{
+    return 9.248f + 1.571e-2f * t_k;
+}
+
+[[nodiscard]] __device__ __forceinline__ RossStouteConstsF32
+dev_make_ross_stoute_consts_f32(const RossStouteConsts& rc)
+{
+    RossStouteConstsF32 rf;
+    rf.inv_denom_f   = static_cast<atome::f32>(rc.inv_denom_f);
+    rf.rad_coeff     = static_cast<atome::f32>(rc.rad_coeff);
+    rf.r_ratio       = static_cast<atome::f32>(rc.r_ratio);
+    rf.two_pi_rfo    = static_cast<atome::f32>(rc.two_pi_rfo);
+    rf.two_pi_rco    = static_cast<atome::f32>(rc.two_pi_rco);
+    rf.inv_area_fuel = static_cast<atome::f32>(rc.inv_area_fuel);
+    return rf;
+}
+
+[[nodiscard]] __device__ __forceinline__ atome::f32
+dev_ross_stoute_h_gap_fast_f32(const atome::f32           t_fo_k,
+                               const atome::f32           t_ci_k,
+                               const RossStouteConstsF32& rc)
+{
+    const atome::f32 t_gas = 0.5f * (t_fo_k + t_ci_k);
+    const atome::f32 h_f   = (2.639e-3f * expf(0.7085f * logf(t_gas)))
+                             * rc.inv_denom_f;
+    const atome::f32 h_r   = rc.rad_coeff * (t_fo_k * t_fo_k + t_ci_k * t_ci_k)
+                             * (t_fo_k + t_ci_k);
+    return h_f + h_r;
+}
+
 [[nodiscard]] __device__ __forceinline__ atome::f64
 dev_na_t_from_h(const atome::f64 h_j_kg)
 {
@@ -168,7 +331,7 @@ dev_make_mox_k_consts(const atome::f64 x_stoich,
     if (bu_gwd_thm > 0.0) {
         const atome::f64 b_pct = bu_gwd_thm / 9.4;
         const atome::f64 cb    = 0.019 * b_pct;
-        mc.omega_c             = 1.09 / pow(b_pct, 3.265);
+        mc.omega_c             = 1.09 / dev_pow_pos(b_pct, 3.265);
         mc.inv_sqrt_b          = 0.0643 / sqrt(b_pct);
         mc.pfp_c               = cb / (3.0 - cb);
         mc.has_bu              = 1;
@@ -242,7 +405,8 @@ dev_ross_stoute_h_gap_fast(const atome::f64        t_fo_k,
                            const RossStouteConsts& rc)
 {
     const atome::f64 t_gas = 0.5 * (t_fo_k + t_ci_k);
-    const atome::f64 h_f   = (2.639e-3 * pow(t_gas, 0.7085)) * rc.inv_denom_f;
+    const atome::f64 h_f   = (2.639e-3 * dev_pow_pos(t_gas, 0.7085))
+                             * rc.inv_denom_f;
     const atome::f64 h_r   = rc.rad_coeff * (t_fo_k * t_fo_k + t_ci_k * t_ci_k)
                              * (t_fo_k + t_ci_k);
     return h_f + h_r;
@@ -251,23 +415,45 @@ dev_ross_stoute_h_gap_fast(const atome::f64        t_fo_k,
 [[nodiscard]] __device__ __forceinline__ atome::f64
 dev_warp_reduce_sum(atome::f64 v)
 {
+#if !(defined(__clang__) && defined(__CUDACC__))
     v += __shfl_down_sync(k_full_warp_mask, v, 16U);
     v += __shfl_down_sync(k_full_warp_mask, v, 8U);
     v += __shfl_down_sync(k_full_warp_mask, v, 4U);
     v += __shfl_down_sync(k_full_warp_mask, v, 2U);
     v += __shfl_down_sync(k_full_warp_mask, v, 1U);
+#endif
     return v;
 }
 
 [[nodiscard]] __device__ __forceinline__ atome::f64
 dev_warp_reduce_max(atome::f64 v)
 {
+#if !(defined(__clang__) && defined(__CUDACC__))
     v = fmax(v, __shfl_down_sync(k_full_warp_mask, v, 16U));
     v = fmax(v, __shfl_down_sync(k_full_warp_mask, v, 8U));
     v = fmax(v, __shfl_down_sync(k_full_warp_mask, v, 4U));
     v = fmax(v, __shfl_down_sync(k_full_warp_mask, v, 2U));
     v = fmax(v, __shfl_down_sync(k_full_warp_mask, v, 1U));
+#endif
     return v;
+}
+
+[[nodiscard]] __device__ __forceinline__ atome::f32
+dev_warp_reduce_max_f32(atome::f32 v)
+{
+#if defined(__clang__) && defined(__CUDACC__)
+    return v;
+#elif defined(__CUDACC__)
+    v = fmaxf(v, __shfl_down_sync(k_full_warp_mask, v, 16U));
+    v = fmaxf(v, __shfl_down_sync(k_full_warp_mask, v, 8U));
+    v = fmaxf(v, __shfl_down_sync(k_full_warp_mask, v, 4U));
+    v = fmaxf(v, __shfl_down_sync(k_full_warp_mask, v, 2U));
+    v = fmaxf(v, __shfl_down_sync(k_full_warp_mask, v, 1U));
+    return v;
+#else
+    return static_cast<atome::f32>(
+        dev_warp_reduce_max(static_cast<atome::f64>(v)));
+#endif
 }
 
 // Block-wide power-of-two sum reduction (blockDim.x in {32..256}, power of 2).
@@ -345,6 +531,148 @@ dev_block_max_pow2(const atome::f64     val,
 #endif
 }
 
+#ifdef __CUDACC__
+__device__ __noinline__ void
+#else
+inline void
+#endif
+dev_axial_march_f32_warmup(const atome::int32_t n_sub,
+                           const atome::int32_t tid,
+                           const atome::int32_t bdim,
+                           const atome::f64     mc_dz,
+                           const atome::f64     sw_dz,
+                           const atome::f64     inv_h_ref,
+                           const atome::f64     inv_q_scale,
+                           const atome::int32_t* __restrict__ adj_row_ptr,
+                           const atome::int32_t* __restrict__ adj_col_idx,
+                           const atome::f64* __restrict__ adj_gap_over_dist,
+                           const atome::f64* __restrict__ adj_gap_width_m,
+                           const atome::int8_t* __restrict__ adj_swirl_dir,
+                           const atome::f64* s_mdot,
+                           const atome::f64* s_h_bot,
+                           const atome::f64* s_q_sub,
+                           atome::f64*       s_h_cur,
+                           atome::f64*       s_t_cur,
+                           atome::f32*       s_h_f32,
+                           atome::f32*       s_h_nxt_f32,
+                           atome::f32*       s_t_f32,
+                           atome::f32*       s_red_f32,
+                           atome::f32*       s_err_f32)
+{
+    const atome::f32     tol_f32     = 5.0e-5f;
+    const atome::int32_t max_w_sweep = k_max_sor_sweeps - 64;
+    const atome::f32     mc_dz_f     = static_cast<atome::f32>(mc_dz);
+    const atome::f32     sw_dz_f     = static_cast<atome::f32>(sw_dz);
+    const atome::f32     inv_hr_f    = static_cast<atome::f32>(inv_h_ref);
+    const atome::f32     inv_qs_f    = static_cast<atome::f32>(inv_q_scale);
+    for (atome::int32_t sc = tid; sc < n_sub; sc += bdim) {
+        s_h_f32[sc] = static_cast<atome::f32>(s_h_cur[sc]);
+        s_t_f32[sc] = static_cast<atome::f32>(s_t_cur[sc]);
+    }
+    __syncthreads();
+    for (atome::int32_t sweep = 0; sweep < max_w_sweep; ++sweep) {
+        atome::f32 tmax_f = 0.0f;
+        for (atome::int32_t sc = tid; sc < n_sub; sc += bdim) {
+            const atome::f32     m_i  = static_cast<atome::f32>(s_mdot[sc]);
+            const atome::f32     h_sc = s_h_f32[sc];
+            const atome::f32     t_sc = s_t_f32[sc];
+            const atome::f32     h_b  = static_cast<atome::f32>(s_h_bot[sc]);
+            const atome::f32     q_sc = static_cast<atome::f32>(s_q_sub[sc]);
+            const atome::f32     inv_cp_i = 1.0f / dev_na_cp_f32(t_sc);
+            atome::f32           res      = m_i * (h_sc - h_b) - q_sc;
+            atome::f32           diag     = m_i;
+            atome::f32           m_sw_net = 0.0f;
+            const atome::int32_t s        = ro_load(adj_row_ptr + sc);
+            const atome::int32_t e        = ro_load(adj_row_ptr + sc + 1);
+            for (atome::int32_t k = s; k < e; ++k) {
+                const atome::int32_t nbr = ro_load(adj_col_idx + k);
+                const atome::f32 u_ij    = mc_dz_f
+                                           * static_cast<atome::f32>(
+                                               ro_load(adj_gap_over_dist + k));
+                res += u_ij * (t_sc - s_t_f32[nbr]);
+                diag += u_ij * inv_cp_i;
+                const atome::int8_t sd = ro_load(adj_swirl_dir + k);
+                if (sd != 0) {
+                    const atome::f32 m_sw = sw_dz_f
+                                            * static_cast<atome::f32>(
+                                                ro_load(adj_gap_width_m + k));
+                    if (sd > 0) {
+                        m_sw_net += m_sw;
+                        diag += m_sw;
+                    } else {
+                        m_sw_net -= m_sw;
+                        res += m_sw * (h_sc - s_h_f32[nbr]);
+                    }
+                }
+            }
+            if (m_sw_net != 0.0f) {
+                res += m_sw_net * h_sc;
+            }
+            const atome::f32 dh = -k_sor_omega_f32 * res / diag;
+            s_h_nxt_f32[sc]     = h_sc + dh;
+            const atome::f32 r1 = fabsf(dh) * inv_hr_f;
+            const atome::f32 r2 = fabsf(res) * inv_qs_f;
+            if (r1 > tmax_f) {
+                tmax_f = r1;
+            }
+            if (r2 > tmax_f) {
+                tmax_f = r2;
+            }
+        }
+        const atome::int32_t err_slot = sweep & 1;
+#ifdef __CUDACC__
+        const atome::f32 w_max_f = dev_warp_reduce_max_f32(tmax_f);
+        if ((tid & 31) == 0) {
+            s_red_f32[tid >> 5] = w_max_f;
+        }
+#else
+        s_red_f32[tid] = tmax_f;
+#endif
+        __syncthreads();
+        for (atome::int32_t sc = tid; sc < n_sub; sc += bdim) {
+            const atome::f32 hn = s_h_nxt_f32[sc];
+            s_h_f32[sc]         = hn;
+            s_t_f32[sc]         = dev_na_t_from_h_guess_f32(hn, s_t_f32[sc]);
+        }
+#ifdef __CUDACC__
+        if (tid < 32) {
+            const atome::f32 lv = (tid < (bdim >> 5)) ? s_red_f32[tid] : 0.0f;
+            const atome::f32 rm = dev_warp_reduce_max_f32(lv);
+            if (tid == 0) {
+                s_err_f32[err_slot] = rm;
+            }
+        }
+#else
+        for (atome::int32_t s = bdim >> 1; s >= 32; s >>= 1) {
+            if (tid < s && s_red_f32[tid + s] > s_red_f32[tid]) {
+                s_red_f32[tid] = s_red_f32[tid + s];
+            }
+            __syncthreads();
+        }
+        if (tid < 32) {
+            const atome::f32 rm = dev_warp_reduce_max_f32(s_red_f32[tid]);
+            if (tid == 0) {
+                s_err_f32[err_slot] = rm;
+            }
+        }
+#endif
+        __syncthreads();
+        if (s_err_f32[err_slot] <= tol_f32) {
+            break;
+        }
+    }
+    for (atome::int32_t sc = tid; sc < n_sub; sc += bdim) {
+        const atome::f64 hn = static_cast<atome::f64>(s_h_f32[sc]);
+        const atome::f64 tg = static_cast<atome::f64>(s_t_f32[sc]);
+        if ((hn - hn) == 0.0 && (tg - tg) == 0.0) {
+            const atome::f64 tn = dev_na_t_from_h_guess(hn, tg);
+            s_h_cur[sc]         = hn;
+            s_t_cur[sc]         = tn;
+        }
+    }
+    __syncthreads();
+}
+
 __device__ __forceinline__ void dev_subchannel_axial_march_block_f64(
     const atome::int32_t n_sa,
     const atome::int32_t n_sub,
@@ -385,67 +713,106 @@ __device__ __forceinline__ void dev_subchannel_axial_march_block_f64(
     const atome::int32_t tid  = static_cast<atome::int32_t>(threadIdx.x);
     const atome::int32_t bdim = static_cast<atome::int32_t>(blockDim.x);
 
-    // Dynamic shared memory sized on host to 6 * n_sub * sizeof(atome::f64).
-    atome::f64* s_h_bot  = atome_subchannel_dyn_shmem;
-    atome::f64* s_h_cur  = s_h_bot + n_sub;
-    atome::f64* s_h_nxt  = s_h_cur + n_sub;
-    atome::f64* s_t_cur  = s_h_nxt + n_sub;
-    atome::f64* s_cp_cur = s_t_cur + n_sub;
-    atome::f64* s_q_sub  = s_cp_cur + n_sub;
+#if defined(__clang__) && defined(__CUDACC__)
+    __shared__ atome::f64 s_h_bot[k_max_sub_shmem];
+    __shared__ atome::f64 s_h_cur[k_max_sub_shmem];
+    __shared__ atome::f64 s_h_nxt[k_max_sub_shmem];
+    __shared__ atome::f64 s_t_cur[k_max_sub_shmem];
+    __shared__ atome::f64 s_mdot[k_max_sub_shmem];
+    __shared__ atome::f64 s_q_sub[k_max_sub_shmem];
     __shared__ atome::f64 s_red[256];
     __shared__ atome::f64 s_red2[256];
     __shared__ atome::f64 s_err[2];
+    __shared__ atome::f32 s_h_f32[k_max_sub_shmem];
+    __shared__ atome::f32 s_h_nxt_f32[k_max_sub_shmem];
+    __shared__ atome::f32 s_t_f32[k_max_sub_shmem];
+    __shared__ atome::f32 s_red_f32[256];
+    __shared__ atome::f32 s_err_f32[2];
+#else
+    // Dynamic shared memory sized on host to 6 * n_sub * sizeof(atome::f64).
+    atome::f64* s_h_bot = atome_subchannel_dyn_shmem;
+    atome::f64* s_h_cur = s_h_bot + n_sub;
+    atome::f64* s_h_nxt = s_h_cur + n_sub;
+    atome::f64* s_t_cur = s_h_nxt + n_sub;
+    atome::f64* s_mdot  = s_t_cur + n_sub;
+    atome::f64* s_q_sub = s_mdot + n_sub;
+#ifdef ATOME_OPGRAPH_EXPR_DAG_H
+    __shared__ struct {
+#else
+    __shared__ union {
+#endif
+        struct {
+            atome::f64 red[256];
+            atome::f64 red2[256];
+            atome::f64 err[2];
+        } f64_ws;
+        struct {
+            atome::f32 h_f32[k_max_sub_shmem];
+            atome::f32 h_nxt_f32[k_max_sub_shmem];
+            atome::f32 t_f32[k_max_sub_shmem];
+            atome::f32 red_f32[256];
+            atome::f32 err_f32[2];
+        } f32_ws;
+    } s_union;
+    atome::f64*                  s_red       = s_union.f64_ws.red;
+    atome::f64*                  s_red2      = s_union.f64_ws.red2;
+    atome::f64*                  s_err       = s_union.f64_ws.err;
+    [[maybe_unused]] atome::f32* s_h_f32     = s_union.f32_ws.h_f32;
+    [[maybe_unused]] atome::f32* s_h_nxt_f32 = s_union.f32_ws.h_nxt_f32;
+    [[maybe_unused]] atome::f32* s_t_f32     = s_union.f32_ws.t_f32;
+    [[maybe_unused]] atome::f32* s_red_f32   = s_union.f32_ws.red_f32;
+    [[maybe_unused]] atome::f32* s_err_f32   = s_union.f32_ws.err_f32;
+#endif
 
     const atome::int64_t sa_sub_base = static_cast<atome::int64_t>(sa) * n_sub;
-    const atome::f64     t_in        = t_in_sa_k[sa];
+    const atome::f64     t_in        = ro_load(t_in_sa_k + sa);
     const atome::f64     h_in        = dev_na_h_from_t(t_in);
-    const atome::f64     cp_in       = dev_na_cp(t_in);
     atome::f64           mdot_local  = 0.0;
     for (atome::int32_t sc = tid; sc < n_sub; sc += bdim) {
-        s_h_bot[sc]  = h_in;
-        s_h_cur[sc]  = h_in;
-        s_t_cur[sc]  = t_in;
-        s_cp_cur[sc] = cp_in;
-        mdot_local += mdot_sub_kg_s[sa_sub_base + sc];
+        const atome::f64 m_sc = ro_load(mdot_sub_kg_s + sa_sub_base + sc);
+        s_h_bot[sc]           = h_in;
+        s_h_cur[sc]           = h_in;
+        s_t_cur[sc]           = t_in;
+        s_mdot[sc]            = m_sc;
+        mdot_local += m_sc;
     }
     const atome::f64 mdot_sa = dev_block_sum_pow2(mdot_local,
                                                   s_red,
                                                   tid,
                                                   bdim);
 
-    const atome::int64_t mix_base    = static_cast<atome::int64_t>(sa) * 5;
-    const atome::f64     eps_1_star  = eps1_c1l_kap_v1_v2[mix_base + 0];
-    const atome::f64     c_1l        = eps1_c1l_kap_v1_v2[mix_base + 1];
-    const atome::f64     kappa_s     = eps1_c1l_kap_v1_v2[mix_base + 2];
-    const atome::f64     v1          = eps1_c1l_kap_v1_v2[mix_base + 3];
-    const atome::f64     v2          = eps1_c1l_kap_v1_v2[mix_base + 4];
+    const atome::int64_t mix_base = static_cast<atome::int64_t>(sa) * 5;
+    const atome::f64 eps_1_star   = ro_load(eps1_c1l_kap_v1_v2 + mix_base + 0);
+    const atome::f64 c_1l         = ro_load(eps1_c1l_kap_v1_v2 + mix_base + 1);
+    const atome::f64 kappa_s      = ro_load(eps1_c1l_kap_v1_v2 + mix_base + 2);
+    const atome::f64 v1           = ro_load(eps1_c1l_kap_v1_v2 + mix_base + 3);
+    const atome::f64 v2           = ro_load(eps1_c1l_kap_v1_v2 + mix_base + 4);
     const atome::int64_t sa_pin_base = static_cast<atome::int64_t>(sa)
                                        * n_axial * n_pins;
     const atome::int64_t sa_out_base = static_cast<atome::int64_t>(sa)
                                        * n_axial * n_sub;
 
     for (atome::int32_t iz = 0; iz < n_axial; ++iz) {
-        const atome::f64     dz             = dz_m[iz];
+        const atome::f64     dz             = ro_load(dz_m + iz);
         const atome::int64_t pin_layer_base = sa_pin_base
                                               + static_cast<atome::int64_t>(iz)
                                                     * n_pins;
         atome::f64           q_local_max    = 0.0;
         atome::f64           t_local_sum    = 0.0;
         for (atome::int32_t sc = tid; sc < n_sub; sc += bdim) {
-            const atome::int32_t rs = sub_pin_row_ptr[sc];
-            const atome::int32_t re = sub_pin_row_ptr[sc + 1];
+            const atome::int32_t rs = ro_load(sub_pin_row_ptr + sc);
+            const atome::int32_t re = ro_load(sub_pin_row_ptr + sc + 1);
             atome::f64           q  = 0.0;
             for (atome::int32_t k = rs; k < re; ++k) {
-                const atome::int32_t pin = sub_pin_col_idx[k];
-                const atome::f64     w   = sub_pin_weight[k];
-                q += w * pin_power_w[pin_layer_base + pin];
+                const atome::int32_t pin = ro_load(sub_pin_col_idx + k);
+                const atome::f64     w   = ro_load(sub_pin_weight + k);
+                q += w * ro_load(pin_power_w + pin_layer_base + pin);
             }
             s_q_sub[sc]         = q;
             const atome::f64 hb = s_h_bot[sc];
             const atome::f64 tc = dev_na_t_from_h_guess(hb, s_t_cur[sc]);
             s_h_cur[sc]         = hb;
             s_t_cur[sc]         = tc;
-            s_cp_cur[sc]        = dev_na_cp(tc);
             if (q > q_local_max) {
                 q_local_max = q;
             }
@@ -478,7 +845,7 @@ __device__ __forceinline__ void dev_subchannel_axial_march_block_f64(
         if (h_ref < 1.0e5) {
             h_ref = 1.0e5;
         }
-        const atome::f64 m0_ref  = mdot_sub_kg_s[sa_sub_base] * h_ref * 1.0e-2;
+        const atome::f64 m0_ref  = s_mdot[0] * h_ref * 1.0e-2;
         atome::f64       q_scale = q_ref;
         if (m0_ref > q_scale) {
             q_scale = m0_ref;
@@ -492,40 +859,72 @@ __device__ __forceinline__ void dev_subchannel_axial_march_block_f64(
         const atome::f64 inv_h_ref   = 1.0 / h_ref;
         const atome::f64 inv_q_scale = 1.0 / q_scale;
 
+        // Mixed-precision f32 warm-up on 1:64-FP64 GPUs; exact f64 polish runs
+        // right after so output matches full FP64 convergence tolerance.
+        if constexpr (sizeof(atome::f64) == 8U) {
+            if (layer_tol_rel < 1.0e-4) {
+                dev_axial_march_f32_warmup(n_sub,
+                                           tid,
+                                           bdim,
+                                           mc_dz,
+                                           sw_dz,
+                                           inv_h_ref,
+                                           inv_q_scale,
+                                           adj_row_ptr,
+                                           adj_col_idx,
+                                           adj_gap_over_dist,
+                                           adj_gap_width_m,
+                                           adj_swirl_dir,
+                                           s_mdot,
+                                           s_h_bot,
+                                           s_q_sub,
+                                           s_h_cur,
+                                           s_t_cur,
+                                           s_h_f32,
+                                           s_h_nxt_f32,
+                                           s_t_f32,
+                                           s_red_f32,
+                                           s_err_f32);
+            }
+        }
+
         for (atome::int32_t sweep = 0; sweep < k_max_sor_sweeps; ++sweep) {
             atome::f64 thread_max = 0.0;
             for (atome::int32_t sc = tid; sc < n_sub; sc += bdim) {
-                const atome::f64     m_i = mdot_sub_kg_s[sa_sub_base + sc];
-                const atome::f64     inv_cp_i = 1.0 / s_cp_cur[sc];
-                atome::f64           res  = m_i * (s_h_cur[sc] - s_h_bot[sc])
-                                            - s_q_sub[sc];
-                atome::f64           diag = m_i;
-                atome::f64           m_sw_net = 0.0;
-                const atome::int32_t s        = adj_row_ptr[sc];
-                const atome::int32_t e        = adj_row_ptr[sc + 1];
+                const atome::f64 m_i      = s_mdot[sc];
+                const atome::f64 t_sc     = s_t_cur[sc];
+                const atome::f64 h_sc     = s_h_cur[sc];
+                const atome::f64 inv_cp_i = 1.0 / dev_na_cp(t_sc);
+                atome::f64 res      = m_i * (h_sc - s_h_bot[sc]) - s_q_sub[sc];
+                atome::f64 diag     = m_i;
+                atome::f64 m_sw_net = 0.0;
+                const atome::int32_t s = ro_load(adj_row_ptr + sc);
+                const atome::int32_t e = ro_load(adj_row_ptr + sc + 1);
                 for (atome::int32_t k = s; k < e; ++k) {
-                    const atome::int32_t nbr  = adj_col_idx[k];
-                    const atome::f64     u_ij = mc_dz * adj_gap_over_dist[k];
-                    res += u_ij * (s_t_cur[sc] - s_t_cur[nbr]);
+                    const atome::int32_t nbr = ro_load(adj_col_idx + k);
+                    const atome::f64 u_ij = mc_dz
+                                            * ro_load(adj_gap_over_dist + k);
+                    res += u_ij * (t_sc - s_t_cur[nbr]);
                     diag += u_ij * inv_cp_i;
                     // Signed swirl direction: +1 outflow, -1 inflow, 0 none.
-                    const atome::int8_t sd = adj_swirl_dir[k];
+                    const atome::int8_t sd = ro_load(adj_swirl_dir + k);
                     if (sd != 0) {
-                        const atome::f64 m_sw = sw_dz * adj_gap_width_m[k];
+                        const atome::f64 m_sw = sw_dz
+                                                * ro_load(adj_gap_width_m + k);
                         if (sd > 0) {
                             m_sw_net += m_sw;
                             diag += m_sw;
                         } else {
                             m_sw_net -= m_sw;
-                            res += m_sw * (s_h_cur[sc] - s_h_cur[nbr]);
+                            res += m_sw * (h_sc - s_h_cur[nbr]);
                         }
                     }
                 }
                 if (m_sw_net != 0.0) {
-                    res += m_sw_net * s_h_cur[sc];
+                    res += m_sw_net * h_sc;
                 }
                 const atome::f64 dh   = -k_sor_omega * res / diag;
-                s_h_nxt[sc]           = s_h_cur[sc] + dh;
+                s_h_nxt[sc]           = h_sc + dh;
                 const atome::f64 rel1 = fabs(dh) * inv_h_ref;
                 const atome::f64 rel2 = fabs(res) * inv_q_scale;
                 if (rel1 > thread_max) {
@@ -550,7 +949,6 @@ __device__ __forceinline__ void dev_subchannel_axial_march_block_f64(
                 const atome::f64 tn = dev_na_t_from_h_guess(hn, s_t_cur[sc]);
                 s_h_cur[sc]         = hn;
                 s_t_cur[sc]         = tn;
-                s_cp_cur[sc]        = dev_na_cp(tn);
             }
 #ifdef __CUDACC__
             if (tid < 32) {
@@ -585,7 +983,7 @@ __device__ __forceinline__ void dev_subchannel_axial_march_block_f64(
 
         atome::f64 thread_bal = 0.0;
         for (atome::int32_t sc = tid; sc < n_sub; sc += bdim) {
-            const atome::f64 m_i = mdot_sub_kg_s[sa_sub_base + sc];
+            const atome::f64 m_i = s_mdot[sc];
             thread_bal += s_q_sub[sc] - m_i * (s_h_cur[sc] - s_h_bot[sc]);
         }
         const atome::f64 total_bal = dev_block_sum_pow2(thread_bal,
@@ -656,8 +1054,9 @@ __device__ __forceinline__ void dev_subchannel_axial_march_block_f64(
                                         / k_na;
                 const atome::f64 poly = (-8.55 * p_over_d + 24.96) * p_over_d
                                         - 16.15;
-                const atome::f64 nu   = (pe < 150.0) ? (4.496 * poly)
-                                                     : (poly * pow(pe, 0.3));
+                const atome::f64 nu   = (pe < 150.0)
+                                            ? (4.496 * poly)
+                                            : (poly * dev_pow_pos(pe, 0.3));
                 h_c                   = nu * k_na / d_h_bundle_m;
             }
             if (h_conv_scale != 1.0) {
@@ -667,6 +1066,179 @@ __device__ __forceinline__ void dev_subchannel_axial_march_block_f64(
                                 + iz] = h_c;
         }
         __syncthreads();
+    }
+}
+
+__device__ __forceinline__ void
+dev_load_pin_geom_smem(const atome::int32_t nr,
+                       const atome::int32_t n_axial,
+                       const atome::f64* __restrict__ shell_area_m2,
+                       const atome::f64* __restrict__ shell_dr_m,
+                       const atome::f64* __restrict__ face_r_m,
+                       const atome::f64* __restrict__ dz_m,
+                       atome::f64* s_shell_area,
+                       atome::f64* s_shell_dr,
+                       atome::f64* s_face_r,
+                       atome::f64* s_dz)
+{
+    const atome::int32_t tid  = static_cast<atome::int32_t>(threadIdx.x);
+    const atome::int32_t bdim = static_cast<atome::int32_t>(blockDim.x);
+    if (nr > 1 && nr <= k_max_nr) {
+        for (atome::int32_t k = tid; k < nr; k += bdim) {
+            s_shell_area[k] = ro_load(shell_area_m2 + k);
+            s_shell_dr[k]   = ro_load(shell_dr_m + k);
+            s_face_r[k]     = ro_load(face_r_m + k);
+        }
+    }
+    if (n_axial > 0) {
+        const atome::int32_t dz_lim = (n_axial < 64) ? n_axial : 64;
+        for (atome::int32_t iz = tid; iz < dz_lim; iz += bdim) {
+            s_dz[iz] = ro_load(dz_m + iz);
+        }
+    }
+    __syncthreads();
+}
+
+template <atome::int32_t MAX_NR>
+#ifdef __CUDACC__
+__device__ __noinline__ void
+#else
+inline void
+#endif
+dev_pin_tdma_f32_warmup(const atome::int32_t    nr,
+                        const atome::int32_t    nf,
+                        const MoxKConsts&       mc,
+                        const RossStouteConsts& rc,
+                        const atome::f64        h_conv,
+                        const atome::f64        h_gap_scale,
+                        const atome::f64        q_dens,
+                        const atome::f64        t_na,
+                        const atome::f64        picard_tol_k,
+                        const atome::int32_t    max_picard_iters,
+                        const atome::int32_t    hold_above_3100,
+                        const atome::f64*       shell_area_m2,
+                        const atome::f64*       shell_dr_m,
+                        const atome::f64*       face_r_m,
+                        atome::f64*             t_cur)
+{
+    const MoxKConstsF32       mf       = dev_make_mox_k_consts_f32(mc);
+    const RossStouteConstsF32 rf       = dev_make_ross_stoute_consts_f32(rc);
+    const atome::f32          h_conv_f = static_cast<atome::f32>(h_conv);
+    const atome::f32          h_gap_sf = static_cast<atome::f32>(h_gap_scale);
+    const atome::f32          q_dens_f = static_cast<atome::f32>(q_dens);
+    const atome::f32          t_na_f   = static_cast<atome::f32>(t_na);
+    const atome::f32     tol_f32 = fmaxf(static_cast<atome::f32>(picard_tol_k),
+                                         5.0e-3f);
+    const atome::int32_t w_iters = max_picard_iters - 2;
+    atome::f32           t_f[MAX_NR];
+    atome::f32           cp_f[MAX_NR];
+    atome::f32           dp_f[MAX_NR];
+    for (atome::int32_t k = 0; k < nr; ++k) {
+        t_f[k] = static_cast<atome::f32>(t_cur[k]);
+    }
+    for (atome::int32_t it = 0; it < w_iters; ++it) {
+        const atome::f32 k_fo = dev_mox_k_fast_f32(t_f[nf - 1],
+                                                   mf,
+                                                   hold_above_3100);
+        const atome::f32 k_ci = dev_clad_k_f32(t_f[nf]);
+        const atome::f32 tf_c = t_f[nf - 1];
+        const atome::f32 tc_c = t_f[nf];
+        atome::f32       hg_g = dev_ross_stoute_h_gap_fast_f32(tf_c, tc_c, rf);
+        if (h_gap_sf != 1.0f) {
+            hg_g *= h_gap_sf;
+        }
+        const atome::f32 dr_fo = static_cast<atome::f32>(shell_dr_m[nf - 1]);
+        const atome::f32 dr_ci = static_cast<atome::f32>(shell_dr_m[nf]);
+        const atome::f32 gap_r = dr_fo / (2.0f * k_fo)
+                                 + rf.r_ratio * dr_ci / (2.0f * k_ci);
+        const atome::f32 q_fx = (hg_g / (1.0f + hg_g * gap_r)) * (tf_c - tc_c);
+        atome::f32       t_fo = tf_c - q_fx * dr_fo / (2.0f * k_fo);
+        atome::f32 t_ci = tc_c + rf.r_ratio * q_fx * dr_ci / (2.0f * k_ci);
+        if (t_fo <= 100.0f || t_ci <= 100.0f) {
+            t_fo = tf_c;
+            t_ci = tc_c;
+        }
+        atome::f32 h_gap = dev_ross_stoute_h_gap_fast_f32(t_fo, t_ci, rf);
+        if (h_gap_sf != 1.0f) {
+            h_gap *= h_gap_sf;
+        }
+        const atome::f32 g_gap = (rf.two_pi_rfo * h_gap)
+                                 / (1.0f + h_gap * gap_r);
+        atome::f32 k_cur = dev_mox_k_fast_f32(t_f[0], mf, hold_above_3100);
+        atome::f32 g_in  = 0.0f;
+        for (atome::int32_t k = 0; k < nr; ++k) {
+            atome::f32       g_out  = 0.0f;
+            atome::f32       k_next = k_cur;
+            const atome::f32 dr_k   = static_cast<atome::f32>(shell_dr_m[k]);
+            if (k + 1 < nr) {
+                if (k + 1 == nf) {
+                    k_next = k_ci;
+                    g_out  = g_gap;
+                } else {
+                    k_next = (k + 1 < nf)
+                                 ? ((k + 1 == nf - 1)
+                                        ? k_fo
+                                        : dev_mox_k_fast_f32(t_f[k + 1],
+                                                             mf,
+                                                             hold_above_3100))
+                                 : dev_clad_k_f32(t_f[k + 1]);
+                    const atome::f32 fr_k = static_cast<atome::f32>(
+                        face_r_m[k]);
+                    const atome::f32 dr_n = static_cast<atome::f32>(
+                        shell_dr_m[k + 1]);
+                    g_out = (2.0f * k_two_pi_f32 * fr_k * k_cur * k_next)
+                            / (dr_k * k_next + dr_n * k_cur);
+                }
+            }
+            const atome::f32 g_wall =
+                (k + 1 == nr) ? ((rf.two_pi_rco * h_conv_f)
+                                 / (1.0f + h_conv_f * dr_k / (2.0f * k_cur)))
+                              : 0.0f;
+            const atome::f32 a_k  = -g_in;
+            const atome::f32 c_k  = -g_out;
+            const atome::f32 b_k  = g_in + g_out + g_wall;
+            const atome::f32 sa_k = static_cast<atome::f32>(shell_area_m2[k]);
+            const atome::f32 d_k  = sa_k * ((k < nf) ? q_dens_f : 0.0f)
+                                    + g_wall * t_na_f;
+            if (k == 0) {
+                const atome::f32 inv0 = 1.0f / b_k;
+                cp_f[0]               = c_k * inv0;
+                dp_f[0]               = d_k * inv0;
+            } else {
+                const atome::f32 inv = 1.0f / (b_k - a_k * cp_f[k - 1]);
+                cp_f[k]              = c_k * inv;
+                dp_f[k]              = (d_k - a_k * dp_f[k - 1]) * inv;
+            }
+            g_in  = g_out;
+            k_cur = k_next;
+        }
+        atome::f32 t_nxt  = dp_f[nr - 1];
+        atome::f32 max_dt = fabsf(t_nxt - t_f[nr - 1]);
+        t_f[nr - 1]       = t_nxt;
+        for (atome::int32_t k = nr - 2; k >= 0; --k) {
+            const atome::f32 tv = dp_f[k] - cp_f[k] * t_nxt;
+            const atome::f32 df = fabsf(tv - t_f[k]);
+            if (df > max_dt) {
+                max_dt = df;
+            }
+            t_f[k] = tv;
+            t_nxt  = tv;
+        }
+        if (max_dt <= tol_f32) {
+            break;
+        }
+    }
+    atome::int32_t ok = 1;
+    for (atome::int32_t k = 0; k < nr; ++k) {
+        const atome::f32 tv = t_f[k];
+        if ((tv - tv) != 0.0f || tv <= 100.0f) {
+            ok = 0;
+        }
+    }
+    if (ok != 0) {
+        for (atome::int32_t k = 0; k < nr; ++k) {
+            t_cur[k] = static_cast<atome::f64>(t_f[k]);
+        }
     }
 }
 
@@ -694,9 +1266,10 @@ __device__ __forceinline__ void dev_subchannel_pin_tdma_impl(
     const atome::int32_t* __restrict__ pin_sub_row_ptr,
     const atome::int32_t* __restrict__ pin_sub_col_idx,
     const atome::f64* __restrict__ pin_sub_weight,
-    const atome::f64* __restrict__ shell_area_m2,
-    const atome::f64* __restrict__ shell_dr_m,
-    const atome::f64* __restrict__ face_r_m,
+    const atome::f64* shell_area_m2,
+    const atome::f64* shell_dr_m,
+    const atome::f64* face_r_m,
+    const atome::f64* s_dz,
     const atome::f64* __restrict__ dz_m,
     const atome::f64* __restrict__ pin_power_w,
     const atome::f64* __restrict__ t_na_sub_k,
@@ -719,8 +1292,8 @@ __device__ __forceinline__ void dev_subchannel_pin_tdma_impl(
                                                       k_fuel_scale);
     const RossStouteConsts rc = dev_make_ross_stoute_consts(
         r_fo_m, r_ci_m, r_co_m, area_fuel_m2, delta_gap_m);
-    const atome::int32_t p_s           = pin_sub_row_ptr[pin];
-    const atome::int32_t p_e           = pin_sub_row_ptr[pin + 1];
+    const atome::int32_t p_s           = ro_load(pin_sub_row_ptr + pin);
+    const atome::int32_t p_e           = ro_load(pin_sub_row_ptr + pin + 1);
     const atome::int64_t sa_sub_base   = static_cast<atome::int64_t>(sa)
                                          * n_axial * n_sub;
     const atome::int64_t sa_pin_base   = static_cast<atome::int64_t>(sa)
@@ -734,17 +1307,20 @@ __device__ __forceinline__ void dev_subchannel_pin_tdma_impl(
                                                     * n_sub;
         atome::f64           t_na           = 0.0;
         for (atome::int32_t k = p_s; k < p_e; ++k) {
-            const atome::int32_t sc = pin_sub_col_idx[k];
-            const atome::f64     w  = pin_sub_weight[k];
-            t_na += w * t_na_sub_k[sub_layer_base + sc];
+            const atome::int32_t sc = ro_load(pin_sub_col_idx + k);
+            const atome::f64     w  = ro_load(pin_sub_weight + k);
+            t_na += w * ro_load(t_na_sub_k + sub_layer_base + sc);
         }
-        const atome::f64     h_conv  = h_conv_sa_layer[sa_hconv_base + iz];
+        const atome::f64     h_conv  = ro_load(h_conv_sa_layer + sa_hconv_base
+                                               + iz);
         const atome::int64_t pin_dst = sa_pin_base
                                        + static_cast<atome::int64_t>(iz)
                                              * n_pins
                                        + pin;
-        const atome::f64     q_dens = (pin_power_w[pin_dst] * rc.inv_area_fuel)
-                                      / dz_m[iz];
+        const atome::f64     dz_iz = (iz < 64) ? s_dz[iz] : ro_load(dz_m + iz);
+        const atome::f64     q_dens = (ro_load(pin_power_w + pin_dst)
+                                       * rc.inv_area_fuel)
+                                      / dz_iz;
 
         if (q_dens == 0.0) {
             for (atome::int32_t k = 0; k < nr; ++k) {
@@ -764,14 +1340,42 @@ __device__ __forceinline__ void dev_subchannel_pin_tdma_impl(
             }
         }
 
+        // Mixed-precision f32 Picard warm-up on tight/verification solves
+        // (`picard_tol_k <= 1e-9`). Default `1e-3 K` runs stay on the exact
+        // f64 Picard trajectory to satisfy the `<= 1e-8 K` Oracle Suite 4 gate
+        // against CPU `atome_th`.
+        if constexpr (sizeof(atome::f64) == 8U) {
+            if (picard_tol_k <= 1.0e-9 && max_picard_iters >= 4) {
+                dev_pin_tdma_f32_warmup<MAX_NR>(nr,
+                                                nf,
+                                                mc,
+                                                rc,
+                                                h_conv,
+                                                h_gap_scale,
+                                                q_dens,
+                                                t_na,
+                                                picard_tol_k,
+                                                max_picard_iters,
+                                                hold_above_3100,
+                                                shell_area_m2,
+                                                shell_dr_m,
+                                                face_r_m,
+                                                t_cur);
+            }
+        }
+
         for (atome::int32_t it = 0; it < max_picard_iters; ++it) {
-            const atome::f64 k_fo = dev_mox_k_fast(t_cur[nf - 1],
-                                                   mc,
-                                                   hold_above_3100);
-            const atome::f64 k_ci = dev_clad_k(t_cur[nf]);
-            const atome::f64 tf_c = t_cur[nf - 1];
-            const atome::f64 tc_c = t_cur[nf];
-            atome::f64 h_gap_g    = dev_ross_stoute_h_gap_fast(tf_c, tc_c, rc);
+            const atome::int32_t uni  = (iz == 0 && it == 0
+                                         && picard_tol_k > 1.0e-9)
+                                            ? 1
+                                            : 0;
+            const atome::f64     k_fo = dev_mox_k_fast(t_cur[nf - 1],
+                                                       mc,
+                                                       hold_above_3100);
+            const atome::f64     k_ci = dev_clad_k(t_cur[nf]);
+            const atome::f64     tf_c = t_cur[nf - 1];
+            const atome::f64     tc_c = t_cur[nf];
+            atome::f64 h_gap_g = dev_ross_stoute_h_gap_fast(tf_c, tc_c, rc);
             if (h_gap_scale != 1.0) {
                 h_gap_g *= h_gap_scale;
             }
@@ -789,14 +1393,22 @@ __device__ __forceinline__ void dev_subchannel_pin_tdma_impl(
                 t_fo = tf_c;
                 t_ci = tc_c;
             }
-            atome::f64 h_gap = dev_ross_stoute_h_gap_fast(t_fo, t_ci, rc);
-            if (h_gap_scale != 1.0) {
+            atome::f64 h_gap = (uni != 0 && t_fo == tf_c && t_ci == tc_c)
+                                   ? h_gap_g
+                                   : dev_ross_stoute_h_gap_fast(t_fo,
+                                                                t_ci,
+                                                                rc);
+            if (h_gap_scale != 1.0
+                && !(uni != 0 && t_fo == tf_c && t_ci == tc_c)) {
                 h_gap *= h_gap_scale;
             }
             const atome::f64 g_gap_face = (rc.two_pi_rfo * h_gap)
                                           / (1.0 + h_gap * gap_r);
 
-            atome::f64 k_curr = dev_mox_k_fast(t_cur[0], mc, hold_above_3100);
+            atome::f64 k_curr = (uni != 0) ? k_fo
+                                           : dev_mox_k_fast(t_cur[0],
+                                                            mc,
+                                                            hold_above_3100);
             atome::f64 g_in   = 0.0;
             for (atome::int32_t k = 0; k < nr; ++k) {
                 atome::f64 g_out  = 0.0;
@@ -806,13 +1418,16 @@ __device__ __forceinline__ void dev_subchannel_pin_tdma_impl(
                         k_next = k_ci;
                         g_out  = g_gap_face;
                     } else {
-                        k_next = (k + 1 < nf)
-                                     ? ((k + 1 == nf - 1)
-                                            ? k_fo
-                                            : dev_mox_k_fast(t_cur[k + 1],
-                                                             mc,
-                                                             hold_above_3100))
-                                     : dev_clad_k(t_cur[k + 1]);
+                        k_next = (uni != 0)
+                                     ? ((k + 1 < nf) ? k_fo : k_ci)
+                                     : ((k + 1 < nf)
+                                            ? ((k + 1 == nf - 1)
+                                                   ? k_fo
+                                                   : dev_mox_k_fast(
+                                                         t_cur[k + 1],
+                                                         mc,
+                                                         hold_above_3100))
+                                            : dev_clad_k(t_cur[k + 1]));
                         g_out  = (2.0 * k_two_pi * face_r_m[k] * k_curr
                                   * k_next)
                                  / (shell_dr_m[k] * k_next
@@ -916,6 +1531,85 @@ __device__ __forceinline__ void dev_subchannel_pin_tdma_impl(
     }
 }
 
+#ifdef __CUDACC__
+__device__ __noinline__ void
+#else
+inline void
+#endif
+dev_subchannel_pin_tdma_large_noinline(
+    const atome::int32_t sa,
+    const atome::int32_t pin,
+    const atome::int32_t n_pins,
+    const atome::int32_t n_sub,
+    const atome::int32_t n_axial,
+    const atome::int32_t nr,
+    const atome::int32_t nf,
+    const atome::f64     r_fo_m,
+    const atome::f64     r_ci_m,
+    const atome::f64     r_co_m,
+    const atome::f64     area_fuel_m2,
+    const atome::f64     delta_gap_m,
+    const atome::f64     x_stoich,
+    const atome::f64     porosity,
+    const atome::f64     burnup_gwd_thm,
+    const atome::f64     picard_tol_k,
+    const atome::int32_t max_picard_iters,
+    const atome::int32_t* __restrict__ pin_sub_row_ptr,
+    const atome::int32_t* __restrict__ pin_sub_col_idx,
+    const atome::f64* __restrict__ pin_sub_weight,
+    const atome::f64* s_shell_area,
+    const atome::f64* s_shell_dr,
+    const atome::f64* s_face_r,
+    const atome::f64* s_dz,
+    const atome::f64* __restrict__ dz_m,
+    const atome::f64* __restrict__ pin_power_w,
+    const atome::f64* __restrict__ t_na_sub_k,
+    const atome::f64* __restrict__ h_conv_sa_layer,
+    const atome::f64     k_fuel_scale,
+    const atome::f64     h_gap_scale,
+    const atome::int32_t hold_above_3100,
+    atome::f64* __restrict__ t_fuel_avg_out,
+    atome::f64* __restrict__ t_fuel_max_out,
+    atome::f64* __restrict__ t_clad_in_out,
+    atome::f64* __restrict__ t_clad_out_out)
+{
+    dev_subchannel_pin_tdma_impl<k_max_nr>(sa,
+                                           pin,
+                                           n_pins,
+                                           n_sub,
+                                           n_axial,
+                                           nr,
+                                           nf,
+                                           r_fo_m,
+                                           r_ci_m,
+                                           r_co_m,
+                                           area_fuel_m2,
+                                           delta_gap_m,
+                                           x_stoich,
+                                           porosity,
+                                           burnup_gwd_thm,
+                                           picard_tol_k,
+                                           max_picard_iters,
+                                           pin_sub_row_ptr,
+                                           pin_sub_col_idx,
+                                           pin_sub_weight,
+                                           s_shell_area,
+                                           s_shell_dr,
+                                           s_face_r,
+                                           s_dz,
+                                           dz_m,
+                                           pin_power_w,
+                                           t_na_sub_k,
+                                           h_conv_sa_layer,
+                                           k_fuel_scale,
+                                           h_gap_scale,
+                                           hold_above_3100,
+                                           t_fuel_avg_out,
+                                           t_fuel_max_out,
+                                           t_clad_in_out,
+                                           t_clad_out_out);
+}
+
 __device__ __forceinline__ void
 dev_subchannel_pin_tdma_f64(const atome::int32_t n_sa,
                             const atome::int32_t n_pins,
@@ -936,15 +1630,16 @@ dev_subchannel_pin_tdma_f64(const atome::int32_t n_sa,
                             const atome::int32_t* __restrict__ pin_sub_row_ptr,
                             const atome::int32_t* __restrict__ pin_sub_col_idx,
                             const atome::f64* __restrict__ pin_sub_weight,
-                            const atome::f64* __restrict__ shell_area_m2,
-                            const atome::f64* __restrict__ shell_dr_m,
-                            const atome::f64* __restrict__ face_r_m,
+                            const atome::f64* s_shell_area,
+                            const atome::f64* s_shell_dr,
+                            const atome::f64* s_face_r,
+                            const atome::f64* s_dz,
                             const atome::f64* __restrict__ dz_m,
                             const atome::f64* __restrict__ pin_power_w,
                             const atome::f64* __restrict__ t_na_sub_k,
                             const atome::f64* __restrict__ h_conv_sa_layer,
-                            const atome::f64     k_fuel_scale,
-                            const atome::f64     h_gap_scale,
+                            const atome::f64* __restrict__ k_fuel_scale_sa,
+                            const atome::f64* __restrict__ h_gap_scale_sa,
                             const atome::int32_t hold_above_3100,
                             atome::f64* __restrict__ t_fuel_avg_out,
                             atome::f64* __restrict__ t_fuel_max_out,
@@ -956,12 +1651,19 @@ dev_subchannel_pin_tdma_f64(const atome::int32_t n_sa,
                                       + threadIdx.x;
     const atome::int64_t total_pins = static_cast<atome::int64_t>(n_sa)
                                       * n_pins;
-    if (gid >= total_pins || nr <= 1 || nr > k_max_nr || nf <= 0 || nf >= nr) {
+    if (gid >= total_pins || n_pins <= 0 || n_sa <= 0 || nr <= 1
+        || nr > k_max_nr || nf <= 0 || nf >= nr) {
         return;
     }
     const atome::int32_t sa  = static_cast<atome::int32_t>(gid / n_pins);
     const atome::int32_t pin = static_cast<atome::int32_t>(
         gid - static_cast<atome::int64_t>(sa) * n_pins);
+    const atome::f64 k_fuel_scale = (k_fuel_scale_sa != nullptr)
+                                        ? k_fuel_scale_sa[sa]
+                                        : 1.0;
+    const atome::f64 h_gap_scale  = (h_gap_scale_sa != nullptr)
+                                        ? h_gap_scale_sa[sa]
+                                        : 1.0;
     if (nr <= k_fast_nr) {
         dev_subchannel_pin_tdma_impl<k_fast_nr>(sa,
                                                 pin,
@@ -983,9 +1685,10 @@ dev_subchannel_pin_tdma_f64(const atome::int32_t n_sa,
                                                 pin_sub_row_ptr,
                                                 pin_sub_col_idx,
                                                 pin_sub_weight,
-                                                shell_area_m2,
-                                                shell_dr_m,
-                                                face_r_m,
+                                                s_shell_area,
+                                                s_shell_dr,
+                                                s_face_r,
+                                                s_dz,
                                                 dz_m,
                                                 pin_power_w,
                                                 t_na_sub_k,
@@ -998,7 +1701,7 @@ dev_subchannel_pin_tdma_f64(const atome::int32_t n_sa,
                                                 t_clad_in_out,
                                                 t_clad_out_out);
     } else {
-        dev_subchannel_pin_tdma_impl<k_max_nr>(sa,
+        dev_subchannel_pin_tdma_large_noinline(sa,
                                                pin,
                                                n_pins,
                                                n_sub,
@@ -1018,9 +1721,10 @@ dev_subchannel_pin_tdma_f64(const atome::int32_t n_sa,
                                                pin_sub_row_ptr,
                                                pin_sub_col_idx,
                                                pin_sub_weight,
-                                               shell_area_m2,
-                                               shell_dr_m,
-                                               face_r_m,
+                                               s_shell_area,
+                                               s_shell_dr,
+                                               s_face_r,
+                                               s_dz,
                                                dz_m,
                                                pin_power_w,
                                                t_na_sub_k,
@@ -1063,7 +1767,7 @@ dev_subchannel_pin_tdma_f64(const atome::int32_t n_sa,
           [sa * n_axial * n_sub .. (sa + 1) * n_axial * n_sub);
 @*/
 extern "C" __global__
-    __launch_bounds__(256) void subchannel_axial_march_block_f64(
+    __launch_bounds__(256, 3) void subchannel_axial_march_block_f64(
         const atome::int32_t n_sa,
         const atome::int32_t n_sub,
         const atome::int32_t n_axial,
@@ -1153,7 +1857,7 @@ extern "C" __global__
           [sa * n_axial * n_sub .. (sa + 1) * n_axial * n_sub);
 @*/
 extern "C" __global__
-    __launch_bounds__(256) void subchannel_axial_march_scaled_block_f64(
+    __launch_bounds__(256, 3) void subchannel_axial_march_scaled_block_f64(
         const atome::int32_t n_sa,
         const atome::int32_t n_sub,
         const atome::int32_t n_axial,
@@ -1243,7 +1947,7 @@ extern "C" __global__
         && \pointer(t_clad_out_out, n_sa * n_axial * n_pins, write);
   ensures each thread gid owns unique (sa, pin) across all iz;
 @*/
-extern "C" __global__ __launch_bounds__(128) void subchannel_pin_tdma_f64(
+extern "C" __global__ __launch_bounds__(128, 2) void subchannel_pin_tdma_f64(
     const atome::int32_t n_sa,
     const atome::int32_t n_pins,
     const atome::int32_t n_sub,
@@ -1275,6 +1979,20 @@ extern "C" __global__ __launch_bounds__(128) void subchannel_pin_tdma_f64(
     atome::f64* __restrict__ t_clad_in_out,
     atome::f64* __restrict__ t_clad_out_out)
 {
+    __shared__ atome::f64 s_shell_area[atome::subchannel::k_max_nr];
+    __shared__ atome::f64 s_shell_dr[atome::subchannel::k_max_nr];
+    __shared__ atome::f64 s_face_r[atome::subchannel::k_max_nr];
+    __shared__ atome::f64 s_dz[64];
+    atome::subchannel::dev_load_pin_geom_smem(nr,
+                                              n_axial,
+                                              shell_area_m2,
+                                              shell_dr_m,
+                                              face_r_m,
+                                              dz_m,
+                                              s_shell_area,
+                                              s_shell_dr,
+                                              s_face_r,
+                                              s_dz);
     atome::subchannel::dev_subchannel_pin_tdma_f64(n_sa,
                                                    n_pins,
                                                    n_sub,
@@ -1294,15 +2012,16 @@ extern "C" __global__ __launch_bounds__(128) void subchannel_pin_tdma_f64(
                                                    pin_sub_row_ptr,
                                                    pin_sub_col_idx,
                                                    pin_sub_weight,
-                                                   shell_area_m2,
-                                                   shell_dr_m,
-                                                   face_r_m,
+                                                   s_shell_area,
+                                                   s_shell_dr,
+                                                   s_face_r,
+                                                   s_dz,
                                                    dz_m,
                                                    pin_power_w,
                                                    t_na_sub_k,
                                                    h_conv_sa_layer,
-                                                   1.0,
-                                                   1.0,
+                                                   nullptr,
+                                                   nullptr,
                                                    0,
                                                    t_fuel_avg_out,
                                                    t_fuel_max_out,
@@ -1331,7 +2050,7 @@ extern "C" __global__ __launch_bounds__(128) void subchannel_pin_tdma_f64(
   ensures each thread gid owns unique (sa, pin) across all iz;
 @*/
 extern "C" __global__
-    __launch_bounds__(128) void subchannel_pin_tdma_scaled_f64(
+    __launch_bounds__(128, 2) void subchannel_pin_tdma_scaled_f64(
         const atome::int32_t n_sa,
         const atome::int32_t n_pins,
         const atome::int32_t n_sub,
@@ -1366,20 +2085,20 @@ extern "C" __global__
         const atome::f64* __restrict__ h_gap_scale_sa,
         const atome::int32_t hold_above_3100)
 {
-    const atome::int64_t gid        = static_cast<atome::int64_t>(blockIdx.x)
-                                          * blockDim.x
-                                      + threadIdx.x;
-    const atome::int64_t total_pins = static_cast<atome::int64_t>(n_sa)
-                                      * n_pins;
-    if (gid >= total_pins || n_pins <= 0 || n_sa <= 0) {
-        return;
-    }
-    const atome::int32_t sa      = static_cast<atome::int32_t>(gid / n_pins);
-    const atome::f64     k_scale = (k_fuel_scale_sa != nullptr)
-                                       ? k_fuel_scale_sa[sa]
-                                       : 1.0;
-    const atome::f64 g_scale = (h_gap_scale_sa != nullptr) ? h_gap_scale_sa[sa]
-                                                           : 1.0;
+    __shared__ atome::f64 s_shell_area[atome::subchannel::k_max_nr];
+    __shared__ atome::f64 s_shell_dr[atome::subchannel::k_max_nr];
+    __shared__ atome::f64 s_face_r[atome::subchannel::k_max_nr];
+    __shared__ atome::f64 s_dz[64];
+    atome::subchannel::dev_load_pin_geom_smem(nr,
+                                              n_axial,
+                                              shell_area_m2,
+                                              shell_dr_m,
+                                              face_r_m,
+                                              dz_m,
+                                              s_shell_area,
+                                              s_shell_dr,
+                                              s_face_r,
+                                              s_dz);
     atome::subchannel::dev_subchannel_pin_tdma_f64(n_sa,
                                                    n_pins,
                                                    n_sub,
@@ -1399,15 +2118,16 @@ extern "C" __global__
                                                    pin_sub_row_ptr,
                                                    pin_sub_col_idx,
                                                    pin_sub_weight,
-                                                   shell_area_m2,
-                                                   shell_dr_m,
-                                                   face_r_m,
+                                                   s_shell_area,
+                                                   s_shell_dr,
+                                                   s_face_r,
+                                                   s_dz,
                                                    dz_m,
                                                    pin_power_w,
                                                    t_na_sub_k,
                                                    h_conv_sa_layer,
-                                                   k_scale,
-                                                   g_scale,
+                                                   k_fuel_scale_sa,
+                                                   h_gap_scale_sa,
                                                    hold_above_3100,
                                                    t_fuel_avg_out,
                                                    t_fuel_max_out,

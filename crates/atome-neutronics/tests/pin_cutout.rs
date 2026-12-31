@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-//! Milestone M9 variable-partition `1G-odCMFD` (`C33`) and conformal hybrid
-//! `PinCutoutHexZMesh` (`C34`/`C35`) neutronics parity tests.
+//! Variable-partition `1G-odCMFD` and conformal hybrid `PinCutoutHexZMesh`
+//! neutronics parity tests.
 
 use atome_data::{CsrMatrixF64, EigenTol, MacroXsField};
 use atome_kernel::cast::{usize_to_f64, usize_to_u32};
@@ -15,6 +15,8 @@ use atome_neutronics::{
     solve_adjoint_cmfd_partitioned, solve_adjoint_cmfd_resident_partitioned,
     solve_eigenvalue_cmfd_partitioned, solve_eigenvalue_cmfd_resident_partitioned,
 };
+
+// - tests section                                                                    - //
 
 fn build_2g_xs(regions: &[usize]) -> MacroXsField {
     let nc = regions.len();

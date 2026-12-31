@@ -52,6 +52,18 @@ impl BepuDriver {
     /// Computes sample moments alongside one-sided and simultaneous two-sided 95/95 Wilks
     /// bounds over finite i.i.d. replica outputs.
     ///
+    /// # Examples
+    ///
+    /// ```
+    /// use atome_sdk::BepuDriver;
+    ///
+    /// let samples: Vec<f64> = (0..93).map(|i| 1.0 + 1.0e-4 * f64::from(i)).collect();
+    /// let s = BepuDriver::summarize_wilks_95_95(&samples)?;
+    /// assert_eq!(s.n_replicas, 93);
+    /// assert!(s.two_sided_lower <= s.mean && s.mean <= s.two_sided_upper);
+    /// # Ok::<(), atome_sdk::SdkError>(())
+    /// ```
+    ///
     /// # Errors
     /// Returns [`SdkError::InvalidSpec`] if `samples` is empty, contains non-finite values,
     /// or has fewer than `93` samples for two-sided 95/95 bounds.

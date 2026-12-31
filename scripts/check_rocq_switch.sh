@@ -9,15 +9,29 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 LOCK_FILE="${ROOT_DIR}/rocq/atome-rocq.opam.switch"
 ROCQ_SWITCH="${ROCQ_SWITCH:-atome-rocq}"
+REQUIRE_ROCQ="${ATOME_REQUIRE_ROCQ:-0}"
 
 if [[ ! -f "${LOCK_FILE}" ]]; then
   echo "error: switch lock file not found: ${LOCK_FILE}" >&2
   exit 1
 fi
 
+if ! command -v opam >/dev/null 2>&1; then
+  if [[ "${REQUIRE_ROCQ}" == "1" ]]; then
+    echo "error: opam not found (ATOME_REQUIRE_ROCQ=1)" >&2
+    exit 1
+  fi
+  echo "note: opam not found; skipping Rocq switch check (see rocq/README.md)"
+  exit 0
+fi
+
 SWITCH_ARGS=()
-if opam switch list --color=never --short 2>/dev/null | grep -qx "${ROCQ_SWITCH}"; then
+OPAM_SWITCHES="$(opam switch list --color=never --short 2>/dev/null || true)"
+if grep -qx "${ROCQ_SWITCH}" <<< "${OPAM_SWITCHES}"; then
   SWITCH_ARGS=(--switch="${ROCQ_SWITCH}")
+elif [[ "${REQUIRE_ROCQ}" == "1" ]]; then
+  echo "error: opam switch '${ROCQ_SWITCH}' not found (ATOME_REQUIRE_ROCQ=1)" >&2
+  exit 1
 fi
 
 INSTALLED_OUT="$(opam list "${SWITCH_ARGS[@]}" --color=never --installed --short --columns=name,version)"

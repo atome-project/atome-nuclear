@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 //! Creusot-verified sodium channel upwind flow-reversal indexing, conservative enthalpy
-//! telescoping (`P5b`), and boiling/melt safety guards (Milestone 5, C12).
+//! telescoping (`P5b`), and boiling/melt safety guards (contract `C12`).
 //!
 //! Single source of truth for `ATOME-SPEC-02` Sec. 5.2 (`eq:na-fvm` & `Proof P5b`):
 //! - Proves that upwind cell/boundary source selection never indexes out of bounds across
@@ -42,6 +42,16 @@ pub enum UpwindSource {
 
 /// Selects the upwind enthalpy source for axial cell `j in [0, n_z)` under forward (`mdot >= 0`)
 /// or reversed (`mdot < 0`) channel flow, proving any `Cell(idx)` stays strictly `< n_z`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_nuclear_kernel::channel::{UpwindSource, select_upwind_source};
+///
+/// assert_eq!(select_upwind_source(0, 4, true), UpwindSource::Inlet);
+/// assert_eq!(select_upwind_source(2, 4, false), UpwindSource::Cell(3));
+/// assert_eq!(select_upwind_source(3, 4, false), UpwindSource::Outlet);
+/// ```
 #[requires(n_z@ >= 1 && j@ < n_z@)]
 #[ensures(match result {
     UpwindSource::Inlet => forward_flow && j@ == 0,

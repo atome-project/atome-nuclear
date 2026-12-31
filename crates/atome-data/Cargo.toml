@@ -29,7 +29,7 @@ exclude = [
 # runtime
 [dependencies]
 atome-kernel.workspace = true
-atome-nuclear-kernel = { path = "../atome-nuclear-kernel", version = "0.1.0" }
+atome-nuclear-kernel = { path = "../atome-nuclear-kernel", version = "0.2.0" }
 atome-mesh.workspace = true
 thiserror.workspace = true
 

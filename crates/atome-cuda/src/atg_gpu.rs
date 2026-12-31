@@ -7,8 +7,19 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::CudaError;
+use crate::context::GpuArch;
 #[cfg(feature = "cuda")]
 use atome_neutronics::atg::{AtgDyadicCertifier, PackedOzakiMatrix, rel_l2_err};
+
+// - constants section                                                                - //
+
+/// Minimum matrix extent (`m` and `n`) at which `32x32` Tensor-Core tiling (`OzakiTiled`)
+/// outperforms untiled L1 `__dp4a` (`OzakiDp4a`) on `1:64`-FP64 GPUs.
+pub const ATG_TILED_MIN_DIM: usize = 48;
+
+/// Maximum Ozaki slice count for which untiled `__dp4a` (`OzakiDp4a`) outperforms native
+/// `FP64` on small (`< ATG_TILED_MIN_DIM`) `1:64`-FP64 workloads such as `33x33` scatter.
+pub const ATG_DP4A_MAX_SLICES: usize = 6;
 
 // - enumerations section                                                             - //
 
@@ -73,6 +84,38 @@ pub struct AtgInt8BenchRow {
 }
 
 // - functions section                                                                - //
+
+/// Resolves [`AtgGemmMode::Auto`] from hardware architecture, matrix dimensions `(m, n)`,
+/// and certified slice count `n_slices`; explicit modes pass through unchanged.
+///
+/// Based on live L4 (`sm_89`) and Blackwell (`sm_120`) measurements:
+/// - `1:2`-FP64 datacenter GPUs (`sm_80`, `sm_90`, `sm_100`) always use `NativeFp64`.
+/// - `1:64`-FP64 GPUs route `m >= 48 && n >= 48` to `OzakiTiled` (`mma.sync.m16n8k32`).
+/// - Smaller `1:64`-FP64 workloads (e.g. `33x33` scatter) avoid `33->64` tile padding by
+///   selecting `OzakiDp4a` for `n_slices <= 6` and falling back to `NativeFp64` at `S >= 8`.
+#[must_use]
+pub fn resolve_atg_gemm_mode(
+    mode: AtgGemmMode,
+    arch: GpuArch,
+    m: usize,
+    n: usize,
+    n_slices: usize,
+) -> AtgGemmMode {
+    match mode {
+        AtgGemmMode::Auto => {
+            if !arch.prefers_ozaki_int8() {
+                AtgGemmMode::NativeFp64
+            } else if m >= ATG_TILED_MIN_DIM && n >= ATG_TILED_MIN_DIM {
+                AtgGemmMode::OzakiTiled
+            } else if n_slices <= ATG_DP4A_MAX_SLICES {
+                AtgGemmMode::OzakiDp4a
+            } else {
+                AtgGemmMode::NativeFp64
+            }
+        }
+        other => other,
+    }
+}
 
 /// Formats `rows` as CSV (`atg_int8_bench.csv`).
 #[must_use]
@@ -184,10 +227,11 @@ impl<'a> GpuAtgInt8Engine<'a> {
     // functions
     /// Computes `C_b = A_b * B_b^T` using the requested [`AtgGemmMode`] dispatch policy.
     ///
-    /// Under [`AtgGemmMode::Auto`], dispatches the certified multi-slice `INT8` path on
-    /// `1:64`-FP64 GPUs (`sm_120`, `sm_89`, `sm_75`) — selecting `OzakiTiled` (`mma.sync.m16n8k32`)
-    /// when `m >= 32 && n >= 32` and `OzakiDp4a` below `32` — and native `FP64` on `1:2`-FP64
-    /// datacenter GPUs (`sm_80`, `sm_90`, `sm_100`).
+    /// Under [`AtgGemmMode::Auto`], dispatches via [`resolve_atg_gemm_mode`]: `NativeFp64` on
+    /// `1:2`-FP64 datacenter GPUs (`sm_80`, `sm_90`, `sm_100`); on `1:64`-FP64 GPUs (`sm_120`,
+    /// `sm_89`, `sm_75`), `OzakiTiled` (`mma.sync.m16n8k32`) when `m >= 48 && n >= 48`,
+    /// `OzakiDp4a` when smaller and `n_slices <= 6`, and `NativeFp64` when smaller and
+    /// `n_slices >= 8`.
     ///
     /// # Errors
     /// Returns [`CudaError`] on shape mismatch, packing, allocation, launch, or transfer failure.
@@ -216,19 +260,19 @@ impl<'a> GpuAtgInt8Engine<'a> {
                 b_t_f64.len()
             )));
         }
-        let resolved = match mode {
-            AtgGemmMode::Auto => {
-                if self.rt.info.arch.prefers_ozaki_int8() {
-                    if m >= 32 && n >= 32 {
-                        AtgGemmMode::OzakiTiled
-                    } else {
-                        AtgGemmMode::OzakiDp4a
-                    }
-                } else {
-                    AtgGemmMode::NativeFp64
-                }
-            }
-            other => other,
+        let budget = if mode == AtgGemmMode::NativeFp64
+            || (mode == AtgGemmMode::Auto && !self.rt.info.arch.prefers_ozaki_int8())
+        {
+            None
+        } else {
+            Some(
+                AtgDyadicCertifier::plan(target_rel_tol, k)
+                    .map_err(|e| CudaError::InvalidInput(e.to_string()))?,
+            )
+        };
+        let resolved = match &budget {
+            Some(b) => resolve_atg_gemm_mode(mode, self.rt.info.arch, m, n, b.n_slices),
+            None => AtgGemmMode::NativeFp64,
         };
         let stream = self.rt.context().default_stream();
         let total_out = batch * m * n;
@@ -241,7 +285,7 @@ impl<'a> GpuAtgInt8Engine<'a> {
         let k_i32 = i32::try_from(k)
             .map_err(|_| CudaError::InvalidInput("k overflow i32".to_owned()))?;
 
-        if resolved == AtgGemmMode::NativeFp64 {
+        let Some(budget) = budget.filter(|_| resolved != AtgGemmMode::NativeFp64) else {
             let d_a = stream
                 .clone_htod(a_f64)
                 .map_err(|e| CudaError::Device(format!("htod a_f64: {e:?}")))?;
@@ -277,10 +321,8 @@ impl<'a> GpuAtgInt8Engine<'a> {
                     wraparound_free: true,
                 },
             ));
-        }
+        };
 
-        let budget = AtgDyadicCertifier::plan(target_rel_tol, k)
-            .map_err(|e| CudaError::InvalidInput(e.to_string()))?;
         let n_slices = budget.n_slices;
         let s_i32 = i32::try_from(n_slices)
             .map_err(|_| CudaError::InvalidInput("n_slices overflow".to_owned()))?;
@@ -628,5 +670,88 @@ impl<'a> GpuAtgInt8Engine<'a> {
             }
         }
         Ok(rows)
+    }
+}
+
+// - tests section                                                                    - //
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_atg_gemm_mode_matches_l4_and_blackwell_matrix() {
+        let l4 = GpuArch { major: 8, minor: 9 };
+        let blackwell = GpuArch::BLACKWELL_RTX;
+        let a100 = GpuArch { major: 8, minor: 0 };
+        let h100 = GpuArch::HOPPER;
+
+        for arch in [l4, blackwell] {
+            // Small scatter-scale workloads avoid 33->64 tile padding.
+            assert_eq!(
+                resolve_atg_gemm_mode(AtgGemmMode::Auto, arch, 33, 33, 4),
+                AtgGemmMode::OzakiDp4a
+            );
+            assert_eq!(
+                resolve_atg_gemm_mode(AtgGemmMode::Auto, arch, 33, 33, 6),
+                AtgGemmMode::OzakiDp4a
+            );
+            assert_eq!(
+                resolve_atg_gemm_mode(AtgGemmMode::Auto, arch, 33, 33, 8),
+                AtgGemmMode::NativeFp64
+            );
+            assert_eq!(
+                resolve_atg_gemm_mode(AtgGemmMode::Auto, arch, 16, 16, 4),
+                AtgGemmMode::OzakiDp4a
+            );
+            assert_eq!(
+                resolve_atg_gemm_mode(AtgGemmMode::Auto, arch, 16, 16, 8),
+                AtgGemmMode::NativeFp64
+            );
+            // Asymmetric small-M routes through dp4a / native FP64.
+            assert_eq!(
+                resolve_atg_gemm_mode(AtgGemmMode::Auto, arch, 33, 64, 4),
+                AtgGemmMode::OzakiDp4a
+            );
+            assert_eq!(
+                resolve_atg_gemm_mode(AtgGemmMode::Auto, arch, 33, 64, 8),
+                AtgGemmMode::NativeFp64
+            );
+            // Tiled Tensor-Core wins for >= 48 across all slice counts.
+            for (m, n, s) in [
+                (48, 48, 8),
+                (64, 64, 4),
+                (64, 64, 6),
+                (64, 64, 8),
+                (128, 128, 8),
+            ] {
+                assert_eq!(
+                    resolve_atg_gemm_mode(AtgGemmMode::Auto, arch, m, n, s),
+                    AtgGemmMode::OzakiTiled
+                );
+            }
+        }
+
+        // 1:2-FP64 datacenter GPUs always select native FP64 under Auto.
+        for arch in [a100, h100] {
+            for (m, n, s) in [(33, 33, 4), (64, 64, 4), (128, 128, 8)] {
+                assert_eq!(
+                    resolve_atg_gemm_mode(AtgGemmMode::Auto, arch, m, n, s),
+                    AtgGemmMode::NativeFp64
+                );
+            }
+        }
+
+        // Explicit modes always pass through unchanged.
+        for arch in [l4, blackwell, a100, h100] {
+            for explicit in [
+                AtgGemmMode::OzakiTiled,
+                AtgGemmMode::OzakiDp4a,
+                AtgGemmMode::NativeFp64,
+            ] {
+                assert_eq!(resolve_atg_gemm_mode(explicit, arch, 33, 33, 4), explicit);
+                assert_eq!(resolve_atg_gemm_mode(explicit, arch, 128, 128, 8), explicit);
+            }
+        }
     }
 }

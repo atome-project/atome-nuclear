@@ -7,7 +7,8 @@
 //! The embedded kernel source (`CMFD_RESIDENT_KERNEL_SRC`) is compiled as C++20 with
 //! `-ffp-contract=off` (the device module is compiled with `--fmad=false`) and a small CUDA shim:
 //! thread-independent kernels run serially over `(block, thread)`, kernels with `__syncthreads`
-//! run on a 256-thread pool with a `std::barrier` per block. The kernel dispatcher is generated
+//! run on a persistent single-threaded fiber pool on macOS (`_setjmp`/`_longjmp`) and a
+//! persistent `std::barrier<>` thread pool on other targets. The kernel dispatcher is generated
 //! from [`atome_cuda::KERNEL_SIGS`], so a signature drift breaks the build of the emulator.
 //!
 //! Checked bit for bit: the restriction kernels against the CPU restriction captured from real
@@ -30,6 +31,8 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::Command;
+#[cfg(not(target_os = "macos"))]
+use std::sync::Mutex;
 use std::sync::OnceLock;
 
 use atome_cuda::{
@@ -53,14 +56,31 @@ use atome_neutronics::{
     solve_eigenvalue_cmfd_resident_partitioned,
 };
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Emulator: C++ build of the kernel source + a script runner
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
+
+// - tests section                                                                    - //
 
 const SHIM: &str = r#"
+#if defined(__APPLE__)
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE 1
+#endif
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 600
+#endif
+#include <setjmp.h>
+#include <ucontext.h>
+#endif
+
 #include <math.h>
+#include <algorithm>
 #include <atomic>
+#if !defined(__APPLE__)
 #include <barrier>
+#include <thread>
+#endif
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -68,29 +88,181 @@ const SHIM: &str = r#"
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <sstream>
 #include <string>
-#include <thread>
+#include <unordered_map>
 #include <vector>
 
 struct Dim3 { unsigned x, y, z; };
-thread_local Dim3 threadIdx;
-thread_local Dim3 blockIdx;
 static Dim3 blockDim;
 static Dim3 gridDim;
-static std::barrier<>* g_bar = nullptr;
-static std::barrier<>* g_warp0_bar = nullptr;
 static double g_shfl_buf[32];
 double atome_subchannel_dyn_shmem[16384];
 
-#define __global__
-#define __restrict__
-#define __shared__ static
-#define __constant__ static const
-#define __launch_bounds__(...)
+#if defined(__APPLE__)
+static Dim3 threadIdx;
+static Dim3 blockIdx;
+
+enum class FiberState : uint8_t { Runnable, WaitCta, WaitWarp0, Done };
+struct JmpBuf { jmp_buf env; };
+
+struct FiberPool {
+    static constexpr size_t kStackBytes = 131072;
+    unsigned block;
+    unsigned warp0_n;
+    std::vector<ucontext_t> uctxs;
+    std::vector<JmpBuf> envs;
+    std::vector<std::vector<char>> stacks;
+    std::vector<FiberState> states;
+    jmp_buf main_env{};
+    jmp_buf init_env{};
+    unsigned cur_tid = 0;
+    void (*fn_ptr)(void*) = nullptr;
+    void* fn_ctx = nullptr;
+
+    explicit FiberPool(unsigned b);
+
+    FiberPool(const FiberPool&) = delete;
+    FiberPool& operator=(const FiberPool&) = delete;
+
+    void run(unsigned grid, unsigned grid_y, void (*fn)(void*), void* ctx);
+};
+
+static FiberPool* g_pool = nullptr;
+
+static void fiber_trampoline() {
+    FiberPool* const p = g_pool;
+    const unsigned tid = p->cur_tid;
+    if (_setjmp(p->envs[tid].env) == 0) {
+        _longjmp(p->init_env, 1);
+    }
+    for (;;) {
+        p->fn_ptr(p->fn_ctx);
+        p->states[tid] = FiberState::Done;
+        if (_setjmp(p->envs[tid].env) == 0) {
+            _longjmp(p->main_env, 1);
+        }
+    }
+}
+
+__attribute__((noinline)) static void fiber_init_one(FiberPool* p, unsigned t) {
+    p->cur_tid = t;
+    getcontext(&p->uctxs[t]);
+    p->uctxs[t].uc_stack.ss_sp = p->stacks[t].data();
+    p->uctxs[t].uc_stack.ss_size = p->stacks[t].size();
+    p->uctxs[t].uc_link = nullptr;
+    makecontext(&p->uctxs[t], fiber_trampoline, 0);
+    if (_setjmp(p->init_env) == 0) {
+        setcontext(&p->uctxs[t]);
+    }
+}
+
+__attribute__((noinline)) static void fiber_resume_one(FiberPool* p, unsigned t) {
+    p->cur_tid = t;
+    threadIdx = {t, 0, 0};
+    if (_setjmp(p->main_env) == 0) {
+        _longjmp(p->envs[t].env, 1);
+    }
+}
+
+__attribute__((noinline)) static void fiber_yield(FiberState st) {
+    FiberPool* const p = g_pool;
+    const unsigned tid = p->cur_tid;
+    p->states[tid] = st;
+    if (_setjmp(p->envs[tid].env) == 0) {
+        _longjmp(p->main_env, 1);
+    }
+}
+
+FiberPool::FiberPool(unsigned b)
+    : block(b),
+      warp0_n(b < 32u ? b : 32u),
+      uctxs(b),
+      envs(b),
+      stacks(b),
+      states(b, FiberState::Done) {
+    g_pool = this;
+    for (unsigned t = 0; t < b; ++t) {
+        stacks[t].resize(kStackBytes);
+        fiber_init_one(this, t);
+    }
+    g_pool = nullptr;
+}
+
+void FiberPool::run(unsigned grid, unsigned grid_y, void (*fn)(void*), void* ctx) {
+    gridDim = {grid, grid_y, 1};
+    blockDim = {block, 1, 1};
+    fn_ptr = fn;
+    fn_ctx = ctx;
+    g_pool = this;
+    for (unsigned by = 0; by < grid_y; ++by) {
+        for (unsigned b = 0; b < grid; ++b) {
+            blockIdx = {b, by, 0};
+            std::fill(states.begin(), states.end(), FiberState::Runnable);
+            for (;;) {
+                unsigned progressed = 0;
+                for (unsigned t = 0; t < block; ++t) {
+                    if (states[t] == FiberState::Runnable) {
+                        fiber_resume_one(this, t);
+                        ++progressed;
+                    }
+                }
+                unsigned wait_cta = 0;
+                unsigned wait_warp0 = 0;
+                unsigned done_count = 0;
+                for (unsigned t = 0; t < block; ++t) {
+                    switch (states[t]) {
+                        case FiberState::Runnable: break;
+                        case FiberState::WaitCta: ++wait_cta; break;
+                        case FiberState::WaitWarp0: ++wait_warp0; break;
+                        case FiberState::Done: ++done_count; break;
+                    }
+                }
+                if (done_count == block) break;
+                if (wait_warp0 == warp0_n) {
+                    for (unsigned t = 0; t < block; ++t) {
+                        if (states[t] == FiberState::WaitWarp0) states[t] = FiberState::Runnable;
+                    }
+                    continue;
+                }
+                if (wait_cta > 0 && wait_cta + done_count == block) {
+                    for (unsigned t = 0; t < block; ++t) {
+                        if (states[t] == FiberState::WaitCta) states[t] = FiberState::Runnable;
+                    }
+                    continue;
+                }
+                if (progressed == 0) {
+                    fprintf(stderr, "fiber deadlock: block=%u done=%u wait_cta=%u wait_warp0=%u\n",
+                            block, done_count, wait_cta, wait_warp0);
+                    std::abort();
+                }
+            }
+        }
+    }
+    fn_ptr = nullptr;
+    fn_ctx = nullptr;
+    g_pool = nullptr;
+}
+
+#define __syncthreads() (fiber_yield(FiberState::WaitCta))
+
+// Warp-0 shuffle emulation (all reduction kernels invoke __shfl_down_sync inside `if (tid < 32)`).
+static inline double __shfl_down_sync(unsigned /*mask*/, double val, unsigned delta) {
+    unsigned lane = threadIdx.x & 31u;
+    g_shfl_buf[lane] = val;
+    fiber_yield(FiberState::WaitWarp0);
+    double out = (lane + delta < 32u) ? g_shfl_buf[lane + delta] : val;
+    fiber_yield(FiberState::WaitWarp0);
+    return out;
+}
+#else
+thread_local Dim3 threadIdx;
+thread_local Dim3 blockIdx;
+static std::barrier<>* g_bar = nullptr;
+static std::barrier<>* g_warp0_bar = nullptr;
+
 #define __syncthreads() (g_bar->arrive_and_wait())
-#define __device__
-#define __forceinline__ inline
 
 // Warp-0 shuffle emulation (all reduction kernels invoke __shfl_down_sync inside `if (tid < 32)`).
 static inline double __shfl_down_sync(unsigned /*mask*/, double val, unsigned delta) {
@@ -101,6 +273,15 @@ static inline double __shfl_down_sync(unsigned /*mask*/, double val, unsigned de
     g_warp0_bar->arrive_and_wait();
     return out;
 }
+#endif
+
+#define __global__
+#define __restrict__
+#define __shared__ static
+#define __constant__ static const
+#define __launch_bounds__(...)
+#define __device__
+#define __forceinline__ inline
 
 // Blocks run one after another, so the last block to take a ticket is the last block launched.
 static inline void __threadfence() { std::atomic_thread_fence(std::memory_order_seq_cst); }
@@ -127,46 +308,84 @@ template <class F> static void launch_serial(unsigned grid, unsigned grid_y, uns
     }
 }
 
-// One OS thread per CUDA thread of a block, reused across blocks; __syncthreads is a barrier.
+#if defined(__APPLE__)
 template <class F> static void launch_pool(unsigned grid, unsigned grid_y, unsigned block, F f) {
-    gridDim = {grid, grid_y, 1};
-    blockDim = {block, 1, 1};
-    std::barrier<> bar(static_cast<std::ptrdiff_t>(block));
-    std::barrier<> warp0_bar(static_cast<std::ptrdiff_t>(block < 32u ? block : 32u));
-    std::barrier<> start(static_cast<std::ptrdiff_t>(block) + 1);
-    std::barrier<> done(static_cast<std::ptrdiff_t>(block) + 1);
-    g_bar = &bar;
-    g_warp0_bar = &warp0_bar;
+    static std::unordered_map<unsigned, std::unique_ptr<FiberPool>> pools;
+    auto& pool = pools[block];
+    if (!pool) pool = std::make_unique<FiberPool>(block);
+    pool->run(grid, grid_y, [](void* raw) { (*static_cast<F*>(raw))(); }, &f);
+}
+#else
+// Persistent thread pool keyed by block size using libstdc++'s futex-backed std::barrier.
+struct CtaPool {
+    unsigned block;
+    std::barrier<> bar;
+    std::barrier<> warp0_bar;
+    std::barrier<> start;
+    std::barrier<> done;
     unsigned cur = 0;
     unsigned cur_y = 0;
     bool quit = false;
+    std::function<void()> fn;
     std::vector<std::thread> ts;
-    for (unsigned t = 0; t < block; ++t) {
-        ts.emplace_back([&, t] {
-            threadIdx = {t, 0, 0};
-            for (;;) {
-                start.arrive_and_wait();
-                if (quit) return;
-                blockIdx = {cur, cur_y, 0};
-                f();
-                done.arrive_and_wait();
-            }
-        });
-    }
-    for (unsigned by = 0; by < grid_y; ++by) {
-        for (unsigned b = 0; b < grid; ++b) {
-            cur = b;
-            cur_y = by;
-            start.arrive_and_wait();
-            done.arrive_and_wait();
+
+    explicit CtaPool(unsigned b)
+        : block(b),
+          bar(static_cast<std::ptrdiff_t>(b)),
+          warp0_bar(static_cast<std::ptrdiff_t>(b < 32u ? b : 32u)),
+          start(static_cast<std::ptrdiff_t>(b) + 1),
+          done(static_cast<std::ptrdiff_t>(b) + 1) {
+        ts.reserve(b);
+        for (unsigned t = 0; t < b; ++t) {
+            ts.emplace_back([this, t] {
+                threadIdx = {t, 0, 0};
+                for (;;) {
+                    start.arrive_and_wait();
+                    if (quit) return;
+                    blockIdx = {cur, cur_y, 0};
+                    fn();
+                    done.arrive_and_wait();
+                }
+            });
         }
     }
-    quit = true;
-    start.arrive_and_wait();
-    for (auto& th : ts) th.join();
-    g_bar = nullptr;
-    g_warp0_bar = nullptr;
+
+    ~CtaPool() {
+        quit = true;
+        start.arrive_and_wait();
+        for (auto& th : ts) th.join();
+    }
+
+    CtaPool(const CtaPool&) = delete;
+    CtaPool& operator=(const CtaPool&) = delete;
+
+    template <class F> void run(unsigned grid, unsigned grid_y, F f) {
+        gridDim = {grid, grid_y, 1};
+        blockDim = {block, 1, 1};
+        g_bar = &bar;
+        g_warp0_bar = &warp0_bar;
+        fn = std::move(f);
+        for (unsigned by = 0; by < grid_y; ++by) {
+            for (unsigned b = 0; b < grid; ++b) {
+                cur = b;
+                cur_y = by;
+                start.arrive_and_wait();
+                done.arrive_and_wait();
+            }
+        }
+        fn = nullptr;
+        g_bar = nullptr;
+        g_warp0_bar = nullptr;
+    }
+};
+
+template <class F> static void launch_pool(unsigned grid, unsigned grid_y, unsigned block, F f) {
+    static std::unordered_map<unsigned, std::unique_ptr<CtaPool>> pools;
+    auto& pool = pools[block];
+    if (!pool) pool = std::make_unique<CtaPool>(block);
+    pool->run(grid, grid_y, std::move(f));
 }
+#endif
 
 struct Arg { int32_t i = 0; long long l = 0; double d = 0.0; void* p = nullptr; };
 struct Buf {
@@ -363,8 +582,10 @@ fn dispatcher() -> String {
             .map(|(k, &kind)| cxx_arg(kind, k))
             .collect();
         // Block-tree reductions (their barriers may sit in shared device helpers) run on the pool.
+        let body = kernel_body(src, sig.name);
         let launcher = if sig.block != BlockRule::Any
-            || kernel_body(src, sig.name).contains("__syncthreads")
+            || body.contains("__syncthreads")
+            || body.contains("__shared__")
         {
             "launch_pool"
         } else {
@@ -440,6 +661,7 @@ fn emulator() -> Option<&'static Emu> {
             "-std=c++20",
             "-O2",
             "-ffp-contract=off",
+            "-Wno-deprecated-declarations",
             "-pthread",
             "-x",
             "c++",
@@ -613,6 +835,13 @@ impl Script {
     }
 
     fn run(self, emu: &Emu) -> HashMap<String, Vec<f64>> {
+        #[cfg(not(target_os = "macos"))]
+        let _guard = {
+            static EMU_RUN_LOCK: Mutex<()> = Mutex::new(());
+            EMU_RUN_LOCK
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
         let sp = emu.dir.join(format!("{}.script", self.name));
         std::fs::write(&sp, self.lines.join("\n") + "\n").unwrap();
         let out = Command::new(&emu.exe).arg(&sp).output().unwrap();
@@ -672,9 +901,9 @@ fn sum_partials3(p: &[f64], n: usize) -> [f64; 3] {
     s
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Fixtures
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 struct Lcg(u64);
 
@@ -905,9 +1134,9 @@ fn core(
     (mesh, xs, op, cfg)
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Coarse-solver kernels against `HostCoarseLinAlg`
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 #[test]
 fn emulated_coarse_kernels_match_host_mirror_bitwise() {
@@ -1085,9 +1314,9 @@ fn emulated_coarse_kernels_match_host_mirror_bitwise() {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Reductions against the device-order mirror
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 #[test]
 fn emulated_reductions_match_blocked_mirror_bitwise() {
@@ -1178,9 +1407,9 @@ fn emulated_reductions_match_blocked_mirror_bitwise() {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Restriction, fission, prolongation and flat start against the CPU
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 /// Owned copy of the restriction tables of a resident solve.
 #[derive(Default, Clone)]
@@ -1498,6 +1727,163 @@ fn check_captured(emu: &Emu, label: &str, op: &MultiGroupOperator, cap: &Capture
             ],
         );
         sc.dump(emu, "fission", y);
+        // Group-major (`[g][cell]`, `[g][member]`, `[g][bnd]`) kernels must match bit-exact.
+        let t_cg_gc = |src: &[f64], rows: usize, ng: usize| -> Vec<f64> {
+            let mut dst = vec![0.0_f64; src.len()];
+            for r in 0..rows {
+                for g in 0..ng {
+                    dst[g * rows + r] = src[r * ng + g];
+                }
+            }
+            dst
+        };
+        let t_bnd_gc = |src: &[f64], nb: usize, ng: usize| -> Vec<f64> {
+            let mut dst = vec![0.0_f64; src.len()];
+            for b in 0..nb {
+                for g in 0..ng {
+                    let s = (b * ng + g) * 2;
+                    let d = (g * nb + b) * 2;
+                    dst[d] = src[s];
+                    dst[d + 1] = src[s + 1];
+                }
+            }
+            dst
+        };
+        let b_st_gm = sc.f64s(emu, &t_cg_gc(&t.sig_t, nc, ng));
+        let b_sc_gm = sc.f64s(emu, &t_cg_gc(&t.scat_col, nc, ng));
+        let b_d0_gm = sc.f64s(emu, &t_cg_gc(&t.d0, nc, ng));
+        let b_pr_gm = sc.f64s(emu, &t_cg_gc(&t.prod, nc, ng));
+        let b_tau_gm = sc.f64s(emu, &t_cg_gc(&t.cif_tau, t.cif_owner.len(), ng));
+        let b_bh_gm = sc.f64s(emu, &t_bnd_gc(&t.bnd_h, n_bnd, ng));
+        let b_fp_gm = sc.f64s(emu, &t_cg_gc(f_prod, nc, ng));
+        let b_fe_gm = sc.f64s(emu, &t_cg_gc(f_emit, nc, ng));
+        // Verify GPU-side transpose kernel matches host transpose bit-exact for stride 1 & 2.
+        let b_st_tr = sc.zeros(nc * ng);
+        sc.launch(
+            "cmfd_transpose_cg_to_gc_f64",
+            grid(nc * ng),
+            256,
+            &[
+                Arg::I(nci),
+                Arg::I(ngi),
+                Arg::I(1),
+                Arg::B(b_st),
+                Arg::B(b_st_tr),
+            ],
+        );
+        let b_bh_tr = sc.zeros(n_bnd * ng * 2);
+        if n_bnd > 0 {
+            sc.launch(
+                "cmfd_transpose_cg_to_gc_f64",
+                grid(n_bnd * ng * 2),
+                256,
+                &[
+                    Arg::I(i32_of(n_bnd)),
+                    Arg::I(ngi),
+                    Arg::I(2),
+                    Arg::B(b_bh),
+                    Arg::B(b_bh_tr),
+                ],
+            );
+        }
+        sc.dump(emu, "st_tr", b_st_tr);
+        sc.dump(emu, "bh_tr", b_bh_tr);
+        let cell_out_gm = sc.zeros(6 * nc);
+        let node_out_gm = sc.zeros(7 * nn);
+        let j0_gm = sc.zeros(n_cif + n_bnd);
+        let y_gm = sc.zeros(total);
+        sc.launch(
+            "cmfd_collapse_cells_1g_gm_f64",
+            grid(nc),
+            256,
+            &[
+                Arg::I(nci),
+                Arg::I(ngi),
+                Arg::D(t.flux_floor),
+                Arg::D(t.bz2),
+                Arg::B(b_st_gm),
+                Arg::B(b_sc_gm),
+                Arg::B(b_d0_gm),
+                Arg::B(b_pr_gm),
+                Arg::B(b_su),
+                Arg::B(b_phi),
+                Arg::B(cell_out_gm),
+            ],
+        );
+        if var_part {
+            sc.launch(
+                "cmfd_aggregate_nodes_1g_var_f64",
+                grid(nn),
+                256,
+                &[
+                    Arg::I(nni),
+                    Arg::I(nci),
+                    Arg::D(t.flux_floor),
+                    Arg::B(b_node_ptr),
+                    Arg::B(b_vol),
+                    Arg::B(b_nvol),
+                    Arg::B(b_chi),
+                    Arg::B(cell_out_gm),
+                    Arg::B(node_out_gm),
+                ],
+            );
+        } else {
+            sc.launch(
+                "cmfd_aggregate_nodes_1g_f64",
+                grid(nn),
+                256,
+                &[
+                    Arg::I(nni),
+                    Arg::I(i32_of(t.block)),
+                    Arg::I(nci),
+                    Arg::D(t.flux_floor),
+                    Arg::B(b_vol),
+                    Arg::B(b_nvol),
+                    Arg::B(b_chi),
+                    Arg::B(cell_out_gm),
+                    Arg::B(node_out_gm),
+                ],
+            );
+        }
+        sc.launch(
+            "cmfd_restrict_faces_gm_f64",
+            grid(n_cif + n_bnd),
+            256,
+            &[
+                Arg::I(i32_of(n_cif)),
+                Arg::I(i32_of(n_bnd)),
+                Arg::I(nci),
+                Arg::I(ngi),
+                Arg::B(b_ptr),
+                Arg::B(b_own),
+                Arg::B(b_nei),
+                Arg::B(b_sign),
+                Arg::B(b_tau_gm),
+                Arg::B(b_area),
+                Arg::B(b_bown),
+                Arg::B(b_barea),
+                Arg::B(b_bh_gm),
+                Arg::B(b_phi),
+                Arg::B(j0_gm),
+            ],
+        );
+        sc.launch(
+            "cmfd_fission_gm_f64",
+            grid(nc),
+            256,
+            &[
+                Arg::I(nci),
+                Arg::I(ngi),
+                Arg::B(b_vol),
+                Arg::B(b_fp_gm),
+                Arg::B(b_fe_gm),
+                Arg::B(b_phi),
+                Arg::B(y_gm),
+            ],
+        );
+        sc.dump(emu, "node_gm", node_out_gm);
+        sc.dump(emu, "j0_gm", j0_gm);
+        sc.dump(emu, "fission_gm", y_gm);
         // Prolongation with an arbitrary ratio per node, and the flat start.
         let ratio: Vec<f64> = (0..nn)
             .map(|a| 1.0 + 0.001 * usize_to_f64(a % 97))
@@ -1573,6 +1959,29 @@ fn check_captured(emu: &Emu, label: &str, op: &MultiGroupOperator, cap: &Capture
             op.apply_f(phi).unwrap()
         };
         assert_bits(&format!("{label} #{case} fission"), &out["fission"], &f_cpu);
+        assert_bits(
+            &format!("{label} #{case} node_gm"),
+            &out["node_gm"],
+            &out["node"],
+        );
+        assert_bits(&format!("{label} #{case} j0_gm"), &out["j0_gm"], &out["j0"]);
+        assert_bits(
+            &format!("{label} #{case} fission_gm"),
+            &out["fission_gm"],
+            &out["fission"],
+        );
+        assert_bits(
+            &format!("{label} #{case} st_tr"),
+            &out["st_tr"],
+            &t_cg_gc(&t.sig_t, nc, ng),
+        );
+        if n_bnd > 0 {
+            assert_bits(
+                &format!("{label} #{case} bh_tr"),
+                &out["bh_tr"],
+                &t_bnd_gc(&t.bnd_h, n_bnd, ng),
+            );
+        }
         let mut p_cpu = vec![0.0_f64; total];
         for g in 0..ng {
             for i in 0..nc {
@@ -1680,15 +2089,19 @@ fn emulated_restriction_kernels_match_cpu_bitwise() {
 fn emulation_covers_every_resident_kernel() {
     let tested = [
         "cmfd_flat_init_f64",
+        "cmfd_transpose_cg_to_gc_f64",
         "cmfd_fission_f64",
+        "cmfd_fission_gm_f64",
         "cmfd_scale_copy_f64",
         "cmfd_scale_f64",
         "cmfd_prolong_f64",
         "cmfd_prolong_var_f64",
         "cmfd_collapse_cells_1g_f64",
+        "cmfd_collapse_cells_1g_gm_f64",
         "cmfd_aggregate_nodes_1g_f64",
         "cmfd_aggregate_nodes_1g_var_f64",
         "cmfd_restrict_faces_f64",
+        "cmfd_restrict_faces_gm_f64",
         "cmfd_dot3_partials_f64",
         "cmfd_delta_partials_f64",
         "cmfd_sub_sq_partials_f64",
@@ -1721,9 +2134,9 @@ fn emulation_covers_every_resident_kernel() {
     assert_eq!(resident.len(), tested.len());
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Fused PCG kernels against the five-launch sequence
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 /// Reduction grid of the device PCG (`checked_grid_1d(n_cells, 256)` clamped to 512 blocks).
 fn pcg_grid(n_cells: usize) -> usize {
@@ -2023,9 +2436,9 @@ fn emulated_fused_pcg_matches_five_launch_sequence_bitwise() {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 // Lane-batched PCG kernels against single-lane runs
-// ---------------------------------------------------------------------------------------------
+// ------------------------------------------------------------------------------------ //
 
 /// The BSR matrix of `base` with `shift` added to the diagonal entries of its diagonal blocks
 /// (still SPD), for lanes with distinct operators on one pattern.
@@ -2828,8 +3241,100 @@ fn emulated_cram16_batched_matches_exact_decay_and_stiff_chains() {
         ],
     );
     sc.dump(emu, "out", b_out);
+    let b_out_warp = sc.zeros(n_zones * n_rows);
+    sc.launch(
+        "cram16_batched_ipf_warp_f64",
+        n_zones.div_ceil(4),
+        64,
+        &[
+            Arg::I(i32_of(n_zones)),
+            Arg::I(i32_of(n_rows)),
+            Arg::I(i32_of(nnz)),
+            Arg::B(b_rp),
+            Arg::B(b_ci),
+            Arg::B(b_vals),
+            Arg::B(b_dt),
+            Arg::I(1),
+            Arg::I(1),
+            Arg::B(b_init),
+            Arg::B(b_out_warp),
+            Arg::B(b_wre),
+            Arg::B(b_wim),
+            Arg::B(b_rre),
+            Arg::B(b_rim),
+        ],
+    );
+    sc.dump(emu, "out_warp", b_out_warp);
     let out = sc.run(emu);
     let got = &out["out"];
+    let got_warp = &out["out_warp"];
+    assert_bits("cram16_batched_ipf_warp_f64 vs scalar", got_warp, got);
+
+    // Verify NaN handling and non-multiple-of-4 zone count (5 zones) with a singular/NaN zone.
+    let mut vals5 = vals_flat.clone();
+    vals5.extend_from_slice(&[f64::NAN, 0.0, 0.0, 0.0]);
+    vals5.extend_from_slice(&[-1.0e-3, 1.0e-3, -3.0e-4, 3.0e-4]);
+    let mut dts5 = dts.clone();
+    dts5.extend_from_slice(&[100.0, 500.0]);
+    let mut inits5 = inits_flat.clone();
+    inits5.extend_from_slice(&[1.0, 0.25, 0.10, 1.0, 0.25, 0.10]);
+    let n_z5 = 5_usize;
+    let mut sc5 = Script::new("cram16_warp_nan_5z");
+    let b_rp5 = sc5.i32s(emu, &row_ptr);
+    let b_ci5 = sc5.i32s(emu, &col_idx);
+    let b_v5 = sc5.f64s(emu, &vals5);
+    let b_dt5 = sc5.f64s(emu, &dts5);
+    let b_in5 = sc5.f64s(emu, &inits5);
+    let b_os5 = sc5.zeros(n_z5 * n_rows);
+    let b_ow5 = sc5.zeros(n_z5 * n_rows);
+    let b_wre5 = sc5.zeros(n_z5 * n_rows * n_rows);
+    let b_wim5 = sc5.zeros(n_z5 * n_rows * n_rows);
+    let b_rre5 = sc5.zeros(n_z5 * n_rows);
+    let b_rim5 = sc5.zeros(n_z5 * n_rows);
+    for (kname, g5, bl5, bout) in [
+        ("cram16_batched_ipf_f64", 1, 128, b_os5),
+        ("cram16_batched_ipf_warp_f64", n_z5.div_ceil(4), 64, b_ow5),
+    ] {
+        sc5.launch(
+            kname,
+            g5,
+            bl5,
+            &[
+                Arg::I(i32_of(n_z5)),
+                Arg::I(i32_of(n_rows)),
+                Arg::I(i32_of(nnz)),
+                Arg::B(b_rp5),
+                Arg::B(b_ci5),
+                Arg::B(b_v5),
+                Arg::B(b_dt5),
+                Arg::I(1),
+                Arg::I(1),
+                Arg::B(b_in5),
+                Arg::B(bout),
+                Arg::B(b_wre5),
+                Arg::B(b_wim5),
+                Arg::B(b_rre5),
+                Arg::B(b_rim5),
+            ],
+        );
+    }
+    sc5.dump(emu, "os5", b_os5);
+    sc5.dump(emu, "ow5", b_ow5);
+    let out5 = sc5.run(emu);
+    let (os5, ow5) = (&out5["os5"], &out5["ow5"]);
+    // Zone 3 (NaN input) must emit NaN across all rows without affecting zone 0..2 or zone 4.
+    assert!(ow5[3 * n_rows..4 * n_rows].iter().all(|v| v.is_nan()));
+    assert!(os5[3 * n_rows..4 * n_rows].iter().all(|v| v.is_nan()));
+    assert_bits(
+        "cram16 warp 5z finite [0..3]",
+        &ow5[..3 * n_rows],
+        &os5[..3 * n_rows],
+    );
+    assert_bits(
+        "cram16 warp 5z finite [4]",
+        &ow5[4 * n_rows..],
+        &os5[4 * n_rows..],
+    );
 
     for (z, &(l1, l2, dt)) in specs.iter().enumerate() {
         let s = &got[z * n_rows..(z + 1) * n_rows];
@@ -3133,6 +3638,227 @@ fn emulated_subchannel_th_and_pin_tdma_match_cpu() {
     }
     eprintln!(
         "[emu] subchannel_th MOX-271 (coalesced + dynamic shmem + parallel reductions): dt_na={dt_na:.2e} K, dt_fmax={dt_fmax:.2e} K"
+    );
+}
+
+/// Verifies the mixed-precision `f32 -> f64` pin TDMA warm-up path activated under
+/// `PinSolverConfig::verification()` (`picard_tol_k = 1e-11 K`, `max_picard_iters = 64`).
+#[test]
+fn emulated_subchannel_pin_tdma_mixed_precision_matches_cpu_verification_tol() {
+    use atome_cuda::subchannel_gpu::{
+        transpose_sa_device_to_item_axial, transpose_sa_item_axial_to_device,
+    };
+    use atome_data::{Kelvin, Pascal};
+    use atome_nuclear_kernel::subchannel::ct_wire_mixing_f64;
+    use atome_th::{
+        Clad316TiSpec, CoolantEos, GapModel, MoxFuelSpec, NusseltModel, PinGeometry,
+        PinSolverConfig, RadialMesh, SodiumFinkLeibowitz, SubchannelAssemblySpec,
+        SubchannelConfig, SubchannelGraph, compute_subchannel_flow_split,
+        solve_subchannel_assembly_steady,
+    };
+    let Some(emu) = emulator() else {
+        return;
+    };
+
+    let nz = 2_usize;
+    let graph = SubchannelGraph::hex_271_pin().unwrap();
+    let spec = SubchannelAssemblySpec {
+        graph,
+        dz_m: vec![0.15_f64; nz],
+        k_orif_inlet: 16.5,
+        boiling_margin_k: 10.0,
+        pin_mesh: RadialMesh::try_new(PinGeometry::sfr_mox_pin(16, 6)).unwrap(),
+        fuel: MoxFuelSpec::oxide_sfr_inner(),
+        clad: Clad316TiSpec::default(),
+        gap: GapModel::default(),
+        nusselt: NusseltModel::SchadModified,
+    };
+    let g = &spec.graph;
+    let cfg = SubchannelConfig {
+        pin_cfg: PinSolverConfig::verification(),
+        ..SubchannelConfig::default()
+    };
+    let mdot_sa = 95.0_f64;
+    let t_in = 668.15_f64;
+    let p_out = 2.0e5_f64;
+    let mut pin_power = vec![0.0_f64; g.n_pins * nz];
+    for p in 0..g.n_pins {
+        let tilt = 1.0 + 0.15 * (usize_to_f64(p) / usize_to_f64(g.n_pins) - 0.5);
+        for iz in 0..nz {
+            pin_power[p * nz + iz] = 2_500.0 * tilt * (0.8 + 0.1 * usize_to_f64(iz));
+        }
+    }
+    let cpu =
+        solve_subchannel_assembly_steady(&spec, &pin_power, mdot_sa, t_in, p_out, &cfg)
+            .unwrap();
+
+    let adj_gap_over_dist: Vec<f64> = g
+        .adj_gap_width_m
+        .iter()
+        .zip(&g.adj_centroid_dist_m)
+        .map(|(&gw, &d)| gw / d)
+        .collect();
+    let eos = SodiumFinkLeibowitz;
+    let rho_in = eos.density(Kelvin::new(t_in), Pascal::new(p_out)).unwrap();
+    let mu_in = eos
+        .viscosity(Kelvin::new(t_in), Pascal::new(p_out))
+        .unwrap();
+    let (x_split, m_sub) =
+        compute_subchannel_flow_split(g, mdot_sa, rho_in, mu_in).unwrap();
+    let u_b = mdot_sa / (rho_in * g.bundle.a_flow_m2);
+    let re_b = rho_in * u_b * g.bundle.d_h_m / mu_in;
+    let (eps1, c1l, kap) = ct_wire_mixing_f64(
+        re_b,
+        g.bundle.p_over_d,
+        g.bundle.hw_over_d,
+        g.bundle.d_wire_m / g.bundle.d_pin_m,
+        g.pin_wall_dist_m / g.bundle.d_pin_m,
+    )
+    .unwrap();
+    let mix = [eps1, c1l, kap, u_b * x_split[0], u_b * x_split[1]];
+    let delta_gap_m = match spec.gap {
+        GapModel::RossStoute(rp) => rp.delta_gap_m,
+        GapModel::Constant(_) => panic!("expected RossStoute"),
+    };
+    let pwr_dev = transpose_sa_item_axial_to_device(1, g.n_pins, nz, &pin_power);
+
+    let mut sc = Script::new("subchannel_mox271_verif");
+    let b_adj_rp = sc.i32s(emu, &g.adj_row_ptr);
+    let b_adj_ci = sc.i32s(emu, &g.adj_col_idx);
+    let b_gap_d = sc.f64s(emu, &adj_gap_over_dist);
+    let b_gw = sc.f64s(emu, &g.adj_gap_width_m);
+    let b_sw = sc.i8s(emu, &g.adj_swirl_dir);
+    let b_sp_rp = sc.i32s(emu, &g.sub_pin_row_ptr);
+    let b_sp_ci = sc.i32s(emu, &g.sub_pin_col_idx);
+    let b_sp_w = sc.f64s(emu, &g.sub_pin_weight);
+    let b_dz = sc.f64s(emu, &spec.dz_m);
+    let b_pwr = sc.f64s(emu, &pwr_dev);
+    let b_msub = sc.f64s(emu, &m_sub);
+    let b_mix = sc.f64s(emu, &mix);
+    let b_tin = sc.f64s(emu, &[t_in]);
+    let b_h_sub = sc.zeros(g.n_sub * nz);
+    let b_t_sub = sc.zeros(g.n_sub * nz);
+    let b_hconv = sc.zeros(nz);
+
+    sc.launch(
+        "subchannel_axial_march_block_f64",
+        1,
+        256,
+        &[
+            Arg::I(1),
+            Arg::I(i32_of(g.n_sub)),
+            Arg::I(i32_of(nz)),
+            Arg::D(g.d_h_m[0]),
+            Arg::D(g.bundle.a_flow_m2),
+            Arg::D(g.bundle.d_h_m),
+            Arg::D(g.bundle.p_over_d),
+            Arg::I(0),
+            Arg::D(0.0),
+            Arg::B(b_adj_rp),
+            Arg::B(b_adj_ci),
+            Arg::B(b_gap_d),
+            Arg::B(b_gw),
+            Arg::B(b_sw),
+            Arg::B(b_sp_rp),
+            Arg::B(b_sp_ci),
+            Arg::B(b_sp_w),
+            Arg::I(i32_of(g.n_pins)),
+            Arg::B(b_dz),
+            Arg::B(b_pwr),
+            Arg::B(b_msub),
+            Arg::B(b_mix),
+            Arg::B(b_tin),
+            Arg::I(i32::from(cfg.enable_wire_mixing)),
+            Arg::I(i32::from(cfg.enable_edge_swirl)),
+            Arg::I(i32::from(cfg.enable_conduction)),
+            Arg::D(cfg.layer_tol_rel),
+            Arg::B(b_h_sub),
+            Arg::B(b_t_sub),
+            Arg::B(b_hconv),
+        ],
+    );
+
+    let b_ps_rp = sc.i32s(emu, &g.pin_sub_row_ptr);
+    let b_ps_ci = sc.i32s(emu, &g.pin_sub_col_idx);
+    let b_ps_w = sc.f64s(emu, &g.pin_sub_weight);
+    let b_s_area = sc.f64s(emu, &spec.pin_mesh.area);
+    let b_s_dr = sc.f64s(emu, &spec.pin_mesh.dr);
+    let b_f_r = sc.f64s(emu, &spec.pin_mesh.r_hi);
+    let b_favg = sc.zeros(g.n_pins * nz);
+    let b_fmax = sc.zeros(g.n_pins * nz);
+    let b_ci = sc.zeros(g.n_pins * nz);
+    let b_co = sc.zeros(g.n_pins * nz);
+    let nr = spec.pin_mesh.geom.n_radial();
+    let nf = spec.pin_mesh.geom.n_fuel;
+    let x_stoich = 2.0 - spec.fuel.om_ratio;
+    sc.launch(
+        "subchannel_pin_tdma_f64",
+        g.n_pins.div_ceil(128),
+        128,
+        &[
+            Arg::I(1),
+            Arg::I(i32_of(g.n_pins)),
+            Arg::I(i32_of(g.n_sub)),
+            Arg::I(i32_of(nz)),
+            Arg::I(i32_of(nr)),
+            Arg::I(i32_of(nf)),
+            Arg::D(spec.pin_mesh.geom.r_fo_m),
+            Arg::D(spec.pin_mesh.geom.r_ci_m),
+            Arg::D(spec.pin_mesh.geom.r_co_m),
+            Arg::D(spec.pin_mesh.area_fuel),
+            Arg::D(delta_gap_m),
+            Arg::D(x_stoich),
+            Arg::D(spec.fuel.porosity),
+            Arg::D(spec.fuel.burnup_gwd_thm),
+            Arg::D(cfg.pin_cfg.picard_tol_k),
+            Arg::I(i32_of(cfg.pin_cfg.max_picard_iters)),
+            Arg::B(b_ps_rp),
+            Arg::B(b_ps_ci),
+            Arg::B(b_ps_w),
+            Arg::B(b_s_area),
+            Arg::B(b_s_dr),
+            Arg::B(b_f_r),
+            Arg::B(b_dz),
+            Arg::B(b_pwr),
+            Arg::B(b_t_sub),
+            Arg::B(b_hconv),
+            Arg::B(b_favg),
+            Arg::B(b_fmax),
+            Arg::B(b_ci),
+            Arg::B(b_co),
+        ],
+    );
+    sc.dump(emu, "fmax", b_fmax);
+    sc.dump(emu, "ci", b_ci);
+    sc.dump(emu, "co", b_co);
+    let out = sc.run(emu);
+
+    let fmax_host = transpose_sa_device_to_item_axial(1, g.n_pins, nz, &out["fmax"]);
+    let ci_host = transpose_sa_device_to_item_axial(1, g.n_pins, nz, &out["ci"]);
+    let co_host = transpose_sa_device_to_item_axial(1, g.n_pins, nz, &out["co"]);
+    let dt_fmax = fmax_host
+        .iter()
+        .zip(&cpu.t_fuel_max_pin_k)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    let dt_ci = ci_host
+        .iter()
+        .zip(&cpu.t_clad_in_pin_k)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    let dt_co = co_host
+        .iter()
+        .zip(&cpu.t_clad_out_pin_k)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f64, f64::max);
+    assert!(
+        dt_fmax <= 1.0e-8,
+        "verif pin TDMA dt_fmax={dt_fmax:e} > 1e-8 K"
+    );
+    assert!(dt_ci <= 1.0e-8, "verif pin TDMA dt_ci={dt_ci:e} > 1e-8 K");
+    assert!(dt_co <= 1.0e-8, "verif pin TDMA dt_co={dt_co:e} > 1e-8 K");
+    eprintln!(
+        "[emu] subchannel_th MOX-271 verification tol (1e-11 K, f32->f64): dt_fmax={dt_fmax:.2e} K, dt_ci={dt_ci:.2e} K, dt_co={dt_co:.2e} K"
     );
 }
 
@@ -4067,7 +4793,7 @@ fn emulated_compact_sp3_matches_bsr_bitwise() {
     );
 }
 
-/// Verifies all 6 fused multi-block coarse `BiCGSTAB` kernels (Track G2) match
+/// Verifies all 6 fused multi-block coarse `BiCGSTAB` kernels match
 /// `coarse_bicgstab_1block_f64` bit for bit across normal multi-block convergence,
 /// `||s|| <= abs_tol` early stop, `b == 0`, and breakdown.
 #[test]

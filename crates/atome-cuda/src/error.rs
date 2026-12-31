@@ -55,6 +55,25 @@ pub enum CudaError {
     /// CUDA driver, context, memory, or launch failure.
     #[error("CUDA device error: {0}")]
     Device(String),
+    /// Device VRAM allocation failed with capacity and remediation context.
+    #[error(
+        "CUDA out of memory during '{op}' on {device}: requested {requested_bytes} bytes \
+         (free {free_bytes} / total {total_bytes} bytes); {hint}"
+    )]
+    OutOfMemory {
+        /// Operation or allocation label that failed.
+        op: String,
+        /// Bytes requested by the failing allocation.
+        requested_bytes: usize,
+        /// Free device bytes reported at failure time (`0` if unavailable).
+        free_bytes: usize,
+        /// Total device bytes reported at failure time (`0` if unavailable).
+        total_bytes: usize,
+        /// Active CUDA device identifier (name / ordinal / arch).
+        device: String,
+        /// Actionable remediation hint.
+        hint: String,
+    },
     /// NVRTC compilation or PTX cache failure.
     #[error("NVRTC error: {0}")]
     Nvrtc(String),

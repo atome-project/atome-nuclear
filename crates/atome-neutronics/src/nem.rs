@@ -24,7 +24,7 @@ pub use rod_cusping::blend_partial_rod_macro_xs;
 pub use solver::{NemMeshSetup, NemWarmState, TrigonalNemSolver};
 pub use two_node::{
     NemNode1d, Sp3EigenModes, TwoNodeSp3Current, solve_boundary_sp3_current,
-    solve_two_node_sp3_current, sp3_1d_eigen_modes,
+    solve_two_node_sp3_current, solve_two_node_sp3_current_with_adf, sp3_1d_eigen_modes,
 };
 
 // - enumerations section                                                             - //
@@ -62,6 +62,16 @@ pub enum NodalKrylovSolver {
 // - structures section                                                               - //
 
 /// Runtime configuration for Level 2 Trigonal-Z NEM eigenvalue and adjoint solves.
+///
+/// # Examples
+///
+/// ```
+/// use atome_neutronics::{NodalKrylovSolver, TransportMode, TrigonalNemConfig};
+///
+/// let cfg = TrigonalNemConfig::default();
+/// assert_eq!(cfg.mode, TransportMode::TransportSp3);
+/// assert_eq!(cfg.krylov_solver, NodalKrylovSolver::BiCgStab);
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TrigonalNemConfig {
     /// Transport approximation (`TransportSp3` or `DiffusionP1`).

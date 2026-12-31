@@ -16,20 +16,20 @@ use atome_kernel::cast::usize_to_f64;
 
 use crate::context::GpuArch;
 
-// - structures section                                                               - //
+// - peak spec section                                                                - //
 
-/// Hardware peak memory bandwidth `[GB/s]` and roadmap M10/M8c performance gate thresholds.
+/// Hardware peak memory bandwidth `[GB/s]` and full-core performance gate thresholds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GpuPeakSpec {
     /// Theoretical peak device memory bandwidth `[GB/s]`.
     pub peak_bw_gbps: f64,
     /// Provenance of [`Self::peak_bw_gbps`] (`"known_table"`, `"cuda_driver_attr"`, or `"fallback_default"`).
     pub bw_source: &'static str,
-    /// M10 Feat 4 limit for full-core `220,560 x 33G` `SP3` steady state `[s]`.
+    /// Target wall-time limit for full-core `220,560 x 33G` `SP3` steady state `[s]`.
     pub m10_sp3_33g_limit_s: f64,
-    /// M10 Feat 4 resident single-core VRAM budget `[MiB]` (`<= 6 GiB`).
+    /// Resident single-core VRAM budget `[MiB]` (`<= 6 GiB`).
     pub m10_vram_limit_mib: f64,
-    /// M8c sustained memory bandwidth efficiency target `[%]`.
+    /// Sustained memory bandwidth efficiency target `[%]`.
     pub m8c_bw_eff_target_pct: f64,
 }
 
@@ -46,9 +46,19 @@ impl Default for GpuPeakSpec {
     }
 }
 
-// - functions section                                                                - //
+// - peak spec lookup section                                                         - //
 
 /// Looks up theoretical peak memory bandwidth `[GB/s]` for known NVIDIA datacenter/workstation GPUs.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::{GpuArch, lookup_known_peak_bw_gbps};
+///
+/// assert_eq!(lookup_known_peak_bw_gbps("NVIDIA H100 SXM", GpuArch::HOPPER), Some(3350.0));
+/// assert_eq!(lookup_known_peak_bw_gbps("NVIDIA L4", GpuArch { major: 8, minor: 9 }), Some(300.0));
+/// assert_eq!(lookup_known_peak_bw_gbps("Unknown GPU", GpuArch { major: 7, minor: 0 }), None);
+/// ```
 #[must_use]
 pub fn lookup_known_peak_bw_gbps(name: &str, arch: GpuArch) -> Option<f64> {
     let lower = name.to_ascii_lowercase();
@@ -87,7 +97,7 @@ pub fn lookup_known_peak_bw_gbps(name: &str, arch: GpuArch) -> Option<f64> {
     None
 }
 
-// - structures section                                                               - //
+// - timing stats section                                                             - //
 
 /// Summary distribution statistics across repeated CUDA-Event timing samples `[ms]`.
 #[derive(Clone, Debug, PartialEq)]
@@ -106,9 +116,21 @@ pub struct TimingStats {
     pub mean_ms: f64,
 }
 
-// - functions section                                                                - //
+// - timing computation section                                                       - //
 
 /// Computes sorted order statistics across finite non-negative sample durations `[ms]`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::compute_timing_stats;
+///
+/// let stats = compute_timing_stats(&[4.0, 1.0, 3.0, 2.0, 5.0])?;
+/// assert_eq!(stats.iters, 5);
+/// assert_eq!((stats.min_ms, stats.median_ms, stats.max_ms), (1.0, 3.0, 5.0));
+/// assert!(compute_timing_stats(&[]).is_err());
+/// # Ok::<(), atome_cuda::CudaError>(())
+/// ```
 ///
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] if `samples_ms` is empty or contains non-finite values.
@@ -146,7 +168,7 @@ pub fn compute_timing_stats(samples_ms: &[f64]) -> Result<TimingStats, CudaError
     })
 }
 
-// - structures section                                                               - //
+// - benchmark rows section                                                           - //
 
 /// Single micro-kernel or stage row written to `gpu_micro_bench.csv`.
 #[derive(Clone, Debug, PartialEq)]
@@ -155,7 +177,7 @@ pub struct GpuKernelBenchRow {
     pub kernel: String,
     /// Problem scale descriptor (e.g. `220560cells`).
     pub scale: String,
-    /// Replica batch size (`1` for M8b single-core, `<= 64` for M8c).
+    /// Replica batch size (`1` for single-core execution, `<= 64` for batched BEPU/sweeps).
     pub batch_size: usize,
     /// CUDA-Event duration statistics `[ms]`.
     pub stats: TimingStats,
@@ -302,7 +324,7 @@ pub struct PrecondAblationRow {
     pub dk_vs_f64_pcm: f64,
 }
 
-// - functions section                                                                - //
+// - stage breakdown section                                                          - //
 
 /// Converts [`GpuCmfdStageProfile`] into ordered [`GpuStageBreakdownRow`] entries summing to `100%`.
 #[must_use]
@@ -384,7 +406,7 @@ pub fn stage_rows_from_fullcore_33g(
     ]
 }
 
-// - structures section                                                               - //
+// - comparison rows section                                                          - //
 
 /// Baseline-vs-current comparison row computed for `--compare <baseline_dir>`.
 #[derive(Clone, Debug, PartialEq)]
@@ -407,7 +429,7 @@ pub struct GpuBenchCompareRow {
     pub delta_vram_mib: f64,
 }
 
-// - functions section                                                                - //
+// - csv formatting section                                                           - //
 
 /// Computes per-kernel diffs between `baseline` and `current` micro-benchmark runs.
 #[must_use]
@@ -693,7 +715,7 @@ pub fn format_gpu_bench_summary(
     );
     let _ = writeln!(
         out,
-        "Device: {device_label} | Peak BW: {:.1} GB/s ({}) | Gates: M10_33G <= {:.2}s, VRAM <= {:.0} MiB, M8c >= {:.0}% BW",
+        "Device: {device_label} | Peak BW: {:.1} GB/s ({}) | Gates: 33G <= {:.2}s, VRAM <= {:.0} MiB, BW >= {:.0}% peak",
         spec.peak_bw_gbps,
         spec.bw_source,
         spec.m10_sp3_33g_limit_s,
@@ -841,22 +863,22 @@ where
     }
     stream
         .synchronize()
-        .map_err(|e| CudaError::InvalidInput(format!("bench warmup sync: {e:?}")))?;
+        .map_err(|e| CudaError::Device(format!("bench warmup sync: {e:?}")))?;
     let mut out = Vec::with_capacity(iters);
     for _ in 0..iters {
         let ev_start = stream
             .record_event(Some(cudarc::driver::sys::CUevent_flags::CU_EVENT_DEFAULT))
-            .map_err(|e| CudaError::InvalidInput(format!("bench record start: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench record start: {e:?}")))?;
         f()?;
         let ev_end = stream
             .record_event(Some(cudarc::driver::sys::CUevent_flags::CU_EVENT_DEFAULT))
-            .map_err(|e| CudaError::InvalidInput(format!("bench record end: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench record end: {e:?}")))?;
         ev_end
             .synchronize()
-            .map_err(|e| CudaError::InvalidInput(format!("bench sync end: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench sync end: {e:?}")))?;
         let ms = ev_start
             .elapsed_ms(&ev_end)
-            .map_err(|e| CudaError::InvalidInput(format!("bench elapsed_ms: {e:?}")))?;
+            .map_err(|e| CudaError::Device(format!("bench elapsed_ms: {e:?}")))?;
         out.push(f64::from(ms));
     }
     Ok(out)

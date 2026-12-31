@@ -62,7 +62,7 @@ const SYMBOLIC_CACHE_LEN: usize = 4;
 /// Panel width of the blocked dense partial Cholesky.
 const PANEL_NB: usize = 8;
 
-// - functions section                                                                - //
+// - layout error helpers section                                                     - //
 
 /// Wraps a message into a nested-dissection `NeutronicsError::InvalidInput`.
 fn layout_err(msg: &str) -> NeutronicsError {
@@ -111,9 +111,9 @@ fn separator_level(offs: &[usize], n: usize) -> usize {
     best.map_or_else(|| (n_lev / 2).clamp(1, n_lev - 2), |b| b.2)
 }
 
-// - structures section                                                               - //
+// - dissection state section                                                         - //
 
-/// Recursive nested dissection state (membership / visit tags avoid per-call allocations).
+/// Recursive nested dissection state (membership / visit tags and BFS scratch avoid per-call allocations).
 struct Dissection<'g> {
     ptr: &'g [usize],
     nbrs: &'g [usize],
@@ -121,6 +121,8 @@ struct Dissection<'g> {
     seen: Vec<u32>,
     member_tag: u32,
     seen_tag: u32,
+    bfs_nodes: Vec<usize>,
+    bfs_offs: Vec<usize>,
     order: Vec<usize>,
     sn_sizes: Vec<usize>,
     parent: Vec<usize>,
@@ -128,7 +130,7 @@ struct Dissection<'g> {
 
 impl<'g> Dissection<'g> {
     // constructors
-    /// Allocates empty visit/membership tag buffers for an `nc`-cell adjacency graph.
+    /// Allocates empty visit/membership tag and BFS scratch buffers for an `nc`-cell adjacency graph.
     fn new(nc: usize, ptr: &'g [usize], nbrs: &'g [usize]) -> Self {
         Self {
             ptr,
@@ -137,6 +139,8 @@ impl<'g> Dissection<'g> {
             seen: vec![0; nc],
             member_tag: 0,
             seen_tag: 0,
+            bfs_nodes: Vec::with_capacity(nc),
+            bfs_offs: Vec::with_capacity(64),
             order: Vec::with_capacity(nc),
             sn_sizes: Vec::new(),
             parent: Vec::new(),
@@ -176,56 +180,63 @@ impl<'g> Dissection<'g> {
         self.parent.len() - 1
     }
 
-    /// Breadth-first level structure of the member set `tag` from `root`: visiting order and level
-    /// offsets (`levels = offs.len() - 1`).
-    fn bfs(&mut self, root: usize, tag: u32) -> (Vec<usize>, Vec<usize>) {
+    /// Populates reusable `self.bfs_nodes` and `self.bfs_offs` with the breadth-first level
+    /// structure of the member set `tag` from `root` (`levels = bfs_offs.len() - 1`).
+    fn bfs_into(&mut self, root: usize, tag: u32) {
         let (ptr, nbrs) = (self.ptr, self.nbrs);
         let stag = self.next_seen_tag();
-        let mut nodes = vec![root];
+        self.bfs_nodes.clear();
+        self.bfs_nodes.push(root);
         self.seen[root] = stag;
-        let mut offs = vec![0, 1];
+        self.bfs_offs.clear();
+        self.bfs_offs.push(0);
+        self.bfs_offs.push(1);
         loop {
-            let (lo, hi) = (offs[offs.len() - 2], offs[offs.len() - 1]);
+            let n_offs = self.bfs_offs.len();
+            let (lo, hi) = (self.bfs_offs[n_offs - 2], self.bfs_offs[n_offs - 1]);
             for idx in lo..hi {
-                let v = nodes[idx];
+                let v = self.bfs_nodes[idx];
                 for &w in &nbrs[ptr[v]..ptr[v + 1]] {
                     if self.member[w] == tag && self.seen[w] != stag {
                         self.seen[w] = stag;
-                        nodes.push(w);
+                        self.bfs_nodes.push(w);
                     }
                 }
             }
-            if nodes.len() == hi {
-                return (nodes, offs);
+            if self.bfs_nodes.len() == hi {
+                return;
             }
-            offs.push(nodes.len());
+            self.bfs_offs.push(self.bfs_nodes.len());
         }
     }
 
-    /// Connected components of the member set `tag` restricted to `nodes`.
-    fn components(&mut self, nodes: &[usize], tag: u32) -> Vec<Vec<usize>> {
+    /// Connected components of the member set `tag` restricted to `nodes`, returned as flat
+    /// CSR `(comp_offs, comp_nodes)` where component `c` is `comp_nodes[comp_offs[c]..comp_offs[c+1]]`.
+    fn components(&mut self, nodes: &[usize], tag: u32) -> (Vec<usize>, Vec<usize>) {
         let (ptr, nbrs) = (self.ptr, self.nbrs);
         let stag = self.next_seen_tag();
-        let mut comps = Vec::new();
+        let mut comp_offs = Vec::with_capacity(4);
+        let mut comp_nodes = Vec::with_capacity(nodes.len());
+        comp_offs.push(0);
         for &s in nodes {
             if self.seen[s] == stag {
                 continue;
             }
             self.seen[s] = stag;
-            let mut comp = vec![s];
-            let mut head = 0;
-            while let Some(&v) = comp.get(head) {
+            let mut head = comp_nodes.len();
+            comp_nodes.push(s);
+            while let Some(&v) = comp_nodes.get(head) {
                 head += 1;
                 for &w in &nbrs[ptr[v]..ptr[v + 1]] {
                     if self.member[w] == tag && self.seen[w] != stag {
                         self.seen[w] = stag;
-                        comp.push(w);
+                        comp_nodes.push(w);
                     }
                 }
             }
-            comps.push(comp);
+            comp_offs.push(comp_nodes.len());
         }
-        comps
+        (comp_offs, comp_nodes)
     }
 
     /// George-Liu pseudo-peripheral node of the member set `tag`, starting from `seed`.
@@ -233,9 +244,10 @@ impl<'g> Dissection<'g> {
         let mut root = seed;
         let mut ecc = 0_usize;
         for _ in 0..8 {
-            let (nodes, offs) = self.bfs(root, tag);
-            let depth = offs.len() - 2;
-            let cand = nodes[offs[offs.len() - 2]..]
+            self.bfs_into(root, tag);
+            let depth = self.bfs_offs.len() - 2;
+            let last_lo = self.bfs_offs[self.bfs_offs.len() - 2];
+            let cand = self.bfs_nodes[last_lo..]
                 .iter()
                 .copied()
                 .min_by_key(|&v| (self.degree(v), v))
@@ -258,11 +270,14 @@ impl<'g> Dissection<'g> {
         for &v in nodes {
             self.member[v] = tag;
         }
-        let comps = self.components(nodes, tag);
-        comps
-            .into_iter()
-            .map(|c| self.dissect_connected(&c))
-            .collect()
+        let (comp_offs, comp_nodes) = self.components(nodes, tag);
+        let n_comps = comp_offs.len() - 1;
+        let mut tops = Vec::with_capacity(n_comps);
+        for c in 0..n_comps {
+            let slice = &comp_nodes[comp_offs[c]..comp_offs[c + 1]];
+            tops.push(self.dissect_connected(slice));
+        }
+        tops
     }
 
     /// Dissects a connected subdomain; returns its top supernode.
@@ -279,15 +294,19 @@ impl<'g> Dissection<'g> {
             return self.emit(nodes);
         };
         let root = self.pseudo_peripheral(seed, tag);
-        let (bfs_nodes, offs) = self.bfs(root, tag);
-        if offs.len() - 1 < 3 {
-            return self.emit(&bfs_nodes);
+        self.bfs_into(root, tag);
+        if self.bfs_offs.len() - 1 < 3 {
+            self.order.extend_from_slice(&self.bfs_nodes);
+            self.sn_sizes.push(self.bfs_nodes.len());
+            self.parent.push(NO_PARENT);
+            return self.parent.len() - 1;
         }
-        let k = separator_level(&offs, nodes.len());
-        let sep = bfs_nodes[offs[k]..offs[k + 1]].to_vec();
+        let k = separator_level(&self.bfs_offs, nodes.len());
+        let (sep_lo, sep_hi) = (self.bfs_offs[k], self.bfs_offs[k + 1]);
+        let sep = self.bfs_nodes[sep_lo..sep_hi].to_vec();
         let mut rest = Vec::with_capacity(nodes.len() - sep.len());
-        rest.extend_from_slice(&bfs_nodes[..offs[k]]);
-        rest.extend_from_slice(&bfs_nodes[offs[k + 1]..]);
+        rest.extend_from_slice(&self.bfs_nodes[..sep_lo]);
+        rest.extend_from_slice(&self.bfs_nodes[sep_hi..]);
         let tops = self.dissect(&rest);
         let id = self.emit(&sep);
         for t in tops {
@@ -297,7 +316,7 @@ impl<'g> Dissection<'g> {
     }
 }
 
-// - functions section                                                                - //
+// - elimination tree helpers section                                                 - //
 
 /// Children lists `(child_ptr, children)` of a postordered forest, children in increasing order.
 fn children_lists(parent: &[usize]) -> Result<(Vec<usize>, Vec<usize>), NeutronicsError> {
@@ -440,7 +459,7 @@ fn parent_positions(
     Ok(pos)
 }
 
-// - structures section                                                               - //
+// - cost estimation section                                                          - //
 
 /// Per-supernode cost bookkeeping of the analysis.
 struct Costs {
@@ -638,7 +657,7 @@ impl NdSymbolic {
     }
 }
 
-// - functions section                                                                - //
+// - symbolic cache section                                                           - //
 
 /// Process-wide MRU cache of up to [`SYMBOLIC_CACHE_LEN`] pattern analyses.
 fn symbolic_cache() -> &'static Mutex<Vec<Arc<NdSymbolic>>> {
@@ -671,7 +690,7 @@ fn front_position(cell: usize, a: usize, b: usize, rows: &[u32]) -> Option<usize
     rows.binary_search(&c32).ok().map(|i| b - a + i)
 }
 
-// - structures section                                                               - //
+// - split front section                                                              - //
 
 /// A supernode's front split in place: the leading `kk` columns live in its panel `p`
 /// (column-major, leading dimension `m`), the trailing `mu = m - kk` columns in the update
@@ -698,7 +717,7 @@ impl SplitFront<'_> {
     }
 }
 
-// - functions section                                                                - //
+// - front assembly section                                                           - //
 
 /// Adds the matrix columns `a..b` (lower triangle, new numbering) into the front's panel.
 fn assemble_matrix_columns(
@@ -856,7 +875,7 @@ fn partial_cholesky(front: &mut SplitFront<'_>) -> bool {
 /// `panels`, returning their slices and the remainder.
 type SubtreeSplit<'p> = (Vec<&'p mut [f64]>, &'p mut [f64]);
 
-// - functions section                                                                - //
+// - subtree split helpers section                                                    - //
 
 /// Splits the contiguous postorder panel slices for the subtrees rooted at `tops`.
 fn split_subtrees<'p>(
@@ -990,7 +1009,7 @@ fn dot2(a: &[f64], b: &[f64], x: &[f64]) -> (f64, f64) {
     (ra, rb)
 }
 
-// - structures section                                                               - //
+// - block cholesky solver section                                                    - //
 
 /// Exact nested-dissection multifrontal 2x2 block Cholesky factor `P A P^T = L L^T`.
 ///
@@ -1328,7 +1347,7 @@ pub(crate) enum ExactFactor {
     Nd(BlockNdCholesky),
 }
 
-// - functions section                                                                - //
+// - exact factor factory section                                                     - //
 
 /// Builds the exact factor for `mat`: nested dissection where its cached pattern analysis
 /// predicts a clearly cheaper admissible factor, otherwise the envelope factor; `Ok(None)` when

@@ -5,9 +5,15 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   rust-and-proofs:
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -24,10 +30,15 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-core
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - name: Install system HDF5 and C++20 compiler (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config g++ clang
+        run: sudo apt-get update && sudo apt-get install -y libhdf5-dev hdf5-tools pkg-config g++ clang
       - name: Install pinned clang-format 23.1.0 (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -62,79 +73,97 @@ jobs:
         run: make package-check
 
   rocq-replay:
-    name: Rocq 9.3.1 / Flocq / Interval Replay & Switch-Lock Audit
+    name: Rocq 9.3.1 / Flocq 4.2.2 / Interval Replay & Switch-Lock Audit
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/atome-project/rocq:9.3.1
+    env:
+      ATOME_REQUIRE_ROCQ: "1"
     steps:
       - uses: actions/checkout@v6
-      - name: Set up opam
-        uses: ocaml/setup-ocaml@v3
-        with:
-          opam-pin: false
-          ocaml-compiler: 5.3.0
-      - name: Install system dependencies for Rocq/Flocq opam depexts
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgmp-dev pkg-config clang
-      - name: Check Rocq opam switch cache
-        id: check-rocq-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: _opam
-          key: rocq-opam-${{ runner.os }}-5.3.0-${{ hashFiles('rocq/atome-rocq.opam.switch') }}
-          lookup-only: true
-      - name: Clear base _opam before restoring full Rocq switch cache
-        if: steps.check-rocq-cache.outputs.cache-hit == 'true'
-        run: rm -rf _opam
-      - name: Cache installed Rocq/Flocq/Interval opam switch
-        id: cache-rocq
-        uses: actions/cache@v5
-        with:
-          path: _opam
-          key: rocq-opam-${{ runner.os }}-5.3.0-${{ hashFiles('rocq/atome-rocq.opam.switch') }}
-      - name: Install exact versions parsed from rocq/atome-rocq.opam.switch
-        if: steps.cache-rocq.outputs.cache-hit != 'true'
+      - name: Verify locked switch, build Rocq proofs & audit 73 headline theorems
         run: |
-          opam repo add --all-switches --set-default coq-released https://rocq-prover.org/opam/released
-          PKGS="$(python3 - <<'PY'
-          import pathlib, re
-          text = pathlib.Path("rocq/atome-rocq.opam.switch").read_text(encoding="utf-8")
-          block = re.search(r"installed:\s*\[(.*?)\]", text, flags=re.DOTALL).group(1)
-          tracked = {
-              "rocq-core", "rocq-runtime", "rocq-prover", "rocq-stdlib",
-              "coq-flocq", "coq-interval", "coq-coquelicot",
-              "rocq-mathcomp-ssreflect", "rocq-bignums", "dune",
-          }
-          out = []
-          for tok in re.findall(r'"([^"]+)"', block):
-              name, ver = tok.split(".", 1)
-              if name in tracked:
-                  out.append(f"{name}.{ver}")
-          print(" ".join(sorted(out)))
-          PY
-          )"
-          echo "Installing locked packages: ${PKGS}"
-          opam install --yes --jobs="$(nproc)" ${PKGS}
-      - name: Verify installed opam versions match rocq/atome-rocq.opam.switch
-        run: opam exec -- make check-rocq-switch
-      - name: Build Rocq proofs out-of-tree (Dune) & audit 48 headline theorems
-        run: |
-          opam exec -- make rocq
+          make check-rocq-switch
+          make rocq
           make check-axioms-strict
-          opam exec -- make check-assumptions
+          make check-assumptions
+          make check-bridge-map
+
+  # Drop sibling [patch.crates-io] fallback after atome-core publishes to crates.io.
+  creusot-replay:
+    name: Creusot 0.16 / Why3 Replay (140 + 24 proved, 0/0 warnings)
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/atome-project/creusot-why3:0.16
+    env:
+      ATOME_REQUIRE_CREUSOT: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-core
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
+          path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
+      - name: Patch sibling atome-core crates for pre-publish CI
+        run: |
+          mkdir -p .cargo
+          cat > .cargo/config.toml <<EOF
+          [patch.crates-io]
+          atome-kernel = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-kernel" }
+          atome-mesh = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-mesh" }
+          atome-uq = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-uq" }
+          atome-viz = { path = "${GITHUB_WORKSPACE}/atome-core/crates/atome-viz" }
+          EOF
+      - working-directory: atome-nuclear
+        run: |
+          cargo creusot --replay -j 2 -p atome-nuclear-kernel || cargo creusot -j 2 -p atome-nuclear-kernel
+          make check-creusot-warnings
+          make layer2
+
+  faial-drf:
+    name: Faial Static DRF Verification (6/6 core .cu + 11/11 static hygiene)
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/atome-project/faial-drf:2026.12
+    env:
+      ATOME_REQUIRE_FAIAL: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - run: ./scripts/check_faial_drf.sh
 
   opgraph-and-export:
     name: MoxKCoeffs Freshness & ExprDag Op-Graph (Layer 3)
     runs-on: ubuntu-latest
     env:
       RUSTUP_TOOLCHAIN: stable
+      ATOME_REQUIRE_CXX: "1"
     steps:
       - uses: actions/checkout@v6
+        with:
+          path: atome-nuclear
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - name: Install clang++ (C++20)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang
       - name: Verify MoxKCoeffs.v freshness (standalone SHA-256 check)
+        working-directory: atome-nuclear
         run: make export-mox-k-check
+      - name: Verify opgraph Flocq export freshness
+        working-directory: atome-nuclear
+        run: make export-opgraph-flocq-check
       - name: Clippy & symbolic ExprDag op-graph equivalence on live CUDA kernels
+        working-directory: atome-nuclear
         run: make opgraph
 
   hygiene:
@@ -148,7 +177,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-core
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cargo-deny
       - uses: taiki-e/install-action@cargo-machete
@@ -165,6 +199,10 @@ jobs:
       - working-directory: atome-nuclear
         run: shellcheck -S error scripts/*.sh
       - working-directory: atome-nuclear
+        run: ./scripts/check_trusted_count.sh
+      - working-directory: atome-nuclear
+        run: ./scripts/check_status_claims.sh
+      - working-directory: atome-nuclear
         run: make deny
       - working-directory: atome-nuclear
         run: make machete
@@ -180,7 +218,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-core
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -211,8 +254,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-core
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-core
-      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
+      - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev hdf5-tools pkg-config
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: llvm-tools-preview
@@ -243,7 +291,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-core
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
       - uses: dtolnay/rust-toolchain@1.89.0
       - uses: Swatinem/rust-cache@v2
@@ -263,7 +316,7 @@ jobs:
         run: cargo check --workspace --all-targets --locked
 
   kani-verify:
-    name: Kani 0.68.0 Bounded Model Checking (28 + 3 harnesses)
+    name: Kani 0.68.0 Bounded Model Checking (50 + 3 harnesses)
     runs-on: ubuntu-latest
     env:
       KANI_VERSION: 0.68.0
@@ -275,7 +328,12 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: atome-project/atome-core
+          ref: ${{ github.ref_name == 'dev/0.2.0' && 'dev/0.2.0' || 'main' }}
           path: atome-core
+      - uses: actions/checkout@v6
+        with:
+          repository: atome-project/atome-mc
+          path: atome-mc
       - run: sudo apt-get update && sudo apt-get install -y libhdf5-dev pkg-config
       - uses: dtolnay/rust-toolchain@stable
       - name: Cache Kani verifier and CBMC bundle
@@ -308,18 +366,19 @@ jobs:
         working-directory: atome-nuclear/layer2_rust
         run: cargo +stable kani --workspace --output-format terse
 
-  # Single required aggregator check for branch protection. (Creusot Why3 replay runs
-  # locally via `make creusot` / `make layer2` until the shared GHCR image is published.)
+  # Single required aggregator check for branch protection.
   ci-gate:
     name: Required CI Gate
     if: always()
-    needs: [rust-and-proofs, rocq-replay, opgraph-and-export, hygiene, feature-powerset, asan-io, msrv, kani-verify]
+    needs: [rust-and-proofs, rocq-replay, creusot-replay, faial-drf, opgraph-and-export, hygiene, feature-powerset, asan-io, msrv, kani-verify]
     runs-on: ubuntu-latest
     steps:
       - name: Require all CI jobs to succeed
         run: |
           echo "rust-and-proofs=${{ needs.rust-and-proofs.result }}"
           echo "rocq-replay=${{ needs.rocq-replay.result }}"
+          echo "creusot-replay=${{ needs.creusot-replay.result }}"
+          echo "faial-drf=${{ needs.faial-drf.result }}"
           echo "opgraph-and-export=${{ needs.opgraph-and-export.result }}"
           echo "hygiene=${{ needs.hygiene.result }}"
           echo "feature-powerset=${{ needs.feature-powerset.result }}"
@@ -328,6 +387,8 @@ jobs:
           echo "kani-verify=${{ needs.kani-verify.result }}"
           test "${{ needs.rust-and-proofs.result }}" = "success"
           test "${{ needs.rocq-replay.result }}" = "success"
+          test "${{ needs.creusot-replay.result }}" = "success"
+          test "${{ needs.faial-drf.result }}" = "success"
           test "${{ needs.opgraph-and-export.result }}" = "success"
           test "${{ needs.hygiene.result }}" = "success"
           test "${{ needs.feature-powerset.result }}" = "success"

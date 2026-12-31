@@ -1,0 +1,27 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 269 0 269 56 *)
+
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span smoc_rays = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 264 11 264 65
+let%span smoc_rays'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 266 4 266 27
+
+use int.ComputerDivision
+use int.Int
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+constant i : int
+
+constant n_azim : int
+
+function moc_angle_partner_involution [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 269 0 269 56] (i: int) (n_azim: int) : ()
+
+goal vc_moc_angle_partner_involution: ([%#smoc_rays] ge_log_Int n_azim 2
+    /\ ComputerDivision.mod n_azim 2 = 0 /\ 0 <= i /\ i < n_azim)
+  -> ([@stop_split] [@expl:moc_angle_partner_involution ensures] [%#smoc_rays'0] let p = n_azim - 1 - i in 0 <= p
+  /\ p < n_azim /\ p <> i /\ n_azim - 1 - p = i)

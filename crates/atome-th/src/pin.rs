@@ -51,6 +51,18 @@ impl MoxKCacheKey {
 }
 
 /// Fuel pin radial geometry specification (`[R_in, R_fo] U [R_ci, R_co]`).
+///
+/// # Examples
+///
+/// ```
+/// use atome_th::{PinGeometry, RadialMesh};
+///
+/// let geom = PinGeometry::sfr_mox_pin(8, 2);
+/// let mesh = RadialMesh::try_new(geom)?;
+/// assert_eq!(mesh.dr.len(), 10);
+/// assert!(mesh.area_fuel > 0.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PinGeometry {
     /// Central void radius `R_in` `[m]` (`0.0` for solid blanket pins; `> 0.0` for annular MOX).
@@ -390,8 +402,7 @@ struct PinStepScratch {
 // - enumerations section                                                             - //
 
 /// Pin-constant MOX thermal conductivity evaluator hoisted once per pin solve
-/// (`toward-m10.md` §3.2 E bit-exact `MoxKPin` by default, or opt-in §3.5 Chebyshev table
-/// when `ATOME_MOX_K_CHEBYSHEV=1`).
+/// (bit-exact `MoxKPin` by default, or opt-in Chebyshev table via `PinSolverConfig::use_mox_k_chebyshev`).
 enum PreparedFuelK<'a> {
     Override(f64),
     Exact {
@@ -468,6 +479,7 @@ impl<'a> PreparedFuelK<'a> {
 // - functions section                                                                - //
 
 /// Largest temperature update and hottest new temperature of one Picard iteration.
+#[inline]
 fn picard_update_norms(t_cur: &[f64], t_next: &[f64]) -> (f64, f64) {
     t_cur
         .iter()
@@ -478,8 +490,9 @@ fn picard_update_norms(t_cur: &[f64], t_next: &[f64]) -> (f64, f64) {
 }
 
 /// Temperature at which the fuel properties are evaluated: `t` itself, or, when the melt alarm is
-/// off (M8c BEPU replicas), `t` held at the correlations' 3,100 K limit, so a replica past the
+/// off (BEPU replicas), `t` held at the correlations' 3,100 K limit, so a replica past the
 /// solidus still completes and reports its (negative) margin to melting.
+#[inline]
 fn fuel_property_t(t: f64, config: &PinSolverConfig) -> f64 {
     if config.check_melt {
         t
@@ -489,6 +502,7 @@ fn fuel_property_t(t: f64, config: &PinSolverConfig) -> f64 {
 }
 
 /// Series cladding-to-coolant conductance `G_conv` of the outer shell `[W/(m*K)]`.
+#[inline]
 fn conv_conductance(mesh: &RadialMesh, h_conv_w_m2k: f64, k_last: f64) -> f64 {
     let nr = mesh.geom.n_radial();
     (2.0 * std::f64::consts::PI * mesh.geom.r_co_m * h_conv_w_m2k)
@@ -669,6 +683,31 @@ fn summarize_pin_solution(
 }
 
 /// Solves steady-state 1D radial conduction for a uniform fuel volumetric power density `q_fuel_w_m3`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_th::{
+///     Clad316TiSpec, GapModel, MoxFuelSpec, PinGeometry, PinSolverConfig, RadialMesh,
+///     solve_pin_steady,
+/// };
+///
+/// let geom = PinGeometry::sfr_mox_pin(8, 2);
+/// let mesh = RadialMesh::try_new(geom)?;
+/// let sol = solve_pin_steady(
+///     &mesh,
+///     8.0e8,
+///     750.0,
+///     6.0e4,
+///     None,
+///     &MoxFuelSpec::oxide_sfr_inner(),
+///     &Clad316TiSpec::default(),
+///     &GapModel::Constant(8_000.0),
+///     &PinSolverConfig::default(),
+/// )?;
+/// assert!(sol.t_fuel_max_k > sol.t_eff_k && sol.t_eff_k > sol.t_clad_avg_k);
+/// # Ok::<(), atome_th::ThError>(())
+/// ```
 ///
 /// # Errors
 /// Returns `ThError::InvalidInput`, `ThError::MeltAlarm`, or `ThError::NonConverged` on invalid input,

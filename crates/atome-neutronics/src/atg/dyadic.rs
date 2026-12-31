@@ -296,6 +296,16 @@ pub fn ozaki_gemm_packed_cpu_ref(
 
 /// Block-exponent dyadic lattice quantization onto `2^(-b_bits) * Z`.
 /// Returns `(quantized, rel_l2_error)`.
+///
+/// # Examples
+///
+/// ```
+/// use atome_neutronics::quantize_dyadic;
+///
+/// let (q, rel_err) = quantize_dyadic(&[1.0, 0.5, -0.25], 16);
+/// assert_eq!(q, vec![1.0, 0.5, -0.25]);
+/// assert!(rel_err <= 1.0e-12);
+/// ```
 #[must_use]
 pub fn quantize_dyadic(vals: &[f64], b_bits: u32) -> (Vec<f64>, f64) {
     let max_abs = vals.iter().map(|x| x.abs()).fold(0.0_f64, f64::max);

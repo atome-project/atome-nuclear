@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 //! Creusot-verified subchannel flat-SoA indexing, `i32` CSR graph bounds, GPU grid launch math,
-//! and Cheng–Todreas wire-wrap mixing closure (`C29`, Milestone 8a/8b).
+//! and Cheng–Todreas wire-wrap mixing closure (contract `C29`).
 //!
 //! Covers:
 //! 1. Flat 3D subchannel `SoA` indexing `(sa, sc, iz) <-> (sa * n_sub + sc) * n_axial + iz`;

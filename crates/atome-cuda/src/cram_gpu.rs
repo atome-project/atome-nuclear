@@ -4,7 +4,9 @@
 //! within the `<= 300 MiB` VRAM cap (`<= 2,048` burnup zones per launch).
 
 use crate::CudaError;
+#[cfg(any(feature = "cuda", test))]
 use atome_kernel::launch::{checked_extent2, i32_count};
+#[cfg(any(feature = "cuda", test))]
 use atome_nuclear_kernel::subchannel::validate_pin_subchannel_map_i32;
 
 // - constants section                                                                - //
@@ -52,7 +54,8 @@ pub fn cram_chunk_zones(n_rows: usize, n_zones: usize) -> Result<usize, CudaErro
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] if `n_rows == 0`, `m_sub == 0`, counts overflow `i32`, or
 /// `(row_ptr, col_idx)` fails Creusot-verified CSR bounds checks.
-pub fn validate_cram_csr_inputs(
+#[cfg(any(feature = "cuda", test))]
+fn validate_cram_csr_inputs(
     n_rows: usize,
     row_ptr: &[i32],
     col_idx: &[i32],
@@ -90,7 +93,8 @@ pub fn validate_cram_csr_inputs(
 /// # Errors
 /// Returns [`CudaError::InvalidInput`] on slice length mismatch or [`CudaError::NonConverged`]
 /// if any zone output contains a non-finite value.
-pub fn unpack_and_check_cram_chunk(
+#[cfg(any(feature = "cuda", test))]
+fn unpack_and_check_cram_chunk(
     n_rows: usize,
     n_init: &[&[f64]],
     out_flat: &[f64],
@@ -376,30 +380,30 @@ impl<'a> GpuCram16Engine<'a> {
             .memcpy_htod(init_flat, &mut bufs.init.slice_mut(..vec_len))
             .map_err(|e| CudaError::Device(format!("cram htod init: {e:?}")))?;
 
-        let block_x = 128_u32;
-        let grid_x = crate::kernels::checked_grid_1d(count, block_x)?;
-        let mat_stride = n_rows * n_rows;
-        crate::launch::CheckedLaunch::new(
-            stream,
+        let (func, fname, grid_x, block_x) = (
             &self.lib.cram16_batched_ipf_f64,
             "cram16_batched_ipf_f64",
-        )?
-        .int(&count_i32)
-        .int(&n_rows_i32)
-        .int(&nnz_i32)
-        .src_i32(d_row_ptr, n_rows + 1)
-        .src_i32(d_col_idx, nnz)
-        .src_f64(&bufs.vals, vals_len)
-        .src_f64(&bufs.dt, count)
-        .int(&m_sub_i32)
-        .int(&clamp_i32)
-        .src_f64(&bufs.init, vec_len)
-        .dst_f64(&mut bufs.out, vec_len)
-        .dst_f64(&mut bufs.work_re, count * mat_stride)
-        .dst_f64(&mut bufs.work_im, count * mat_stride)
-        .dst_f64(&mut bufs.rhs_re, vec_len)
-        .dst_f64(&mut bufs.rhs_im, vec_len)
-        .launch(grid_x, block_x)?;
+            crate::kernels::checked_grid_1d(count, 32)?,
+            32_u32,
+        );
+        let mat_stride = n_rows * n_rows;
+        crate::launch::CheckedLaunch::new(stream, func, fname)?
+            .int(&count_i32)
+            .int(&n_rows_i32)
+            .int(&nnz_i32)
+            .src_i32(d_row_ptr, n_rows + 1)
+            .src_i32(d_col_idx, nnz)
+            .src_f64(&bufs.vals, vals_len)
+            .src_f64(&bufs.dt, count)
+            .int(&m_sub_i32)
+            .int(&clamp_i32)
+            .src_f64(&bufs.init, vec_len)
+            .dst_f64(&mut bufs.out, vec_len)
+            .dst_f64(&mut bufs.work_re, count * mat_stride)
+            .dst_f64(&mut bufs.work_im, count * mat_stride)
+            .dst_f64(&mut bufs.rhs_re, vec_len)
+            .dst_f64(&mut bufs.rhs_im, vec_len)
+            .launch(grid_x, block_x)?;
         stream
             .memcpy_dtoh(&bufs.out.slice(..vec_len), &mut out_flat[..vec_len])
             .map_err(|e| CudaError::Device(format!("cram dtoh out: {e:?}")))?;
@@ -489,28 +493,29 @@ impl<'a> GpuCram16Engine<'a> {
                 let c = rem.min(chunk_max);
                 let c_i32 = i32_count(c)
                     .ok_or_else(|| CudaError::InvalidInput("chunk count".into()))?;
-                let grid_x = crate::kernels::checked_grid_1d(c, 128)?;
-                crate::launch::CheckedLaunch::new(
-                    &stream,
+                let (func, fname, grid_x, block_x) = (
                     &self.lib.cram16_batched_ipf_f64,
                     "cram16_batched_ipf_f64",
-                )?
-                .int(&c_i32)
-                .int(&n_rows_i32)
-                .int(&nnz_i32)
-                .src_i32(&d_rp, n_rows + 1)
-                .src_i32(&d_ci, nnz)
-                .src_f64(&bufs.vals, c * nnz)
-                .src_f64(&bufs.dt, c)
-                .int(&m_sub_i32)
-                .int(&clamp_i32)
-                .src_f64(&bufs.init, c * n_rows)
-                .dst_f64(&mut bufs.out, c * n_rows)
-                .dst_f64(&mut bufs.work_re, c * mat_stride)
-                .dst_f64(&mut bufs.work_im, c * mat_stride)
-                .dst_f64(&mut bufs.rhs_re, c * n_rows)
-                .dst_f64(&mut bufs.rhs_im, c * n_rows)
-                .launch(grid_x, 128)?;
+                    crate::kernels::checked_grid_1d(c, 32)?,
+                    32_u32,
+                );
+                crate::launch::CheckedLaunch::new(&stream, func, fname)?
+                    .int(&c_i32)
+                    .int(&n_rows_i32)
+                    .int(&nnz_i32)
+                    .src_i32(&d_rp, n_rows + 1)
+                    .src_i32(&d_ci, nnz)
+                    .src_f64(&bufs.vals, c * nnz)
+                    .src_f64(&bufs.dt, c)
+                    .int(&m_sub_i32)
+                    .int(&clamp_i32)
+                    .src_f64(&bufs.init, c * n_rows)
+                    .dst_f64(&mut bufs.out, c * n_rows)
+                    .dst_f64(&mut bufs.work_re, c * mat_stride)
+                    .dst_f64(&mut bufs.work_im, c * mat_stride)
+                    .dst_f64(&mut bufs.rhs_re, c * n_rows)
+                    .dst_f64(&mut bufs.rhs_im, c * n_rows)
+                    .launch(grid_x, block_x)?;
                 rem -= c;
             }
             Ok(())

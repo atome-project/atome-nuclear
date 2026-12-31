@@ -16,6 +16,7 @@ mod pcg;
 #[cfg(feature = "cuda")]
 mod resident;
 mod scatter;
+#[cfg(any(feature = "cuda", test))]
 mod shared_base;
 #[cfg(feature = "cuda")]
 mod spacetime;
@@ -30,13 +31,18 @@ use cache::{
 use pcg::{PcgByteCounters, PcgSolveParams, ScatterRhsInputs};
 #[cfg(feature = "cuda")]
 use scatter::GpuDedupScatter;
+#[cfg(feature = "cuda")]
+pub(crate) use shared_base::{
+    SharedBaseOverlay, SharedBasePertMap, build_shared_base_pert_map,
+    build_shared_base_pert_map_from_xs, extract_shared_base_overlay,
+    extract_shared_base_overlay_from_xs,
+};
 
 #[cfg(feature = "cuda")]
 pub use cache::{GpuSp3SessionCache, gpu_compact_sp3_enabled};
 pub use cache::{
     PrecondPrecision, bsr_fits_all_groups_resident,
     bsr_fits_all_groups_resident_with_precond, build_diag_inv_f32,
-    validate_reconstruct_pins_inputs, validate_sp3_csr_i32,
 };
 #[cfg(feature = "cuda")]
 pub use coarse::{GpuCoarseEigen, GpuCoarseEigenStats};
@@ -53,12 +59,7 @@ pub use resident::{
 };
 pub use scatter::{
     DedupScatterTable, MAX_DEDUP_SCATTER_BYTES, deduplicate_flat_scatter,
-    deduplicate_flat_scatter_serial, deduplicate_state_scatter,
-};
-pub use shared_base::{
-    SharedBaseOverlay, SharedBasePertMap, build_shared_base_pert_map,
-    build_shared_base_pert_map_from_xs, extract_shared_base_overlay,
-    extract_shared_base_overlay_from_xs,
+    deduplicate_state_scatter,
 };
 #[cfg(feature = "cuda")]
 pub use spacetime::GpuSpaceTimeLinear;
@@ -81,7 +82,7 @@ pub const DEVICE_COARSE_MIN_NODES: usize = 2_048;
 /// for A/B comparisons with the host-coarse sweeper path).
 #[cfg(feature = "cuda")]
 #[must_use]
-pub fn gpu_resident_cmfd_enabled() -> bool {
+pub(crate) fn gpu_resident_cmfd_enabled() -> bool {
     std::env::var("ATOME_GPU_RESIDENT").map_or(true, |v| v.trim() != "0")
 }
 
@@ -100,7 +101,7 @@ pub fn gpu_device_coarse_enabled() -> bool {
 /// same partial sums in the same order (bit for bit the same iterates).
 #[cfg(feature = "cuda")]
 #[must_use]
-pub fn gpu_pcg_fused_enabled() -> bool {
+pub(crate) fn gpu_pcg_fused_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         std::env::var("ATOME_GPU_PCG_FUSED").map_or(true, |v| v.trim() != "0")

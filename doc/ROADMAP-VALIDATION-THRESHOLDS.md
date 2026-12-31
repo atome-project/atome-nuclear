@@ -1,4 +1,4 @@
-# Validation Thresholds — `atome-core`
+# Validation Thresholds — `atome-nuclear`
 
 These are the concrete numeric pass/fail gates required before closing each milestone in [ROADMAP.md](ROADMAP.md).
 

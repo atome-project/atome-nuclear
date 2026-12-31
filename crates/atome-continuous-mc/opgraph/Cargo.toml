@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+
+
+# - package section                                                                    - #
+
+[package]
+name = "atome-continuous-mc-opgraph"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Symbolic ExprDag equivalence and mutation-kill checker for atome-continuous-mc CUDA C++20 kernels"
+
+[workspace]
+
+# - lints section                                                                      - #
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"

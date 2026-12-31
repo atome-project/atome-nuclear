@@ -36,7 +36,7 @@ const N_FIXED: usize = 9;
 /// Internal scratch slot (`F x` of the shifted product, `c b` of [`WielandtLinAlg::diff_norm`]).
 const FV: usize = 8;
 
-// - structures section                                                               - //
+// - wielandt stats section                                                           - //
 
 /// Timings and counters of one device Wielandt solve.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -104,7 +104,7 @@ fn slot_index(s: WielandtSlot) -> usize {
     }
 }
 
-// - structures section                                                               - //
+// - wielandt driver section                                                          - //
 
 /// Device backend of the generic Wielandt solve for one operator and direction.
 pub struct GpuWielandt<'a> {

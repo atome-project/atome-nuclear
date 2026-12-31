@@ -207,7 +207,7 @@ pub trait WielandtLinAlg {
     fn swap_next(&mut self);
 }
 
-// - structures section                                                               - //
+// - wielandt stats section                                                           - //
 
 /// Counters of one generic Wielandt solve.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -228,7 +228,7 @@ pub struct WielandtStats {
 
 type Slot = WielandtSlot;
 
-// - functions section                                                                - //
+// - wielandt solver section                                                          - //
 
 /// Solves the fundamental forward (`adjoint == false`) or discrete adjoint mode with the
 /// Wielandt algorithm of `cfg` on backend `b` (whose operator direction must match `adjoint`),
@@ -470,7 +470,7 @@ fn shifted_step<B: WielandtLinAlg>(
     Ok(qq_t / qq)
 }
 
-// - structures section                                                               - //
+// - gmres host state section                                                         - //
 
 /// Small host state of one GMRES cycle (Hessenberg, Givens rotations, least-squares solution).
 struct GmresHost {
@@ -482,7 +482,7 @@ struct GmresHost {
     y: Vec<f64>,
 }
 
-// - functions section                                                                - //
+// - shifted gmres section                                                            - //
 
 /// The CPU `gmres_matrix_free_ws` on `(M - inv_ks F) PhiT = Rhs` from `PhiT = Phi`, right-
 /// preconditioned by one loss sweep at the CPU's preconditioner tolerance of `attempt`.
@@ -632,7 +632,7 @@ fn arnoldi_cycle<B: WielandtLinAlg>(
     Ok(hs.g[k_done].abs() <= abs_tol)
 }
 
-// - structures section                                                               - //
+// - host linalg backend section                                                      - //
 
 /// Host [`WielandtLinAlg`]: the CPU operator's routines in the CPU order (bit-exact mirror of
 /// the CPU Wielandt solve; also the reference of the device backend's tests).
@@ -643,8 +643,10 @@ pub struct HostWielandtLinAlg<'a> {
     max_inner: usize,
     /// `[Phi, Q, PhiT, QT, PhiNext, QNext, Rhs, W]`.
     fixed: [Vec<f64>; 8],
-    basis: Vec<Vec<f64>>,
-    dirs: Vec<Vec<f64>>,
+    /// Contiguous flat Arnoldi basis `[j * n .. (j + 1) * n]`.
+    basis: Vec<f64>,
+    /// Contiguous flat FGMRES preconditioned directions `[j * n .. (j + 1) * n]`.
+    dirs: Vec<f64>,
     fv: Vec<f64>,
     phi_scratch: Vec<f64>,
     sweep_ws: GroupSweepWorkspace,
@@ -678,13 +680,15 @@ impl<'a> HostWielandtLinAlg<'a> {
         let n = self.op.total_dof();
         match s {
             Slot::Basis(j) => {
-                while self.basis.len() <= j {
-                    self.basis.push(vec![0.0_f64; n]);
+                let need = (j + 1) * n;
+                if self.basis.len() < need {
+                    self.basis.resize(need, 0.0);
                 }
             }
             Slot::Dir(j) => {
-                while self.dirs.len() <= j {
-                    self.dirs.push(vec![0.0_f64; n]);
+                let need = (j + 1) * n;
+                if self.dirs.len() < need {
+                    self.dirs.resize(need, 0.0);
                 }
             }
             _ => {}
@@ -692,39 +696,96 @@ impl<'a> HostWielandtLinAlg<'a> {
     }
 
     fn get(&self, s: Slot) -> &[f64] {
+        let n = self.op.total_dof();
         match s {
-            Slot::Basis(j) => &self.basis[j],
-            Slot::Dir(j) => &self.dirs[j],
+            Slot::Basis(j) => &self.basis[j * n..(j + 1) * n],
+            Slot::Dir(j) => &self.dirs[j * n..(j + 1) * n],
             _ => &self.fixed[fixed_index(s)],
         }
     }
 
-    fn get_mut(&mut self, s: Slot) -> &mut Vec<f64> {
+    fn get_mut(&mut self, s: Slot) -> &mut [f64] {
         self.ensure(s);
+        let n = self.op.total_dof();
         match s {
-            Slot::Basis(j) => &mut self.basis[j],
-            Slot::Dir(j) => &mut self.dirs[j],
+            Slot::Basis(j) => &mut self.basis[j * n..(j + 1) * n],
+            Slot::Dir(j) => &mut self.dirs[j * n..(j + 1) * n],
             _ => &mut self.fixed[fixed_index(s)],
         }
     }
 
-    /// Moves `dst` out (the caller puts it back) after checking it is not the source `src`.
-    fn take_pair(&mut self, src: Slot, dst: Slot) -> Result<Vec<f64>, NeutronicsError> {
+    /// Borrows disjoint `(src, dst)` slices simultaneously after validating `src != dst`.
+    fn pair_slices(
+        &mut self,
+        src: Slot,
+        dst: Slot,
+    ) -> Result<(&[f64], &mut [f64]), NeutronicsError> {
+        fn split_flat(
+            buf: &mut [f64],
+            n: usize,
+            si: usize,
+            di: usize,
+        ) -> (&[f64], &mut [f64]) {
+            if si < di {
+                let (lo, hi) = buf.split_at_mut(di * n);
+                (&lo[si * n..(si + 1) * n], &mut hi[..n])
+            } else {
+                let (lo, hi) = buf.split_at_mut(si * n);
+                (&hi[..n], &mut lo[di * n..(di + 1) * n])
+            }
+        }
         if src == dst {
             return Err(NeutronicsError::InvalidInput(format!(
                 "Wielandt host primitive aliases its source and destination ({src:?})"
             )));
         }
         self.ensure(src);
-        Ok(std::mem::take(self.get_mut(dst)))
-    }
-
-    fn put(&mut self, dst: Slot, v: Vec<f64>) {
-        *self.get_mut(dst) = v;
+        self.ensure(dst);
+        let n = self.op.total_dof();
+        let pair = match (src, dst) {
+            (Slot::Basis(si), Slot::Basis(di)) => split_flat(&mut self.basis, n, si, di),
+            (Slot::Dir(si), Slot::Dir(di)) => split_flat(&mut self.dirs, n, si, di),
+            (Slot::Basis(si), Slot::Dir(di)) => (
+                &self.basis[si * n..(si + 1) * n],
+                &mut self.dirs[di * n..(di + 1) * n],
+            ),
+            (Slot::Dir(si), Slot::Basis(di)) => (
+                &self.dirs[si * n..(si + 1) * n],
+                &mut self.basis[di * n..(di + 1) * n],
+            ),
+            (Slot::Basis(si), f_dst) => (
+                &self.basis[si * n..(si + 1) * n],
+                self.fixed[fixed_index(f_dst)].as_mut_slice(),
+            ),
+            (Slot::Dir(si), f_dst) => (
+                &self.dirs[si * n..(si + 1) * n],
+                self.fixed[fixed_index(f_dst)].as_mut_slice(),
+            ),
+            (f_src, Slot::Basis(di)) => (
+                self.fixed[fixed_index(f_src)].as_slice(),
+                &mut self.basis[di * n..(di + 1) * n],
+            ),
+            (f_src, Slot::Dir(di)) => (
+                self.fixed[fixed_index(f_src)].as_slice(),
+                &mut self.dirs[di * n..(di + 1) * n],
+            ),
+            (f_src, f_dst) => {
+                let si = fixed_index(f_src);
+                let di = fixed_index(f_dst);
+                if si < di {
+                    let (lo, hi) = self.fixed.split_at_mut(di);
+                    (lo[si].as_slice(), hi[0].as_mut_slice())
+                } else {
+                    let (lo, hi) = self.fixed.split_at_mut(si);
+                    (hi[0].as_slice(), lo[di].as_mut_slice())
+                }
+            }
+        };
+        Ok(pair)
     }
 }
 
-// - functions section                                                                - //
+// - slot indexing helpers section                                                    - //
 
 /// Maps a fixed (non-indexed) [`Slot`] variant to its index in `HostWielandtLinAlg::fixed`.
 fn fixed_index(s: Slot) -> usize {
@@ -790,9 +851,8 @@ impl WielandtLinAlg for HostWielandtLinAlg<'_> {
         if src == dst {
             return Ok(());
         }
-        let mut d = self.take_pair(src, dst)?;
-        d.copy_from_slice(self.get(src));
-        self.put(dst, d);
+        let (s, d) = self.pair_slices(src, dst)?;
+        d.copy_from_slice(s);
         Ok(())
     }
 
@@ -802,32 +862,26 @@ impl WielandtLinAlg for HostWielandtLinAlg<'_> {
     }
 
     fn loss(&mut self, src: Slot, dst: Slot) -> Result<(), NeutronicsError> {
-        let mut d = self.take_pair(src, dst)?;
+        let op = self.op;
+        let adjoint = self.adjoint;
         let mut scratch = std::mem::take(&mut self.phi_scratch);
-        let r = FvmNeutronicsSolver::apply_loss_into(
-            self.op,
-            self.adjoint,
-            self.get(src),
-            &mut scratch,
-            &mut d,
-        );
+        let r = {
+            let (s, d) = self.pair_slices(src, dst)?;
+            FvmNeutronicsSolver::apply_loss_into(op, adjoint, s, &mut scratch, d)
+        };
         self.phi_scratch = scratch;
-        self.put(dst, d);
         r
     }
 
     fn fission(&mut self, src: Slot, dst: Slot) -> Result<(), NeutronicsError> {
-        let mut d = self.take_pair(src, dst)?;
+        let op = self.op;
+        let adjoint = self.adjoint;
         let mut scratch = std::mem::take(&mut self.phi_scratch);
-        let r = FvmNeutronicsSolver::apply_fiss_into(
-            self.op,
-            self.adjoint,
-            self.get(src),
-            &mut scratch,
-            &mut d,
-        );
+        let r = {
+            let (s, d) = self.pair_slices(src, dst)?;
+            FvmNeutronicsSolver::apply_fiss_into(op, adjoint, s, &mut scratch, d)
+        };
         self.phi_scratch = scratch;
-        self.put(dst, d);
         r
     }
 
@@ -837,34 +891,31 @@ impl WielandtLinAlg for HostWielandtLinAlg<'_> {
         src: Slot,
         dst: Slot,
     ) -> Result<(), NeutronicsError> {
-        let mut d = self.take_pair(src, dst)?;
+        let op = self.op;
+        let adjoint = self.adjoint;
         let mut fv = std::mem::take(&mut self.fv);
         let mut scratch = std::mem::take(&mut self.phi_scratch);
-        let x = self.get(src);
-        let r = FvmNeutronicsSolver::apply_loss_into(
-            self.op,
-            self.adjoint,
-            x,
-            &mut scratch,
-            &mut d,
-        )
-        .and_then(|()| {
-            FvmNeutronicsSolver::apply_fiss_into(
-                self.op,
-                self.adjoint,
-                x,
-                &mut scratch,
-                &mut fv,
-            )
-        });
-        if r.is_ok() {
-            for (o, &f) in d.iter_mut().zip(fv.iter()) {
-                *o -= inv_ks * f;
+        let r = {
+            let (x, d) = self.pair_slices(src, dst)?;
+            let r = FvmNeutronicsSolver::apply_loss_into(op, adjoint, x, &mut scratch, d)
+                .and_then(|()| {
+                    FvmNeutronicsSolver::apply_fiss_into(
+                        op,
+                        adjoint,
+                        x,
+                        &mut scratch,
+                        &mut fv,
+                    )
+                });
+            if r.is_ok() {
+                for (o, &f) in d.iter_mut().zip(fv.iter()) {
+                    *o -= inv_ks * f;
+                }
             }
-        }
+            r
+        };
         self.phi_scratch = scratch;
         self.fv = fv;
-        self.put(dst, d);
         r
     }
 
@@ -905,29 +956,26 @@ impl WielandtLinAlg for HostWielandtLinAlg<'_> {
     }
 
     fn sub_scaled(&mut self, a: f64, x: Slot, y: Slot) -> Result<(), NeutronicsError> {
-        let mut d = self.take_pair(x, y)?;
-        for (yr, &xr) in d.iter_mut().zip(self.get(x)) {
+        let (xv, yv) = self.pair_slices(x, y)?;
+        for (yr, &xr) in yv.iter_mut().zip(xv) {
             *yr -= a * xr;
         }
-        self.put(y, d);
         Ok(())
     }
 
     fn add_scaled(&mut self, a: f64, x: Slot, y: Slot) -> Result<(), NeutronicsError> {
-        let mut d = self.take_pair(x, y)?;
-        for (yr, &xr) in d.iter_mut().zip(self.get(x)) {
+        let (xv, yv) = self.pair_slices(x, y)?;
+        for (yr, &xr) in yv.iter_mut().zip(xv) {
             *yr += a * xr;
         }
-        self.put(y, d);
         Ok(())
     }
 
     fn rsub(&mut self, b: Slot, y: Slot) -> Result<(), NeutronicsError> {
-        let mut d = self.take_pair(b, y)?;
-        for (yk, &bk) in d.iter_mut().zip(self.get(b)) {
+        let (bv, yv) = self.pair_slices(b, y)?;
+        for (yk, &bk) in yv.iter_mut().zip(bv) {
             *yk = bk - *yk;
         }
-        self.put(y, d);
         Ok(())
     }
 
@@ -938,11 +986,10 @@ impl WielandtLinAlg for HostWielandtLinAlg<'_> {
             }
             return Ok(());
         }
-        let mut o = self.take_pair(src, dst)?;
-        for (dv, &sv) in o.iter_mut().zip(self.get(src)) {
+        let (s, o) = self.pair_slices(src, dst)?;
+        for (dv, &sv) in o.iter_mut().zip(s) {
             *dv = sv / d;
         }
-        self.put(dst, o);
         Ok(())
     }
 
@@ -953,11 +1000,10 @@ impl WielandtLinAlg for HostWielandtLinAlg<'_> {
             }
             return Ok(());
         }
-        let mut o = self.take_pair(src, dst)?;
-        for (dv, &sv) in o.iter_mut().zip(self.get(src)) {
+        let (s, o) = self.pair_slices(src, dst)?;
+        for (dv, &sv) in o.iter_mut().zip(s) {
             *dv = a * sv;
         }
-        self.put(dst, o);
         Ok(())
     }
 

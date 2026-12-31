@@ -1,0 +1,70 @@
+(* #"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 255 0 255 72 *)
+
+let%span sord = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/logic/ord.rs" 70 8 70 21
+let%span snum = "/Users/ugo/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/creusot-std-0.16.0/src/std/num.rs" 371 30 371 115
+let%span smoc_rays = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 256 16 256 17
+let%span smoc_rays'0 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 256 44 256 45
+let%span smoc_rays'1 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 256 22 256 46
+let%span smoc_rays'2 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 259 18 259 19
+let%span smoc_rays'3 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 259 9 259 19
+let%span smoc_rays'4 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 259 9 259 23
+let%span smoc_rays'5 = "/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 247 10 253 1
+
+use creusot.int.UInt64
+use int.ComputerDivision
+use creusot.prelude.Any
+use int.Int
+
+let is_multiple_of (self: UInt64.t) (rhs: UInt64.t) (return (x: bool)) = any
+  [ return (result: bool) -> {[@stop_split] [@expl:is_multiple_of ensures] [%#snum] if self = (0: UInt64.t) then
+      result = (self = (0: UInt64.t))
+    else
+      result = (ComputerDivision.mod (UInt64.t'int self) (UInt64.t'int rhs) = 0)
+    }
+    (! return {result}) ]
+
+type t_Option_usize = None | Some UInt64.t
+
+predicate ge_log_Int [@inline:trivial] (self: int) (other: int) = [%#sord] other <= self
+
+meta "rewrite_def" predicate ge_log_Int
+
+meta "compute_max_steps" 1000000
+
+meta "select_lsinst" "all"
+
+let moc_angle_index_partner [#"/Users/ugo/Info_projet_perso/atome-project/atome-nuclear/crates/atome-nuclear-kernel/src/moc_rays.rs" 255 0 255 72]
+  (i: UInt64.t) (n_azim: UInt64.t) (return (x: t_Option_usize)) = (! bb0
+  [ bb0 = s0
+    [ s0 = [ &_7 <- UInt64.lt n_azim ([%#smoc_rays] (2: UInt64.t)) ] s1
+    | s1 = any [ br0 -> {_7 = false} (! bb2) | br1 -> {_7} (! bb8) ] ]
+  | bb2 = s0
+    [ s0 = is_multiple_of [%#smoc_rays'1] {n_azim} {[%#smoc_rays'0] (2: UInt64.t)} (fun (_x: bool) -> [ &_9 <- _x ] s1)
+    | s1 = any [ br0 -> {_9 = false} (! bb8) | br1 -> {_9} (! bb4) ] ]
+  | bb4 = s0
+    [ s0 = [ &_11 <- UInt64.ge i n_azim ] s1 | s1 = any [ br0 -> {_11 = false} (! bb7) | br1 -> {_11} (! bb8) ] ]
+  | bb7 = s0
+    [ s0 = UInt64.sub [%#smoc_rays'3] {n_azim} {[%#smoc_rays'2] (1: UInt64.t)} (fun (_x: UInt64.t) -> [ &_16 <- _x ] s1)
+    | s1 = UInt64.sub [%#smoc_rays'4] {_16} {i} (fun (_x: UInt64.t) -> [ &_15 <- _x ] s2)
+    | s2 = [ &_ret <- Some _15 ] s3
+    | s3 = return {_ret} ]
+  | bb8 = s0 [ s0 = [ &_ret <- None ] s1 | s1 = return {_ret} ] ]
+  [ & _ret: t_Option_usize = Any.any_l ()
+  | & i: UInt64.t = i
+  | & n_azim: UInt64.t = n_azim
+  | & _7: bool = Any.any_l ()
+  | & _9: bool = Any.any_l ()
+  | & _11: bool = Any.any_l ()
+  | & _15: UInt64.t = Any.any_l ()
+  | & _16: UInt64.t = Any.any_l () ])
+  [ return (result: t_Option_usize) ->
+  {[@stop_split] [@expl:moc_angle_index_partner ensures] [%#smoc_rays'5] match result with
+      | Some p -> ge_log_Int (UInt64.t'int n_azim) 2
+      /\ ComputerDivision.mod (UInt64.t'int n_azim) 2 = 0
+      /\ UInt64.t'int i < UInt64.t'int n_azim
+      /\ UInt64.t'int p < UInt64.t'int n_azim
+      /\ UInt64.t'int p <> UInt64.t'int i /\ UInt64.t'int n_azim - 1 - UInt64.t'int p = UInt64.t'int i
+      | None -> UInt64.t'int n_azim < 2
+      \/ ComputerDivision.mod (UInt64.t'int n_azim) 2 <> 0 \/ ge_log_Int (UInt64.t'int i) (UInt64.t'int n_azim)
+      end}
+    (! return {result}) ]

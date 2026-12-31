@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Comprehensive Milestone 5 verification & validation suite for `atome-th`.
+//! Comprehensive thermal-hydraulics verification & validation suite for `atome-th`.
 //!
 //! Covers:
 //! 1. Analytical radial pin conduction `O(Delta r^2)` convergence (`ATOME-SPEC-01` Eq. 7.4).
@@ -33,6 +33,8 @@ use atome_th::{
     integrated_strain_316ti, solve_channel_enthalpy, solve_pin_steady,
     solve_pin_step_shell_sources, steady_energy_balance_rel_error,
 };
+
+// - tests section                                                                    - //
 
 fn l2_err(num: &[f64], exact: &[f64]) -> f64 {
     assert_eq!(num.len(), exact.len());

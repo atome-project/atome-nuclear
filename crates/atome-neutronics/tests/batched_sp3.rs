@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
-//! M8c Phase 2: the lockstep batched resident `odCMFD` driver against independent single-lane
-//! resident solves (the parity gate of the batched engine, on the CPU reference backend).
+//! Lockstep lane-batched resident `odCMFD` driver parity tests against independent
+//! single-lane resident solves on the CPU reference backend.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -19,6 +19,8 @@ use atome_neutronics::{
     solve_eigenvalue_cmfd_resident_batched,
     solve_eigenvalue_cmfd_resident_batched_streaming,
 };
+
+// - tests section                                                                    - //
 
 fn dense_to_csr(ng: usize, dense: &[f64]) -> CsrMatrixF64 {
     let mut indptr = vec![0_u32];

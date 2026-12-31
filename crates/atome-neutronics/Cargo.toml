@@ -15,7 +15,7 @@ documentation = "https://docs.rs/atome-neutronics"
 readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
-description = "SP3/P1 FVM, Trigonal-Z NEM, eigenvalue, adjoint, and PCQM solvers for Atome"
+description = "Multi-group SP3/P1 FVM, Trigonal-Z NEM, DGFEM SN, 2D/1D MOC, odCMFD, adjoint, GPT/GLLS, and PCQM solvers for Atome"
 exclude = [
   "why3find.proofs/",
   "verif/",
@@ -29,8 +29,8 @@ exclude = [
 # runtime
 [dependencies]
 atome-kernel.workspace = true
-atome-nuclear-kernel = { path = "../atome-nuclear-kernel", version = "0.1.0" }
-atome-data = { path = "../atome-data", version = "0.1.0" }
+atome-nuclear-kernel = { path = "../atome-nuclear-kernel", version = "0.2.0" }
+atome-data = { path = "../atome-data", version = "0.2.0" }
 atome-mesh.workspace = true
 rayon = "1.12"
 thiserror.workspace = true

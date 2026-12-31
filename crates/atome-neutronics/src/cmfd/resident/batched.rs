@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-//! Batched resident `odCMFD` (M8c Phase 2): `B` replicas of one mesh solved in lockstep.
+//! Batched resident `odCMFD`: `B` replicas of one mesh solved in lockstep.
 //!
 //! Each replica (lane) is the single-core problem of [`super::solve_eigenvalue_cmfd_resident`]
 //! with its own cross sections, operator and warm start; the replicas share the mesh and the node
@@ -29,10 +29,10 @@ use super::{
     Instant, MacroXsField, MultiGroupOperator, ResidentBuffers, ResidentCmfdBackend,
     ResidentProblem, ResidentState, ResidentTables, SpatialAgg, assemble_coarse_state,
     build_tables, canonicalize_sign_meta, coarse_adaptive_schedule, coarse_solve_state,
-    damping_accepts_convergence, damping_level_next, damping_omega, eisenstat_walker_tol,
-    elapsed_ns, no_progress, node_prolong_ratios, progress_best_cycle,
-    resident_cmfd_unsupported, restart_progress_on_failed_check, solve_assembled_state,
-    validate_cmfd_inputs, wielandt_fallback_solution,
+    cycle_inner_cfg, damping_accepts_convergence, damping_level_next,
+    eisenstat_walker_tol, elapsed_ns, finalize_coarse_prolong, new_state, no_progress,
+    progress_best_cycle, resident_cmfd_unsupported, restart_progress_on_failed_check,
+    solve_assembled_state, validate_cmfd_inputs, wielandt_fallback_solution,
 };
 
 // - types section                                                                    - //
@@ -40,7 +40,7 @@ use super::{
 /// Inner-solve settings of one lane: relative tolerance, upscatter allowed, inner iteration cap.
 pub type InnerCfg = (f64, bool, usize);
 
-// - traits section                                                                   - //
+// - batched backend trait section                                                    - //
 
 /// Fine-level work of a batch of resident CMFD lanes. Every method acts on the lanes whose
 /// `mask` entry is `true` and leaves the others untouched; per-lane results of masked-out lanes
@@ -279,7 +279,7 @@ pub trait StreamingBatchedBackend {
     }
 }
 
-// - structures section                                                               - //
+// - host batched backend section                                                     - //
 
 /// [`BatchedResidentBackend`] over one [`HostResidentBackend`] per lane: the CPU reference of
 /// device batched backends (every lane bit for bit its single-lane solve).
@@ -488,29 +488,13 @@ impl<'a> HostStreamingBackend<'a> {
                 }
                 c
             };
-            let agg = if let Some(plan) = shared_plan.as_ref() {
-                AggState::from_shared_plan(
-                    std::sync::Arc::clone(plan),
-                    cache.n_cells,
-                    group_map.n_coarse,
-                    cmfd_cfg.coarse_gmres_restart,
-                )
-            } else {
-                let plan = AggState::build_plan(
-                    mesh,
-                    &cache,
-                    group_map.n_coarse,
-                    SpatialAgg::uniform(cache.n_cells, cmfd_cfg.spatial_block.max(1))?,
-                )?;
-                let a = AggState::from_shared_plan(
-                    std::sync::Arc::clone(&plan),
-                    cache.n_cells,
-                    group_map.n_coarse,
-                    cmfd_cfg.coarse_gmres_restart,
-                );
-                shared_plan = Some(plan);
-                a
-            };
+            let agg = get_or_build_agg(
+                &mut shared_plan,
+                mesh,
+                &cache,
+                group_map.n_coarse,
+                cmfd_cfg,
+            )?;
             caches.push(cache);
             aggs.push(agg);
         }
@@ -647,44 +631,35 @@ struct Lane<'a> {
     st: ResidentState,
 }
 
-// - functions section                                                                - //
-
-/// Initializes per-lane cycle bookkeeping state for a cold/warm batched resident `odCMFD` run.
-fn new_state() -> ResidentState {
-    ResidentState {
-        k: 1.0,
-        outer_rel: 1.0,
-        omega_level: 0,
-        inner_tighten: 1.0,
-        prev_dq: f64::INFINITY,
-        stall_count: 0,
-        best_dq: f64::INFINITY,
-        best_k: 1.0,
-        best_cycle: 0,
-        best_check_res: f64::INFINITY,
-        cmfd_cycles: 0,
-        fine_sweeps: 0,
-        cmfd_wall_ns: 0,
-        fine_wall_ns: 0,
-    }
-}
-
-/// Inner settings of a lane's cycle (the single-lane cycle's Eisenstat–Walker schedule).
-fn cycle_inner_cfg(
-    st: &ResidentState,
-    tol: &EigenTol,
-    eigen_cfg: &EigenConfig,
-) -> InnerCfg {
-    let eff_inner_floor = (tol.inner_floor.min(1.0e-3) * st.inner_tighten).max(1.0e-13);
-    let inner_tol = if st.outer_rel > 1.0e-3 {
-        (0.05 * st.outer_rel).clamp(eff_inner_floor, 5.0e-3)
+/// Reuses `shared_plan` when already built, otherwise constructs it from `mesh` and `cache`.
+fn get_or_build_agg(
+    shared_plan: &mut Option<std::sync::Arc<AggPlan>>,
+    mesh: &dyn GeometryEngine,
+    cache: &CmfdMeshCache,
+    n_coarse: usize,
+    cmfd_cfg: &CmfdConfig,
+) -> Result<AggState, NeutronicsError> {
+    let plan = if let Some(plan) = shared_plan.as_ref() {
+        std::sync::Arc::clone(plan)
     } else {
-        (0.02 * st.outer_rel * st.inner_tighten).clamp(eff_inner_floor, 1.0e-3)
+        let plan = AggState::build_plan(
+            mesh,
+            cache,
+            n_coarse,
+            SpatialAgg::uniform(cache.n_cells, cmfd_cfg.spatial_block.max(1))?,
+        )?;
+        *shared_plan = Some(std::sync::Arc::clone(&plan));
+        plan
     };
-    (inner_tol, eigen_cfg.allow_upscatter, eigen_cfg.max_inner)
+    Ok(AggState::from_shared_plan(
+        plan,
+        cache.n_cells,
+        n_coarse,
+        cmfd_cfg.coarse_gmres_restart,
+    ))
 }
 
-// - traits section                                                                   - //
+// - cycle lane trait section                                                         - //
 
 /// Shared per-lane state interface across resident batched and streaming-batched drivers.
 trait CycleLaneState {
@@ -771,7 +746,7 @@ impl CycleLaneState for Lane<'_> {
     }
 }
 
-// - structures section                                                               - //
+// - streamed lane section                                                            - //
 
 /// Metadata kept per streamed lane in host RAM (`~10 MB` instead of `~4.6 GB` for XS + Op + Cache).
 struct StreamedLane<'a> {
@@ -843,7 +818,7 @@ impl CycleLaneState for StreamedLane<'_> {
     }
 }
 
-// - traits section                                                                   - //
+// - cycle backend trait section                                                      - //
 
 /// Internal backend adapter trait unifying borrowed and streaming batched resident backends.
 trait CycleBackendOps {
@@ -957,7 +932,7 @@ impl<B: BatchedResidentBackend> CycleBackendOps for B {
     }
 }
 
-// - structures section                                                               - //
+// - streaming adapter section                                                        - //
 
 /// Thin wrapper routing [`CycleBackendOps`] through a [`StreamingBatchedBackend`].
 struct StreamingAdapter<'a, B>(&'a mut B);
@@ -1031,7 +1006,7 @@ impl<B: StreamingBatchedBackend> CycleBackendOps for StreamingAdapter<'_, B> {
     }
 }
 
-// - functions section                                                                - //
+// - cycle execution section                                                          - //
 
 /// The node half of a lane's cycle after its restriction: CPU node solve and prolongation
 /// ratios (`(k_est, prolonged)`).
@@ -1044,22 +1019,8 @@ fn lane_coarse_half<L: CycleLaneState>(
     let sched =
         coarse_adaptive_schedule(st.outer_rel, tol.fiss_tol, cmfd_cfg.coarse_max_outer);
     agg.load_restriction(&bufs.restriction);
-    let Some(k_c) = coarse_solve_state(agg, group_map, cmfd_cfg, sched, st.k) else {
-        return (st.k, false);
-    };
-    let omega = damping_omega(st.omega_level);
-    if node_prolong_ratios(
-        cell_volumes,
-        agg.spatial_agg(),
-        agg.node_fluxes(),
-        cmfd_cfg,
-        omega,
-        &mut bufs.ratio,
-    ) {
-        (k_c, true)
-    } else {
-        (st.k, false)
-    }
+    let solved = coarse_solve_state(agg, group_map, cmfd_cfg, sched, st.k);
+    finalize_coarse_prolong(agg, cell_volumes, cmfd_cfg, st, solved, &mut bufs.ratio)
 }
 
 /// Assembles coarse operators on the host, solves active lanes via `backend.coarse_eigen_batch`,
@@ -1136,22 +1097,14 @@ fn finish_coarse_half_device<L: CycleLaneState + Send, B: CycleBackendOps>(
                     solve_assembled_state(agg, group_map, cmfd_cfg, sched, st.k)
                 }
             };
-            let Some(k_c) = solved else {
-                return (st.k, false);
-            };
-            let omega = damping_omega(st.omega_level);
-            if node_prolong_ratios(
+            finalize_coarse_prolong(
+                agg,
                 cell_volumes,
-                agg.spatial_agg(),
-                agg.node_fluxes(),
                 cmfd_cfg,
-                omega,
+                st,
+                solved,
                 &mut bufs.ratio,
-            ) {
-                (k_c, true)
-            } else {
-                (st.k, false)
-            }
+            )
         })
         .unzip())
 }
@@ -1230,29 +1183,13 @@ fn build_lanes<'a>(
     let mut lanes = Vec::with_capacity(members.len());
     let mut shared_plan: Option<std::sync::Arc<AggPlan>> = None;
     for (m, cache) in members.iter().zip(caches) {
-        let agg = if let Some(plan) = shared_plan.as_ref() {
-            AggState::from_shared_plan(
-                std::sync::Arc::clone(plan),
-                cache.n_cells,
-                group_map.n_coarse,
-                cmfd_cfg.coarse_gmres_restart,
-            )
-        } else {
-            let plan = AggState::build_plan(
-                mesh,
-                cache,
-                group_map.n_coarse,
-                SpatialAgg::uniform(cache.n_cells, cmfd_cfg.spatial_block.max(1))?,
-            )?;
-            let a = AggState::from_shared_plan(
-                std::sync::Arc::clone(&plan),
-                cache.n_cells,
-                group_map.n_coarse,
-                cmfd_cfg.coarse_gmres_restart,
-            );
-            shared_plan = Some(plan);
-            a
-        };
+        let agg = get_or_build_agg(
+            &mut shared_plan,
+            mesh,
+            cache,
+            group_map.n_coarse,
+            cmfd_cfg,
+        )?;
         let bufs = ResidentBuffers {
             restriction: CoarseRestriction::zeros(
                 agg.coarse().n_cells,
@@ -1697,7 +1634,7 @@ where
         .collect())
 }
 
-// - structures section                                                               - //
+// - shared geometry section                                                          - //
 
 /// Mesh-invariant index and area tables shared across all streaming lanes on the same mesh.
 struct SharedStreamingGeom {
@@ -1888,10 +1825,19 @@ impl OwnedStreamingTables {
         )
     }
 
-    /// Borrows `xs` while moving `cif_tau` and `bnd_h` into [`ResidentTables`] without cloning.
-    fn take_resident_tables<'a>(
-        xs: &'a OwnedStreamingXs,
-        (cif_tau, bnd_h): (Vec<f64>, Vec<[f64; 2]>),
+    /// Constructs [`ResidentTables`] sharing mesh-invariant geometry and borrowing `xs`.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "shared builder for borrowed and owned face/boundary streaming tables"
+    )]
+    fn build_resident_tables<'a>(
+        sig_t: &'a [f64],
+        d0: &'a [f64],
+        scat_col: &'a [f64],
+        sum_s_unw: &'a [f64],
+        chi_coarse: &'a [f64],
+        cif_tau: std::borrow::Cow<'a, [f64]>,
+        bnd_h: std::borrow::Cow<'a, [[f64; 2]]>,
         topo: &'a CmfdMeshTopology,
         geom: &'a SharedStreamingGeom,
         (nu_sig_f, chi): (&'a [f64], &'a [f64]),
@@ -1908,26 +1854,52 @@ impl OwnedStreamingTables {
             bz2: topo.bz2,
             cell_volumes: &topo.cell_volumes,
             node_volumes: &geom.node_volumes,
-            sig_t: &xs.sig_t,
-            d0: &xs.d0,
-            scat_col: &xs.scat_col,
+            sig_t,
+            d0,
+            scat_col,
             prod: nu_sig_f,
-            sum_s_unw: &xs.sum_s_unw,
-            chi_cell: &xs.chi_coarse,
+            sum_s_unw,
+            chi_cell: chi_coarse,
             nu_sig_f,
             chi,
             cif_ptr: std::borrow::Cow::Borrowed(&geom.cif_ptr),
             cif_owner: std::borrow::Cow::Borrowed(&geom.cif_owner),
             cif_neighbor: std::borrow::Cow::Borrowed(&geom.cif_neighbor),
             cif_sign: std::borrow::Cow::Borrowed(&geom.cif_sign),
-            cif_tau: std::borrow::Cow::Owned(cif_tau),
+            cif_tau,
             cif_area: std::borrow::Cow::Borrowed(&geom.cif_area),
             bnd_owner: std::borrow::Cow::Borrowed(&geom.bnd_owner),
             bnd_area: std::borrow::Cow::Borrowed(&geom.bnd_area),
-            bnd_h: std::borrow::Cow::Owned(bnd_h),
+            bnd_h,
             node_indptr: std::borrow::Cow::Borrowed(&geom.node_indptr),
             cell_to_node: std::borrow::Cow::Borrowed(&geom.cell_to_node),
         }
+    }
+
+    /// Borrows `xs` while moving `cif_tau` and `bnd_h` into [`ResidentTables`] without cloning.
+    fn take_resident_tables<'a>(
+        xs: &'a OwnedStreamingXs,
+        (cif_tau, bnd_h): (Vec<f64>, Vec<[f64; 2]>),
+        topo: &'a CmfdMeshTopology,
+        geom: &'a SharedStreamingGeom,
+        fiss_pair: (&'a [f64], &'a [f64]),
+        n_groups: usize,
+        cmfd_cfg: &CmfdConfig,
+    ) -> ResidentTables<'a> {
+        Self::build_resident_tables(
+            &xs.sig_t,
+            &xs.d0,
+            &xs.scat_col,
+            &xs.sum_s_unw,
+            &xs.chi_coarse,
+            std::borrow::Cow::Owned(cif_tau),
+            std::borrow::Cow::Owned(bnd_h),
+            topo,
+            geom,
+            fiss_pair,
+            n_groups,
+            cmfd_cfg,
+        )
     }
 
     fn as_resident_tables<'a>(
@@ -1937,36 +1909,20 @@ impl OwnedStreamingTables {
         op: &'a MultiGroupOperator,
         cmfd_cfg: &CmfdConfig,
     ) -> ResidentTables<'a> {
-        ResidentTables {
-            adjoint: false,
-            n_cells: topo.n_cells,
-            n_groups: op.n_groups,
-            block: geom.block,
-            n_nodes: geom.n_nodes,
-            flux_floor: cmfd_cfg.flux_floor,
-            bz2: topo.bz2,
-            cell_volumes: &topo.cell_volumes,
-            node_volumes: &geom.node_volumes,
-            sig_t: &self.sig_t,
-            d0: &self.d0,
-            scat_col: &self.scat_col,
-            prod: &op.nu_sig_f,
-            sum_s_unw: &self.sum_s_unw,
-            chi_cell: &self.chi_coarse,
-            nu_sig_f: &op.nu_sig_f,
-            chi: &op.chi,
-            cif_ptr: std::borrow::Cow::Borrowed(&geom.cif_ptr),
-            cif_owner: std::borrow::Cow::Borrowed(&geom.cif_owner),
-            cif_neighbor: std::borrow::Cow::Borrowed(&geom.cif_neighbor),
-            cif_sign: std::borrow::Cow::Borrowed(&geom.cif_sign),
-            cif_tau: std::borrow::Cow::Borrowed(&self.cif_tau),
-            cif_area: std::borrow::Cow::Borrowed(&geom.cif_area),
-            bnd_owner: std::borrow::Cow::Borrowed(&geom.bnd_owner),
-            bnd_area: std::borrow::Cow::Borrowed(&geom.bnd_area),
-            bnd_h: std::borrow::Cow::Borrowed(&self.bnd_h),
-            node_indptr: std::borrow::Cow::Borrowed(&geom.node_indptr),
-            cell_to_node: std::borrow::Cow::Borrowed(&geom.cell_to_node),
-        }
+        Self::build_resident_tables(
+            &self.sig_t,
+            &self.d0,
+            &self.scat_col,
+            &self.sum_s_unw,
+            &self.chi_coarse,
+            std::borrow::Cow::Borrowed(&self.cif_tau),
+            std::borrow::Cow::Borrowed(&self.bnd_h),
+            topo,
+            geom,
+            (&op.nu_sig_f, &op.chi),
+            op.n_groups,
+            cmfd_cfg,
+        )
     }
 }
 
@@ -1980,7 +1936,7 @@ struct StagedStreamLane {
     mode: TransportMode,
 }
 
-// - functions section                                                                - //
+// - streaming drivers section                                                        - //
 
 /// Builds the lane-0 shared topology, `AggPlan`, and `SharedStreamingGeom` once per batch.
 fn init_streaming_shared(
@@ -2047,6 +2003,53 @@ fn make_staged_lane(
     }
 }
 
+/// Validates a streaming lane's inputs and checks compatibility against lane 0 when provided.
+fn validate_streaming_lane(
+    xs: &MacroXsField,
+    op: &MultiGroupOperator,
+    eigen_cfg: &EigenConfig,
+    cmfd_cfg: &CmfdConfig,
+    tol: &EigenTol,
+    lane0: Option<((usize, usize), &CmfdMeshTopology)>,
+) -> Result<(), NeutronicsError> {
+    validate_cmfd_inputs(xs, op, eigen_cfg, cmfd_cfg, tol)?;
+    if let Some(why) = resident_cmfd_unsupported(op, cmfd_cfg) {
+        return Err(NeutronicsError::InvalidInput(why.to_string()));
+    }
+    if let Some((first_shape, topo)) = lane0 {
+        if (op.total_dof(), op.n_groups) != first_shape {
+            return Err(NeutronicsError::InvalidInput(
+                "batched resident CMFD lanes differ in size".to_string(),
+            ));
+        }
+        if !topo.matches_pattern(op.n_cells, op.cell_pattern()) {
+            return Err(NeutronicsError::InvalidInput(
+                "batched resident CMFD lanes differ in mesh sparsity pattern".to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Validates shared preconditions for streaming batched resident CMFD entry points.
+fn validate_streaming_batch_args(
+    n_lanes: usize,
+    guesses_len: usize,
+    cmfd_cfg: &CmfdConfig,
+) -> Result<(), NeutronicsError> {
+    if guesses_len != n_lanes {
+        return Err(NeutronicsError::InvalidInput(format!(
+            "streaming batched CMFD guesses length {guesses_len} != {n_lanes}"
+        )));
+    }
+    if cmfd_cfg.group_mode != CmfdGroupMode::OneGroup {
+        return Err(NeutronicsError::InvalidInput(
+            "resident CMFD needs 1G coarse groups".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 /// Builds, uploads, and drops each lane's host operator one at a time to bound peak host memory.
 #[allow(
     clippy::too_many_arguments,
@@ -2071,10 +2074,7 @@ where
     ) -> Result<(), NeutronicsError>,
 {
     let (xs0, op0) = build_lane(0)?;
-    validate_cmfd_inputs(&xs0, &op0, eigen_cfg, cmfd_cfg, tol)?;
-    if let Some(why) = resident_cmfd_unsupported(&op0, cmfd_cfg) {
-        return Err(NeutronicsError::InvalidInput(why.to_string()));
-    }
+    validate_streaming_lane(&xs0, &op0, eigen_cfg, cmfd_cfg, tol, None)?;
     let first_shape = (op0.total_dof(), op0.n_groups);
     let (gm, topo, shared_plan, shared_geom) =
         init_streaming_shared(mesh, &xs0, &op0, cmfd_cfg)?;
@@ -2098,20 +2098,14 @@ where
 
     for l in 1..n_lanes {
         let (xs, op) = build_lane(l)?;
-        validate_cmfd_inputs(&xs, &op, eigen_cfg, cmfd_cfg, tol)?;
-        if let Some(why) = resident_cmfd_unsupported(&op, cmfd_cfg) {
-            return Err(NeutronicsError::InvalidInput(why.to_string()));
-        }
-        if (op.total_dof(), op.n_groups) != first_shape {
-            return Err(NeutronicsError::InvalidInput(
-                "batched resident CMFD lanes differ in size".to_string(),
-            ));
-        }
-        if !topo.matches_pattern(op.n_cells, op.cell_pattern()) {
-            return Err(NeutronicsError::InvalidInput(
-                "batched resident CMFD lanes differ in mesh sparsity pattern".to_string(),
-            ));
-        }
+        validate_streaming_lane(
+            &xs,
+            &op,
+            eigen_cfg,
+            cmfd_cfg,
+            tol,
+            Some((first_shape, &topo)),
+        )?;
         let owned =
             OwnedStreamingTables::build(mesh, &topo, &shared_geom, &xs, op.mode, &gm)?;
         let tables = owned.as_resident_tables(&topo, &shared_geom, &op, cmfd_cfg);
@@ -2165,10 +2159,7 @@ where
     ) -> Result<(), NeutronicsError>,
 {
     let (xs0, op0) = build_lane(0)?;
-    validate_cmfd_inputs(&xs0, &op0, eigen_cfg, cmfd_cfg, tol)?;
-    if let Some(why) = resident_cmfd_unsupported(&op0, cmfd_cfg) {
-        return Err(NeutronicsError::InvalidInput(why.to_string()));
-    }
+    validate_streaming_lane(&xs0, &op0, eigen_cfg, cmfd_cfg, tol, None)?;
     let first_shape = (op0.total_dof(), op0.n_groups);
     let (gm, topo, shared_plan, shared_geom) =
         init_streaming_shared(mesh, &xs0, &op0, cmfd_cfg)?;
@@ -2202,21 +2193,14 @@ where
             for l in 1..n_lanes {
                 let built = (|| {
                     let (xs, op) = build_ref(l)?;
-                    validate_cmfd_inputs(&xs, &op, eigen_cfg, cmfd_cfg, tol)?;
-                    if let Some(why) = resident_cmfd_unsupported(&op, cmfd_cfg) {
-                        return Err(NeutronicsError::InvalidInput(why.to_string()));
-                    }
-                    if (op.total_dof(), op.n_groups) != first_shape {
-                        return Err(NeutronicsError::InvalidInput(
-                            "batched resident CMFD lanes differ in size".to_string(),
-                        ));
-                    }
-                    if !topo_ref.matches_pattern(op.n_cells, op.cell_pattern()) {
-                        return Err(NeutronicsError::InvalidInput(
-                            "batched resident CMFD lanes differ in mesh sparsity pattern"
-                                .to_string(),
-                        ));
-                    }
+                    validate_streaming_lane(
+                        &xs,
+                        &op,
+                        eigen_cfg,
+                        cmfd_cfg,
+                        tol,
+                        Some((first_shape, topo_ref)),
+                    )?;
                     let owned = OwnedStreamingTables::build(
                         mesh, topo_ref, geom_ref, &xs, op.mode, gm_ref,
                     )?;
@@ -2627,7 +2611,7 @@ where
 
 /// Forward eigenpairs of a batch of replicas streamed one `(MacroXsField, MultiGroupOperator)`
 /// pair at a time into backend storage so only one fine-mesh operator resides on the host while
-/// preparing `B` lanes (`M8c` 90 GB Blackwell Regime A / B without host RAM exhaustion).
+/// preparing `B` lanes (90 GB Blackwell Regime A / B without host RAM exhaustion).
 ///
 /// # Errors
 /// Returns [`NeutronicsError`] on invalid or unsupported inputs, mismatched lane sizes, upload/backend
@@ -2663,17 +2647,7 @@ where
     if n_lanes == 0 {
         return Ok(Vec::new());
     }
-    if guesses.len() != n_lanes {
-        return Err(NeutronicsError::InvalidInput(format!(
-            "streaming batched CMFD guesses length {} != {n_lanes}",
-            guesses.len()
-        )));
-    }
-    if cmfd_cfg.group_mode != CmfdGroupMode::OneGroup {
-        return Err(NeutronicsError::InvalidInput(
-            "resident CMFD needs 1G coarse groups".to_string(),
-        ));
-    }
+    validate_streaming_batch_args(n_lanes, guesses.len(), cmfd_cfg)?;
     let (group_map, staged) = stage_streaming_lanes(
         mesh,
         n_lanes,
@@ -2733,17 +2707,7 @@ where
     if n_lanes == 0 {
         return Ok(Vec::new());
     }
-    if guesses.len() != n_lanes {
-        return Err(NeutronicsError::InvalidInput(format!(
-            "streaming batched CMFD guesses length {} != {n_lanes}",
-            guesses.len()
-        )));
-    }
-    if cmfd_cfg.group_mode != CmfdGroupMode::OneGroup {
-        return Err(NeutronicsError::InvalidInput(
-            "resident CMFD needs 1G coarse groups".to_string(),
-        ));
-    }
+    validate_streaming_batch_args(n_lanes, guesses.len(), cmfd_cfg)?;
     let (group_map, staged) = stage_streaming_lanes_pipelined(
         mesh,
         n_lanes,

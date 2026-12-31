@@ -1,6 +1,6 @@
 // Academic preprint template for ATOME Project (arXiv / HAL / PDF/A-2b).
 // Single-column research article layout with authentic horizontal logo
-// (engraved atom + ATOME PROJECT / Nuclear Simulation), ISO date,
+// (engraved atom + ATOME PROJECT / Computational Physics), ISO date,
 // name & email only, sharp corners, and clean non-colliding headers.
 
 #let sans-font = "Atkinson Hyperlegible Next"

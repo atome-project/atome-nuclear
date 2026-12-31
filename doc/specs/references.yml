@@ -1373,3 +1373,321 @@ openmc0153:
   title: "OpenMC v0.15.3 — Open-Source Monte Carlo Particle Transport Code (Release Documentation and Source)"
   date: 2025
   url: "https://github.com/openmc-dev/openmc/releases/tag/v0.15.3"
+
+bardeen1972:
+  type: article
+  author:
+    - Bardeen, James M.
+    - Press, William H.
+    - Teukolsky, Saul A.
+  title: "Rotating Black Holes: Locally Nonrotating Frames, Energy Extraction, and Scalar Synchrotron Radiation"
+  date: 1972
+  page-range: "347-369"
+  serial-number:
+    doi: "10.1086/151796"
+  parent:
+    type: periodical
+    title: The Astrophysical Journal
+    volume: "178"
+
+bardeen1973:
+  type: chapter
+  author:
+    - Bardeen, James M.
+  title: "Timelike and null geodesics in the Kerr metric"
+  date: 1973
+  page-range: "215-239"
+  parent:
+    type: book
+    title: "Black Holes (Les Houches École d'Été de Physique Théorique)"
+    editor:
+      - DeWitt, C.
+      - DeWitt, B. S.
+    publisher: Gordon and Breach
+
+novikov1973:
+  type: chapter
+  author:
+    - Novikov, Igor D.
+    - Thorne, Kip S.
+  title: "Astrophysics of black holes"
+  date: 1973
+  page-range: "343-450"
+  parent:
+    type: book
+    title: "Black Holes (Les Houches École d'Été de Physique Théorique)"
+    editor:
+      - DeWitt, C.
+      - DeWitt, B. S.
+    publisher: Gordon and Breach
+
+lupton2004:
+  type: article
+  author:
+    - Lupton, Robert
+    - Blanton, Michael R.
+    - Fekete, George
+    - Hogg, David W.
+    - O'Mullane, Wil
+    - Szalay, Alex
+    - Wherry, Nicholas
+  title: "Preparing Red-Green-Blue Images from CCD Data"
+  date: 2004
+  page-range: "133-137"
+  serial-number:
+    doi: "10.1086/382245"
+  parent:
+    type: periodical
+    title: Publications of the Astronomical Society of the Pacific
+    volume: "116"
+
+dexter2016:
+  type: article
+  author:
+    - Dexter, Jason
+  title: "A public code for general relativistic, polarised radiative transfer around spinning black holes"
+  date: 2016
+  page-range: "115-136"
+  serial-number:
+    doi: "10.1093/mnras/stw1526"
+  parent:
+    type: periodical
+    title: Monthly Notices of the Royal Astronomical Society
+    volume: "462"
+
+gold2020_eht:
+  type: article
+  author:
+    - Gold, Roman
+    - Broderick, Avery E.
+    - Younsi, Ziri
+    - Fromm, Christian M.
+    - Gammie, Charles F.
+    - Mościbrodzka, Monika
+    - Chan, Chi-kwan
+    - Dexter, Jason
+    - Prather, Ben S.
+    - Wong, George N.
+  title: "Verification of Radiative Transfer Schemes for the EHT"
+  date: 2020
+  page-range: "148"
+  serial-number:
+    doi: "10.3847/1538-4357/ab96c6"
+  parent:
+    type: periodical
+    title: The Astrophysical Journal
+    volume: "897"
+
+landi2004:
+  type: book
+  author:
+    - Landi Degl'Innocenti, Egidio
+    - Landolfi, Marco
+  title: "Polarization in Spectral Lines"
+  date: 2004
+  publisher: Kluwer Academic Publishers
+  serial-number:
+    doi: "10.1007/1-4020-2415-0"
+
+schneider1992_lensing:
+  type: book
+  author:
+    - Schneider, Peter
+    - Ehlers, Jürgen
+    - Falco, Emilio E.
+  title: "Gravitational Lenses"
+  date: 1992
+  publisher: Springer-Verlag
+  serial-number:
+    doi: "10.1007/978-3-662-03758-4"
+
+karras2012:
+  type: article
+  author:
+    - Karras, Tero
+  title: "Maximizing Parallelism in the Construction of BVHs, Octrees, and k-d Trees"
+  date: 2012
+  page-range: "33-37"
+  parent:
+    type: proceedings
+    title: Proceedings of the Fourth ACM SIGGRAPH / Eurographics Conference on High-Performance Graphics (HPG 2012)
+
+wendland1995:
+  type: article
+  author:
+    - Wendland, Holger
+  title: "Piecewise polynomial, positive definite and compactly supported radial functions of minimal degree"
+  date: 1995
+  page-range: "389-396"
+  serial-number:
+    doi: "10.1007/BF02123482"
+  parent:
+    type: periodical
+    title: Advances in Computational Mathematics
+    volume: "4"
+
+pascucci2004:
+  type: article
+  author:
+    - Pascucci, I.
+    - Wolf, S.
+    - Steinacker, J.
+    - Dullemond, C. P.
+    - Henning, Th.
+    - Niccolini, G.
+    - Woitke, P.
+    - Lopez, B.
+  title: "The 2D continuum radiative transfer problem: Benchmark results for disk configurations"
+  date: 2004
+  page-range: "793-805"
+  serial-number:
+    doi: "10.1051/0004-6361:20040017"
+  parent:
+    type: periodical
+    title: Astronomy and Astrophysics
+    volume: "417"
+
+cardelli1989:
+  type: article
+  author:
+    - Cardelli, Jason A.
+    - Clayton, Geoffrey C.
+    - Mathis, John S.
+  title: "The Relationship between Infrared, Optical, and Ultraviolet Extinction"
+  date: 1989
+  page-range: "245-256"
+  serial-number:
+    doi: "10.1086/167900"
+  parent:
+    type: periodical
+    title: The Astrophysical Journal
+    volume: "345"
+
+toro2009_riemann:
+  type: book
+  author:
+    - Toro, Eleuterio F.
+  title: "Riemann Solvers and Numerical Methods for Fluid Dynamics: A Practical Introduction"
+  date: 2009
+  edition: "3"
+  publisher: Springer-Verlag
+  serial-number:
+    doi: "10.1007/b79761"
+
+kamm2007_sedov:
+  type: article
+  author:
+    - Kamm, James R.
+    - Timmes, F. X.
+  title: "On Efficient Generation of Numerically Robust Sedov Solutions"
+  date: 2007
+  page-range: "228-238"
+  serial-number:
+    doi: "10.1086/513142"
+  parent:
+    type: periodical
+    title: The Astrophysical Journal Supplement Series
+    volume: "170"
+
+read2009_tov:
+  type: article
+  author:
+    - Read, Jocelyn S.
+    - Lackey, Benjamin D.
+    - Owen, Benjamin J.
+    - Friedman, John L.
+  title: "Constraints on a phenomenologically parameterized neutron-star equation of state"
+  date: 2009
+  page-range: "124032"
+  serial-number:
+    doi: "10.1103/PhysRevD.79.124032"
+  parent:
+    type: periodical
+    title: Physical Review D
+    volume: "79"
+
+beloborodov2002:
+  type: article
+  author:
+    - Beloborodov, Andrei M.
+  title: "Gravitational Bending of Light Near Compact Objects"
+  date: 2002
+  page-range: "L85-L88"
+  serial-number:
+    doi: "10.1086/339511"
+  parent:
+    type: periodical
+    title: The Astrophysical Journal
+    volume: "566"
+
+bogdanov2019_nicer:
+  type: article
+  author:
+    - Bogdanov, Slavko
+    - Lamb, Frederick K.
+    - Mahmoodifar, Simin
+    - Miller, M. Coleman
+    - Morsink, Sharon M.
+    - Riley, Thomas E.
+    - Strohmayer, Tod E.
+    - Tung, A. K.
+    - Watts, Anna L.
+    - Dittmann, Alexander J.
+    - Chakrabarty, Deepto
+    - Guillot, Sebastien
+    - Arzoumanian, Zaven
+    - Gendreau, Keith C.
+  title: "Constraining the Neutron Star Mass-Radius Relation and Dense Matter Equation of State with NICER. II. Emission from Hot Spots on a Rapidly Rotating Neutron Star"
+  date: 2019
+  page-range: "L26"
+  serial-number:
+    doi: "10.3847/2041-8213/ab5968"
+  parent:
+    type: periodical
+    title: The Astrophysical Journal Letters
+    volume: "887"
+
+neckel1994:
+  type: article
+  author:
+    - Neckel, Heinz
+    - Labs, Dietrich
+  title: "Solar limb darkening 1986-1990 (lambda 303 to 1099 nm)"
+  date: 1994
+  page-range: "91-114"
+  serial-number:
+    doi: "10.1007/BF00717213"
+  parent:
+    type: periodical
+    title: Solar Physics
+    volume: "153"
+
+arnett1982:
+  type: article
+  author:
+    - Arnett, W. David
+  title: "Type I supernovae. I. Analytic solutions for the early part of the light curve"
+  date: 1982
+  page-range: "785-797"
+  serial-number:
+    doi: "10.1086/159681"
+  parent:
+    type: periodical
+    title: The Astrophysical Journal
+    volume: "253"
+
+nomoto1984_w7:
+  type: article
+  author:
+    - Nomoto, K.
+    - Thielemann, F.-K.
+    - Yokoi, K.
+  title: "Accreting white dwarf models for Type I supernovae. III. Carbon deflagration supernovae"
+  date: 1984
+  page-range: "644-658"
+  serial-number:
+    doi: "10.1086/162639"
+  parent:
+    type: periodical
+    title: The Astrophysical Journal
+    volume: "286"

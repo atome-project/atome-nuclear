@@ -49,4 +49,16 @@ pub enum SdkError {
     #[cfg(feature = "sfr")]
     #[error(transparent)]
     Sfr(#[from] atome_sfr::SfrError),
+    /// PWR family crate error (enabled with `features = ["pwr"]`).
+    #[cfg(feature = "pwr")]
+    #[error(transparent)]
+    Pwr(#[from] atome_pwr::PwrError),
+    /// HTGR family crate error (enabled with `features = ["htgr"]`).
+    #[cfg(feature = "htgr")]
+    #[error(transparent)]
+    Htgr(#[from] atome_htgr::HtgrError),
+    /// MSR family crate error (enabled with `features = ["msr"]`).
+    #[cfg(feature = "msr")]
+    #[error(transparent)]
+    Msr(#[from] atome_msr::MsrError),
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 
 //! Drop-in CUDA trait adapters matching `atome-neutronics`, `atome-depletion`, and
-//! `atome-data` interfaces with M8c `batch_size` warp-batching hooks.
+//! `atome-data` interfaces with multi-replica `batch_size` warp-batching hooks.
 
 use crate::CudaError;
 #[cfg(feature = "cuda")]
@@ -21,11 +21,11 @@ use crate::GpuRunConfig;
 
 // - structures section                                                               - //
 
-/// CUDA GPU implementation boundary for [`NeutronicsOperator`] (`M8b` `cuSPARSE`/NVRTC backend).
+/// CUDA GPU implementation boundary for [`NeutronicsOperator`] (`cuSPARSE`/NVRTC backend).
 pub struct CudaNeutronicsOperator {
     /// Transport approximation (`TransportSp3` or `DiffusionP1`).
     pub mode: TransportMode,
-    /// Shared GPU strategy, mixed-precision precond, PTX cache, and M8c `batch_size` config.
+    /// Shared GPU strategy, mixed-precision precond, PTX cache, and replica `batch_size` config.
     pub config: GpuRunConfig,
     #[cfg(feature = "cuda")]
     runtime: Option<Arc<crate::context::CudaRuntime>>,
@@ -62,7 +62,7 @@ impl CudaNeutronicsOperator {
     /// Constructs a headless CUDA neutronics operator adapter after validating `config`.
     ///
     /// # Errors
-    /// Returns [`CudaError::InvalidInput`] if `config` violates M8b/M8c bounds.
+    /// Returns [`CudaError::InvalidInput`] if `config` fails batch-size or Krylov bounds validation.
     pub fn try_new(mode: TransportMode, config: GpuRunConfig) -> Result<Self, CudaError> {
         config.validate()?;
         Ok(Self {
@@ -78,7 +78,7 @@ impl CudaNeutronicsOperator {
     /// Constructs a live GPU-bound CUDA neutronics operator (`--features cuda`).
     ///
     /// # Errors
-    /// Returns [`CudaError::InvalidInput`] if `config` violates M8b/M8c bounds.
+    /// Returns [`CudaError::InvalidInput`] if `config` fails batch-size or Krylov bounds validation.
     #[cfg(feature = "cuda")]
     pub fn with_runtime(
         mode: TransportMode,
@@ -172,9 +172,9 @@ impl NeutronicsOperator for CudaNeutronicsOperator {
     }
 }
 
-/// CUDA GPU implementation boundary for batched [`DepletionEngine`] (`CRAM-16` on Blackwell).
+/// CUDA GPU implementation boundary for batched [`DepletionEngine`] (`CRAM-16` on GPU).
 pub struct CudaDepletionEngine {
-    /// GPU execution configuration (including M8c `batch_size` hook).
+    /// GPU execution configuration (including replica `batch_size` hook).
     pub config: GpuRunConfig,
     #[cfg(feature = "cuda")]
     runtime: Option<Arc<crate::context::CudaRuntime>>,
@@ -300,7 +300,7 @@ impl DepletionEngine for CudaDepletionEngine {
 
 /// CUDA GPU implementation boundary for full-core pin-by-pin [`ThermalHydraulicsModel`].
 pub struct CudaSubchannelTh {
-    /// GPU execution configuration (including M8c `batch_size` hook).
+    /// GPU execution configuration (including replica `batch_size` hook).
     pub config: GpuRunConfig,
     #[cfg(feature = "cuda")]
     runtime: Option<Arc<crate::context::CudaRuntime>>,
@@ -406,7 +406,7 @@ impl ThermalHydraulicsModel for CudaSubchannelTh {
         _dt: f64,
     ) -> Result<ThField, atome_data::DataError> {
         Err(atome_data::DataError::InvalidInput(format!(
-            "CudaSubchannelTh::step_implicit (batch={}) awaits M8b transient subchannel kernel",
+            "CudaSubchannelTh::step_implicit (batch={}) requires an explicit transient subchannel kernel",
             self.config.batch_size
         )))
     }

@@ -8,9 +8,21 @@ use std::sync::Arc;
 #[cfg(feature = "cuda")]
 use crate::CudaError;
 
-// - structures section                                                               - //
+// - architecture section                                                             - //
 
 /// CUDA compute capability pair `(major, minor)` queried dynamically from the active context.
+///
+/// # Examples
+///
+/// ```
+/// use atome_cuda::GpuArch;
+///
+/// let arch = GpuArch::BLACKWELL_RTX;
+/// assert_eq!(arch.sm_tag(), "sm_120");
+/// assert_eq!(arch.nvrtc_arch_flag(), "--gpu-architecture=compute_120");
+/// assert!(arch.prefers_ozaki_int8());
+/// assert!(!GpuArch::HOPPER.prefers_ozaki_int8());
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GpuArch {
     /// Compute capability major version (e.g. `12` for Blackwell RTX).
@@ -100,7 +112,7 @@ impl GpuDeviceInfo {
 /// first use when a library is missing, so callers check this before touching the driver.
 #[cfg(feature = "cuda")]
 #[must_use]
-pub fn cuda_libraries_present() -> bool {
+pub(crate) fn cuda_libraries_present() -> bool {
     // ------------------------------------ UNSAFE ------------------------------------ //
     // SAFETY: `is_culib_present` only attempts to `dlopen` `libcuda` and reports success;
     // it dereferences nothing and has no preconditions.
@@ -116,7 +128,7 @@ pub fn cuda_libraries_present() -> bool {
     // ------------------------------------ UNSAFE ------------------------------------ //
 }
 
-// - structures section                                                               - //
+// - runtime section                                                                  - //
 
 /// Live `cudarc` driver runtime handle initialized via dynamic loading (`--features cuda`).
 #[cfg(feature = "cuda")]
@@ -132,6 +144,18 @@ impl CudaRuntime {
     // constructors
     /// Dynamically binds to `libcuda.so`, initializes CUDA device `ordinal`, queries compute
     /// capability and ECC state, and fails cleanly if no CUDA driver/device is present.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use atome_cuda::CudaRuntime;
+    ///
+    /// # fn main() -> Result<(), atome_cuda::CudaError> {
+    /// let rt = CudaRuntime::try_init(0)?;
+    /// println!("{} ({})", rt.info.name, rt.info.arch.sm_tag());
+    /// # Ok(())
+    /// # }
+    /// ```
     ///
     /// # Errors
     /// Returns [`CudaError::Device`] if dynamic CUDA initialization or queries fail.
@@ -185,6 +209,9 @@ impl CudaRuntime {
             cuda_version,
             total_vram_bytes,
         };
+        if let Some(msg) = info.ecc_warning() {
+            tracing::warn!(ordinal, arch = %info.arch.sm_tag(), "{msg}");
+        }
         Ok(Self { ctx, info })
     }
 

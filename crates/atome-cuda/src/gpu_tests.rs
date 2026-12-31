@@ -62,7 +62,7 @@ use crate::{
     PtxDiskCache, ResidentGpuStats,
 };
 
-// - structures section                                                               - //
+// - test harness section                                                             - //
 
 // Fixtures
 
@@ -466,7 +466,7 @@ fn cell_level(c: Core) -> Core {
     (format!("{label} cell"), mesh, xs, op, cfg, ecfg)
 }
 
-// - functions section                                                                - //
+// - slot parity helpers section                                                      - //
 
 // Coarse solver primitives and eigensolves (bit for bit against the host mirror)
 
@@ -767,7 +767,7 @@ impl<B: ResidentCmfdBackend> ResidentCmfdBackend for Recorder<'_, B> {
     }
 }
 
-// - structures section                                                               - //
+// - lockstep stats section                                                           - //
 
 // Lockstep: every device operation repeated on the CPU backend's state
 
@@ -1090,7 +1090,7 @@ fn gpu_resident_lockstep_matches_cpu_backend() {
     }
 }
 
-// - functions section                                                                - //
+// - depletion and cmfd tests section                                                 - //
 
 // End to end: device solves against the CPU CMFD
 
@@ -1438,9 +1438,9 @@ fn gpu_coarse_solver_rejects_bad_inputs() {
     assert!(coarse_eigen_iterate(&mut host, &sys.view(), &bad_req, &mut phi).is_err());
 }
 
-// - structures section                                                               - //
+// - wielandt lockstep section                                                        - //
 
-// Device Wielandt solve (the M7b reference eigensolve on the GPU)
+// Device Wielandt solve (reference shifted eigensolve on the GPU)
 
 /// Worst deviations of the device primitives from the host ones seen by the Wielandt lockstep.
 #[derive(Debug, Default)]
@@ -2028,7 +2028,7 @@ fn gpu_wielandt_rejects_bad_inputs() {
     assert!(out.iter().all(|&v| v == 0.0));
 }
 
-// - functions section                                                                - //
+// - nem offload tests section                                                        - //
 
 // NEM accelerator 1G eigensolves on the device
 
@@ -2188,10 +2188,10 @@ fn gpu_resident_wielandt_fallback_matches_cpu_fallback() {
     }
 }
 
-/// M8c Phase 2 on the device: a batch of perturbed `RZ` replicas (cold and warm lanes) solved by
-/// the lockstep batched driver on `GpuBatchedResidentCmfd` (lane-batched PCG). Every lane matches
-/// its single-lane device resident solve (same cycles, |Δk| <= 1e-12; reported bit for bit) and
-/// the CPU batched reference (the M8c parity gate, |Δk| <= 1e-10).
+/// Device lane-batched sweep parity: a batch of perturbed `RZ` replicas (cold and warm lanes)
+/// solved by the lockstep batched driver on `GpuBatchedResidentCmfd` (lane-batched PCG). Every
+/// lane matches its single-lane device resident solve (same cycles, |Δk| <= 1e-12; reported bit
+/// for bit) and the CPU batched reference (parity gate |Δk| <= 1e-10).
 #[test]
 fn gpu_batched_lanes_match_single_lane_device_solves() {
     let Some(g) = gpu("gpu_batched_lanes_match_single_lane_device_solves") else {
@@ -2891,5 +2891,124 @@ fn gpu_space_time_linear_matches_cpu() {
     );
     eprintln!(
         "[gpu-test] space-time linear ({label}): rel={rel:.3e} iters gpu={gpu_it} cpu={cpu_it}"
+    );
+}
+
+#[test]
+fn gpu_moc_2d_sweep_matches_cpu_ref() {
+    let Some(g) = gpu("gpu_moc_2d_sweep_matches_cpu_ref") else {
+        return;
+    };
+    let n_rays = 256_usize;
+    let n_fsr = 16_usize;
+    let inv_sin_theta = 1.0 / 0.78_f64;
+
+    // Include exact void FSRs (sig_t == 0.0) alongside attenuating regions.
+    let fsr_sig_t: Vec<f64> = (0..n_fsr)
+        .map(|f| {
+            if f % 5 == 0 {
+                0.0
+            } else {
+                0.05 + 0.09 * usize_to_f64(f)
+            }
+        })
+        .collect();
+    let fsr_q_bar: Vec<f64> = (0..n_fsr)
+        .map(|f| {
+            if f % 5 == 0 {
+                0.0
+            } else {
+                0.15 + 0.18 * usize_to_f64(f)
+            }
+        })
+        .collect();
+
+    let mut ray_offsets = Vec::with_capacity(n_rays + 1);
+    let mut seg_fsr_ids = Vec::new();
+    let mut seg_lengths = Vec::new();
+    let mut ray_weights = Vec::with_capacity(n_rays);
+    let mut psi_in = Vec::with_capacity(n_rays);
+    ray_offsets.push(0_u32);
+    for r in 0..n_rays {
+        let n_seg = r % 9; // 0..=8 segments per ray (exercises empty rays too).
+        for s in 0..n_seg {
+            let fsr = (r * 3 + s * 5) % n_fsr;
+            seg_fsr_ids.push(u32::try_from(fsr).unwrap());
+            seg_lengths.push(0.12 + 0.07 * usize_to_f64((r + s) % 11));
+        }
+        ray_offsets.push(u32::try_from(seg_fsr_ids.len()).unwrap());
+        ray_weights.push(0.02 + 0.003 * usize_to_f64((r % 13) + 1));
+        psi_in.push(0.5 + 0.05 * usize_to_f64(r % 17));
+    }
+
+    let cpu = crate::moc_sweep_ray_batch_cpu_ref(
+        &ray_offsets,
+        &seg_fsr_ids,
+        &seg_lengths,
+        &ray_weights,
+        &fsr_sig_t,
+        &fsr_q_bar,
+        inv_sin_theta,
+        &psi_in,
+    )
+    .unwrap();
+    let cfg = crate::MocGpuConfig {
+        block_size: crate::MOC_SWEEP_BLOCK_SIZE,
+        inv_sin_theta,
+    };
+    let gpu_out = crate::GpuMoc2dEngine::new(&g.rt, &g.lib)
+        .sweep_ray_batch_f64(
+            &ray_offsets,
+            &seg_fsr_ids,
+            &seg_lengths,
+            &ray_weights,
+            &fsr_sig_t,
+            &fsr_q_bar,
+            &psi_in,
+            cfg,
+        )
+        .unwrap();
+
+    assert_eq!(gpu_out.psi_out.len(), cpu.psi_out.len());
+    assert_eq!(gpu_out.seg_flux_delta.len(), cpu.seg_flux_delta.len());
+    assert!(gpu_out.psi_out.iter().all(|v| v.is_finite()));
+    assert!(gpu_out.seg_flux_delta.iter().all(|v| v.is_finite()));
+
+    let mut max_psi_err = 0.0_f64;
+    for (&got, &want) in gpu_out.psi_out.iter().zip(&cpu.psi_out) {
+        let err = (got - want).abs();
+        let scale = want.abs().max(1.0);
+        max_psi_err = max_psi_err.max(err / scale);
+        assert!(
+            err <= 1.0e-13 * scale,
+            "moc psi_out drift: got={got:.16e} want={want:.16e} err={err:.3e}"
+        );
+    }
+    let mut max_seg_err = 0.0_f64;
+    for (k, (&got, &want)) in gpu_out
+        .seg_flux_delta
+        .iter()
+        .zip(&cpu.seg_flux_delta)
+        .enumerate()
+    {
+        let fsr = usize::try_from(seg_fsr_ids[k]).unwrap();
+        if fsr_sig_t[fsr] == 0.0 {
+            assert_eq!(
+                got.to_bits(),
+                0.0_f64.to_bits(),
+                "moc void segment {k} (fsr {fsr}) must produce exact 0.0 delta, got={got}"
+            );
+        }
+        let err = (got - want).abs();
+        let scale = want.abs().max(1.0);
+        max_seg_err = max_seg_err.max(err / scale);
+        assert!(
+            err <= 1.0e-13 * scale,
+            "moc seg_flux_delta[{k}] drift: got={got:.16e} want={want:.16e} err={err:.3e}"
+        );
+    }
+    eprintln!(
+        "[gpu-test] moc_2d_sweep ({n_rays} rays, {} segs): max_psi_rel={max_psi_err:.3e} max_seg_rel={max_seg_err:.3e}",
+        seg_fsr_ids.len()
     );
 }
