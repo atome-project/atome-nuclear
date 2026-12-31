@@ -123,6 +123,9 @@ pub enum DispatchOrder {
     ByEnergy,
     /// Sort `XsLookup` queue by ascending bank lane index (coalesces `SoA` reads).
     ByLaneIndex,
+    /// Adaptive GPU order: `Stable` when XS tables fit in L2, periodic energy
+    /// sort otherwise; CPU treats this identically to [`Self::Stable`].
+    Auto,
 }
 
 // - structures section                                                               - //
@@ -798,7 +801,7 @@ impl EventEngine {
         order: DispatchOrder,
     ) -> Result<(), McError> {
         match order {
-            DispatchOrder::Stable => Ok(()),
+            DispatchOrder::Stable | DispatchOrder::Auto => Ok(()),
             DispatchOrder::ByEnergy => {
                 self.queues.sort_by_energy(EventQueue::XsLookup, bank)
             }
@@ -826,7 +829,7 @@ impl EventEngine {
         scratch: &mut EventScratch,
     ) -> Result<(), McError> {
         match order {
-            DispatchOrder::Stable => Ok(()),
+            DispatchOrder::Stable | DispatchOrder::Auto => Ok(()),
             DispatchOrder::ByEnergy => self.queues.sort_by_energy_with_scratch(
                 EventQueue::XsLookup,
                 bank,

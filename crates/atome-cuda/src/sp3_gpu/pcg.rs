@@ -968,7 +968,7 @@ impl<'a> GpuSp3Solver<'a> {
         )?;
 
         let init_step = if params.warm_init {
-            3_usize
+            6_usize
         } else {
             PCG_BATCH_ITERS
         };

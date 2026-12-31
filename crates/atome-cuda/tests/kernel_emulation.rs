@@ -582,8 +582,10 @@ fn dispatcher() -> String {
             .map(|(k, &kind)| cxx_arg(kind, k))
             .collect();
         // Block-tree reductions (their barriers may sit in shared device helpers) run on the pool.
+        let body = kernel_body(src, sig.name);
         let launcher = if sig.block != BlockRule::Any
-            || kernel_body(src, sig.name).contains("__syncthreads")
+            || body.contains("__syncthreads")
+            || body.contains("__shared__")
         {
             "launch_pool"
         } else {
@@ -1725,6 +1727,132 @@ fn check_captured(emu: &Emu, label: &str, op: &MultiGroupOperator, cap: &Capture
             ],
         );
         sc.dump(emu, "fission", y);
+        // Group-major (`[g][cell]`, `[g][member]`, `[g][bnd]`) kernels must match bit-exact.
+        let t_cg_gc = |src: &[f64], rows: usize, ng: usize| -> Vec<f64> {
+            let mut dst = vec![0.0_f64; src.len()];
+            for r in 0..rows {
+                for g in 0..ng {
+                    dst[g * rows + r] = src[r * ng + g];
+                }
+            }
+            dst
+        };
+        let t_bnd_gc = |src: &[f64], nb: usize, ng: usize| -> Vec<f64> {
+            let mut dst = vec![0.0_f64; src.len()];
+            for b in 0..nb {
+                for g in 0..ng {
+                    let s = (b * ng + g) * 2;
+                    let d = (g * nb + b) * 2;
+                    dst[d] = src[s];
+                    dst[d + 1] = src[s + 1];
+                }
+            }
+            dst
+        };
+        let b_st_gm = sc.f64s(emu, &t_cg_gc(&t.sig_t, nc, ng));
+        let b_sc_gm = sc.f64s(emu, &t_cg_gc(&t.scat_col, nc, ng));
+        let b_d0_gm = sc.f64s(emu, &t_cg_gc(&t.d0, nc, ng));
+        let b_pr_gm = sc.f64s(emu, &t_cg_gc(&t.prod, nc, ng));
+        let b_tau_gm = sc.f64s(emu, &t_cg_gc(&t.cif_tau, t.cif_owner.len(), ng));
+        let b_bh_gm = sc.f64s(emu, &t_bnd_gc(&t.bnd_h, n_bnd, ng));
+        let b_fp_gm = sc.f64s(emu, &t_cg_gc(f_prod, nc, ng));
+        let b_fe_gm = sc.f64s(emu, &t_cg_gc(f_emit, nc, ng));
+        let cell_out_gm = sc.zeros(6 * nc);
+        let node_out_gm = sc.zeros(7 * nn);
+        let j0_gm = sc.zeros(n_cif + n_bnd);
+        let y_gm = sc.zeros(total);
+        sc.launch(
+            "cmfd_collapse_cells_1g_gm_f64",
+            grid(nc),
+            256,
+            &[
+                Arg::I(nci),
+                Arg::I(ngi),
+                Arg::D(t.flux_floor),
+                Arg::D(t.bz2),
+                Arg::B(b_st_gm),
+                Arg::B(b_sc_gm),
+                Arg::B(b_d0_gm),
+                Arg::B(b_pr_gm),
+                Arg::B(b_su),
+                Arg::B(b_phi),
+                Arg::B(cell_out_gm),
+            ],
+        );
+        if var_part {
+            sc.launch(
+                "cmfd_aggregate_nodes_1g_var_f64",
+                grid(nn),
+                256,
+                &[
+                    Arg::I(nni),
+                    Arg::I(nci),
+                    Arg::D(t.flux_floor),
+                    Arg::B(b_node_ptr),
+                    Arg::B(b_vol),
+                    Arg::B(b_nvol),
+                    Arg::B(b_chi),
+                    Arg::B(cell_out_gm),
+                    Arg::B(node_out_gm),
+                ],
+            );
+        } else {
+            sc.launch(
+                "cmfd_aggregate_nodes_1g_f64",
+                grid(nn),
+                256,
+                &[
+                    Arg::I(nni),
+                    Arg::I(i32_of(t.block)),
+                    Arg::I(nci),
+                    Arg::D(t.flux_floor),
+                    Arg::B(b_vol),
+                    Arg::B(b_nvol),
+                    Arg::B(b_chi),
+                    Arg::B(cell_out_gm),
+                    Arg::B(node_out_gm),
+                ],
+            );
+        }
+        sc.launch(
+            "cmfd_restrict_faces_gm_f64",
+            grid(n_cif + n_bnd),
+            256,
+            &[
+                Arg::I(i32_of(n_cif)),
+                Arg::I(i32_of(n_bnd)),
+                Arg::I(nci),
+                Arg::I(ngi),
+                Arg::B(b_ptr),
+                Arg::B(b_own),
+                Arg::B(b_nei),
+                Arg::B(b_sign),
+                Arg::B(b_tau_gm),
+                Arg::B(b_area),
+                Arg::B(b_bown),
+                Arg::B(b_barea),
+                Arg::B(b_bh_gm),
+                Arg::B(b_phi),
+                Arg::B(j0_gm),
+            ],
+        );
+        sc.launch(
+            "cmfd_fission_gm_f64",
+            grid(nc),
+            256,
+            &[
+                Arg::I(nci),
+                Arg::I(ngi),
+                Arg::B(b_vol),
+                Arg::B(b_fp_gm),
+                Arg::B(b_fe_gm),
+                Arg::B(b_phi),
+                Arg::B(y_gm),
+            ],
+        );
+        sc.dump(emu, "node_gm", node_out_gm);
+        sc.dump(emu, "j0_gm", j0_gm);
+        sc.dump(emu, "fission_gm", y_gm);
         // Prolongation with an arbitrary ratio per node, and the flat start.
         let ratio: Vec<f64> = (0..nn)
             .map(|a| 1.0 + 0.001 * usize_to_f64(a % 97))
@@ -1800,6 +1928,17 @@ fn check_captured(emu: &Emu, label: &str, op: &MultiGroupOperator, cap: &Capture
             op.apply_f(phi).unwrap()
         };
         assert_bits(&format!("{label} #{case} fission"), &out["fission"], &f_cpu);
+        assert_bits(
+            &format!("{label} #{case} node_gm"),
+            &out["node_gm"],
+            &out["node"],
+        );
+        assert_bits(&format!("{label} #{case} j0_gm"), &out["j0_gm"], &out["j0"]);
+        assert_bits(
+            &format!("{label} #{case} fission_gm"),
+            &out["fission_gm"],
+            &out["fission"],
+        );
         let mut p_cpu = vec![0.0_f64; total];
         for g in 0..ng {
             for i in 0..nc {
@@ -1908,14 +2047,17 @@ fn emulation_covers_every_resident_kernel() {
     let tested = [
         "cmfd_flat_init_f64",
         "cmfd_fission_f64",
+        "cmfd_fission_gm_f64",
         "cmfd_scale_copy_f64",
         "cmfd_scale_f64",
         "cmfd_prolong_f64",
         "cmfd_prolong_var_f64",
         "cmfd_collapse_cells_1g_f64",
+        "cmfd_collapse_cells_1g_gm_f64",
         "cmfd_aggregate_nodes_1g_f64",
         "cmfd_aggregate_nodes_1g_var_f64",
         "cmfd_restrict_faces_f64",
+        "cmfd_restrict_faces_gm_f64",
         "cmfd_dot3_partials_f64",
         "cmfd_delta_partials_f64",
         "cmfd_sub_sq_partials_f64",
@@ -3055,8 +3197,100 @@ fn emulated_cram16_batched_matches_exact_decay_and_stiff_chains() {
         ],
     );
     sc.dump(emu, "out", b_out);
+    let b_out_warp = sc.zeros(n_zones * n_rows);
+    sc.launch(
+        "cram16_batched_ipf_warp_f64",
+        n_zones.div_ceil(4),
+        64,
+        &[
+            Arg::I(i32_of(n_zones)),
+            Arg::I(i32_of(n_rows)),
+            Arg::I(i32_of(nnz)),
+            Arg::B(b_rp),
+            Arg::B(b_ci),
+            Arg::B(b_vals),
+            Arg::B(b_dt),
+            Arg::I(1),
+            Arg::I(1),
+            Arg::B(b_init),
+            Arg::B(b_out_warp),
+            Arg::B(b_wre),
+            Arg::B(b_wim),
+            Arg::B(b_rre),
+            Arg::B(b_rim),
+        ],
+    );
+    sc.dump(emu, "out_warp", b_out_warp);
     let out = sc.run(emu);
     let got = &out["out"];
+    let got_warp = &out["out_warp"];
+    assert_bits("cram16_batched_ipf_warp_f64 vs scalar", got_warp, got);
+
+    // Verify NaN handling and non-multiple-of-4 zone count (5 zones) with a singular/NaN zone.
+    let mut vals5 = vals_flat.clone();
+    vals5.extend_from_slice(&[f64::NAN, 0.0, 0.0, 0.0]);
+    vals5.extend_from_slice(&[-1.0e-3, 1.0e-3, -3.0e-4, 3.0e-4]);
+    let mut dts5 = dts.clone();
+    dts5.extend_from_slice(&[100.0, 500.0]);
+    let mut inits5 = inits_flat.clone();
+    inits5.extend_from_slice(&[1.0, 0.25, 0.10, 1.0, 0.25, 0.10]);
+    let n_z5 = 5_usize;
+    let mut sc5 = Script::new("cram16_warp_nan_5z");
+    let b_rp5 = sc5.i32s(emu, &row_ptr);
+    let b_ci5 = sc5.i32s(emu, &col_idx);
+    let b_v5 = sc5.f64s(emu, &vals5);
+    let b_dt5 = sc5.f64s(emu, &dts5);
+    let b_in5 = sc5.f64s(emu, &inits5);
+    let b_os5 = sc5.zeros(n_z5 * n_rows);
+    let b_ow5 = sc5.zeros(n_z5 * n_rows);
+    let b_wre5 = sc5.zeros(n_z5 * n_rows * n_rows);
+    let b_wim5 = sc5.zeros(n_z5 * n_rows * n_rows);
+    let b_rre5 = sc5.zeros(n_z5 * n_rows);
+    let b_rim5 = sc5.zeros(n_z5 * n_rows);
+    for (kname, g5, bl5, bout) in [
+        ("cram16_batched_ipf_f64", 1, 128, b_os5),
+        ("cram16_batched_ipf_warp_f64", n_z5.div_ceil(4), 64, b_ow5),
+    ] {
+        sc5.launch(
+            kname,
+            g5,
+            bl5,
+            &[
+                Arg::I(i32_of(n_z5)),
+                Arg::I(i32_of(n_rows)),
+                Arg::I(i32_of(nnz)),
+                Arg::B(b_rp5),
+                Arg::B(b_ci5),
+                Arg::B(b_v5),
+                Arg::B(b_dt5),
+                Arg::I(1),
+                Arg::I(1),
+                Arg::B(b_in5),
+                Arg::B(bout),
+                Arg::B(b_wre5),
+                Arg::B(b_wim5),
+                Arg::B(b_rre5),
+                Arg::B(b_rim5),
+            ],
+        );
+    }
+    sc5.dump(emu, "os5", b_os5);
+    sc5.dump(emu, "ow5", b_ow5);
+    let out5 = sc5.run(emu);
+    let (os5, ow5) = (&out5["os5"], &out5["ow5"]);
+    // Zone 3 (NaN input) must emit NaN across all rows without affecting zone 0..2 or zone 4.
+    assert!(ow5[3 * n_rows..4 * n_rows].iter().all(|v| v.is_nan()));
+    assert!(os5[3 * n_rows..4 * n_rows].iter().all(|v| v.is_nan()));
+    assert_bits(
+        "cram16 warp 5z finite [0..3]",
+        &ow5[..3 * n_rows],
+        &os5[..3 * n_rows],
+    );
+    assert_bits(
+        "cram16 warp 5z finite [4]",
+        &ow5[4 * n_rows..],
+        &os5[4 * n_rows..],
+    );
 
     for (z, &(l1, l2, dt)) in specs.iter().enumerate() {
         let s = &got[z * n_rows..(z + 1) * n_rows];

@@ -479,6 +479,7 @@ struct EngineKernels {
     surface_cross_csg: CudaFunction,
     collision_ce: CudaFunction,
     build_round_flags: CudaFunction,
+    build_collision_flags: CudaFunction,
     seed_source_bank: CudaFunction,
     scan_u32_blocks: CudaFunction,
     scan_u32_top: CudaFunction,
@@ -498,6 +499,7 @@ pub struct GpuTransportEngine {
     next_bank: BankBuffers,
     d_queue_a: CudaSlice<u32>,
     d_queue_b: CudaSlice<u32>,
+    d_coll_queue: CudaSlice<u32>,
     d_sort_q_tmp: CudaSlice<u32>,
     d_energy_keys_a: CudaSlice<u32>,
     d_energy_keys_b: CudaSlice<u32>,
@@ -653,6 +655,11 @@ impl GpuTransportEngine {
                 .map_err(mc_err)?,
             build_round_flags: CudaRuntime::load_function(&mod_col, "build_round_flags")
                 .map_err(mc_err)?,
+            build_collision_flags: CudaRuntime::load_function(
+                &mod_col,
+                "build_collision_flags",
+            )
+            .map_err(mc_err)?,
             seed_source_bank: CudaRuntime::load_function(&mod_col, "seed_source_bank")
                 .map_err(mc_err)?,
             scan_u32_blocks: CudaRuntime::load_function(&mod_col, "scan_u32_blocks")
@@ -691,6 +698,9 @@ impl GpuTransportEngine {
                 .alloc_zeros::<u32>(&stream, max_histories)
                 .map_err(mc_err)?,
             d_queue_b: rt
+                .alloc_zeros::<u32>(&stream, max_histories)
+                .map_err(mc_err)?,
+            d_coll_queue: rt
                 .alloc_zeros::<u32>(&stream, max_histories)
                 .map_err(mc_err)?,
             d_sort_q_tmp: rt
@@ -1017,7 +1027,22 @@ impl GpuTransportEngine {
         let ln_e_span = (e_max.max(e_min * 1.001).ln() - ln_e_min_sort).max(1.0e-9);
         let inv_dln_16 = 16.0 / ln_e_span;
         let phys_u32 = u32::from(physics_mode == PhysicsMode::ContinuousEnergy);
-        let sort_energy = opts.dispatch == crate::gpu::queues::DispatchOrder::ByEnergy;
+        let xs_bytes = (nd.union_grid.len()
+            + nd.mat_sigma_t.len()
+            + nd.mat_sigma_a.len()
+            + nd.mat_sigma_f.len()
+            + nd.majorant_grid.len()
+            + nd.mat_nu.len()
+            + nd.mat_tally_xs.len())
+        .saturating_mul(8);
+        let sort_stride: u64 =
+            match opts.dispatch {
+                crate::gpu::queues::DispatchOrder::ByEnergy => 1,
+                crate::gpu::queues::DispatchOrder::Auto => {
+                    if xs_bytes <= 24 * 1024 * 1024 { 0 } else { 8 }
+                }
+                _ => 0,
+            };
 
         let mut batch_tally = BatchTally::default();
         for req in tallies {
@@ -1122,7 +1147,10 @@ impl GpuTransportEngine {
                     )));
                 }
                 batch_rounds = batch_rounds.saturating_add(1);
-                if sort_energy && n_active >= DEFAULT_BLOCK_DIM {
+                if sort_stride != 0
+                    && n_active >= DEFAULT_BLOCK_DIM
+                    && (batch_rounds - 1).is_multiple_of(sort_stride)
+                {
                     self.sort_active_queue_by_energy(
                         active_a,
                         n_active,
@@ -1328,50 +1356,83 @@ impl GpuTransportEngine {
                 .map_err(mc_err)?;
 
                 let zero_nu = 0.0_f64;
-                GpuLaunch::new(
-                    &self.stream,
-                    &self.kernels.collision_ce,
-                    desc_of("collision_ce").map_err(mc_err)?,
-                )
-                .const_u32(q_in, n_act)
-                .mut_f64(&mut self.bank.u, n_hist)
-                .mut_f64(&mut self.bank.v, n_hist)
-                .mut_f64(&mut self.bank.w, n_hist)
-                .mut_f64(&mut self.bank.energy, n_hist)
-                .const_u32(&self.bank.mat, n_hist)
-                .const_u64(&self.bank.rng_base, n_hist)
-                .const_u64(&self.bank.rng_stride, n_hist)
-                .mut_u64(&mut self.bank.rng_ctr, n_hist)
-                .const_u32(&self.d_history_id, n_hist)
-                .mut_u32(&mut self.d_collisions, n_hist)
-                .mut_u32(&mut self.d_route, n_hist)
-                .const_f64(&self.d_sigma_t, n_hist)
-                .const_f64(&self.d_sigma_a, n_hist)
-                .const_f64(&self.d_sigma_f, n_hist)
-                .const_u32(&self.d_lo, n_hist)
-                .const_f64(&self.d_t, n_hist)
-                .const_f64(&d_awr, nd.n_mats)
-                .const_f64(&d_wa, nd.n_mats)
-                .const_f64(&d_wb, nd.n_mats)
-                .const_f64(&d_mnu, nd.mat_nu.len())
-                .mut_u32(&mut self.d_secondaries, n_hist)
-                .mut_f64(&mut self.d_fission_e, n_hist)
-                .mut_f64(&mut d_fission_f64, n_hist)
-                .mut_f64(&mut d_absorbed_f64, n_hist)
-                .mut_u32(&mut self.d_status, n_hist)
-                .f64(&zero_nu)
-                .f64(&e_min)
-                .f64(&e_max)
-                .u64(&seed)
-                .u32(&phys_u32)
-                .u32(&n_grid_u32)
-                .u32(&n_mats_u32)
-                .u32(&n_mg_u32)
-                .u32(&n_hist_u32)
-                .u32(&n_hist_u32)
-                .u32(&n_active)
-                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                .map_err(mc_err)?;
+                let (coll_q, coll_n, coll_grid) = if n_active >= DEFAULT_BLOCK_DIM {
+                    GpuLaunch::new(
+                        &self.stream,
+                        &self.kernels.build_collision_flags,
+                        desc_of("build_collision_flags").map_err(mc_err)?,
+                    )
+                    .const_u32(q_in, n_act)
+                    .const_u32(&self.d_route, n_hist)
+                    .mut_u8(&mut self.d_keep_flags, n_act)
+                    .u32(&n_hist_u32)
+                    .u32(&n_active)
+                    .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
+                    .map_err(mc_err)?;
+                    let nc = self
+                        .compact_ws
+                        .compact_device(
+                            &self.rt,
+                            &self.stream,
+                            q_in,
+                            &self.d_keep_flags,
+                            &mut self.d_coll_queue,
+                            n_act,
+                        )
+                        .map_err(mc_err)?;
+                    (&self.d_coll_queue, nc, nc.div_ceil(DEFAULT_BLOCK_DIM))
+                } else {
+                    (q_in, n_active, grid_dim)
+                };
+                if coll_n > 0 {
+                    let coll_act = usize::try_from(coll_n).map_err(|_| {
+                        McTransportError::History("coll active overflow".into())
+                    })?;
+                    GpuLaunch::new(
+                        &self.stream,
+                        &self.kernels.collision_ce,
+                        desc_of("collision_ce").map_err(mc_err)?,
+                    )
+                    .const_u32(coll_q, coll_act)
+                    .mut_f64(&mut self.bank.u, n_hist)
+                    .mut_f64(&mut self.bank.v, n_hist)
+                    .mut_f64(&mut self.bank.w, n_hist)
+                    .mut_f64(&mut self.bank.energy, n_hist)
+                    .const_u32(&self.bank.mat, n_hist)
+                    .const_u64(&self.bank.rng_base, n_hist)
+                    .const_u64(&self.bank.rng_stride, n_hist)
+                    .mut_u64(&mut self.bank.rng_ctr, n_hist)
+                    .const_u32(&self.d_history_id, n_hist)
+                    .mut_u32(&mut self.d_collisions, n_hist)
+                    .mut_u32(&mut self.d_route, n_hist)
+                    .const_f64(&self.d_sigma_t, n_hist)
+                    .const_f64(&self.d_sigma_a, n_hist)
+                    .const_f64(&self.d_sigma_f, n_hist)
+                    .const_u32(&self.d_lo, n_hist)
+                    .const_f64(&self.d_t, n_hist)
+                    .const_f64(&d_awr, nd.n_mats)
+                    .const_f64(&d_wa, nd.n_mats)
+                    .const_f64(&d_wb, nd.n_mats)
+                    .const_f64(&d_mnu, nd.mat_nu.len())
+                    .mut_u32(&mut self.d_secondaries, n_hist)
+                    .mut_f64(&mut self.d_fission_e, n_hist)
+                    .mut_f64(&mut d_fission_f64, n_hist)
+                    .mut_f64(&mut d_absorbed_f64, n_hist)
+                    .mut_u32(&mut self.d_status, n_hist)
+                    .f64(&zero_nu)
+                    .f64(&e_min)
+                    .f64(&e_max)
+                    .u64(&seed)
+                    .u32(&phys_u32)
+                    .u32(&n_grid_u32)
+                    .u32(&n_mats_u32)
+                    .u32(&n_mg_u32)
+                    .u32(&n_hist_u32)
+                    .u32(&n_hist_u32)
+                    .u32(&coll_n)
+                    .launch_1d(coll_grid, DEFAULT_BLOCK_DIM)
+                    .map_err(mc_err)?;
+                }
 
                 GpuLaunch::new(
                     &self.stream,
@@ -1592,7 +1653,22 @@ impl GpuTransportEngine {
         let nu = fission.nu();
         let phys_u32 = u32::from(physics_mode == PhysicsMode::ContinuousEnergy);
         let seed = ctx.config.seed;
-        let sort_energy = opts.dispatch == crate::gpu::queues::DispatchOrder::ByEnergy;
+        let xs_bytes = (nd.union_grid.len()
+            + nd.mat_sigma_t.len()
+            + nd.mat_sigma_a.len()
+            + nd.mat_sigma_f.len()
+            + nd.majorant_grid.len()
+            + nd.mat_nu.len()
+            + nd.mat_tally_xs.len())
+        .saturating_mul(8);
+        let sort_stride: u64 =
+            match opts.dispatch {
+                crate::gpu::queues::DispatchOrder::ByEnergy => 1,
+                crate::gpu::queues::DispatchOrder::Auto => {
+                    if xs_bytes <= 24 * 1024 * 1024 { 0 } else { 8 }
+                }
+                _ => 0,
+            };
 
         let mut d_leaked_f64 = self
             .rt
@@ -1686,7 +1762,10 @@ impl GpuTransportEngine {
                     )));
                 }
                 batch_rounds = batch_rounds.saturating_add(1);
-                if sort_energy && n_active >= DEFAULT_BLOCK_DIM {
+                if sort_stride != 0
+                    && n_active >= DEFAULT_BLOCK_DIM
+                    && (batch_rounds - 1).is_multiple_of(sort_stride)
+                {
                     self.sort_active_queue_by_energy(
                         active_a,
                         n_active,
@@ -1890,50 +1969,83 @@ impl GpuTransportEngine {
                 .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
                 .map_err(mc_err)?;
 
-                GpuLaunch::new(
-                    &self.stream,
-                    &self.kernels.collision_ce,
-                    desc_of("collision_ce").map_err(mc_err)?,
-                )
-                .const_u32(q_in, n_act)
-                .mut_f64(&mut self.bank.u, n_hist)
-                .mut_f64(&mut self.bank.v, n_hist)
-                .mut_f64(&mut self.bank.w, n_hist)
-                .mut_f64(&mut self.bank.energy, n_hist)
-                .const_u32(&self.bank.mat, n_hist)
-                .const_u64(&self.bank.rng_base, n_hist)
-                .const_u64(&self.bank.rng_stride, n_hist)
-                .mut_u64(&mut self.bank.rng_ctr, n_hist)
-                .const_u32(&self.d_history_id, n_hist)
-                .mut_u32(&mut self.d_collisions, n_hist)
-                .mut_u32(&mut self.d_route, n_hist)
-                .const_f64(&self.d_sigma_t, n_hist)
-                .const_f64(&self.d_sigma_a, n_hist)
-                .const_f64(&self.d_sigma_f, n_hist)
-                .const_u32(&self.d_lo, n_hist)
-                .const_f64(&self.d_t, n_hist)
-                .const_f64(&d_awr, nd.n_mats)
-                .const_f64(&d_wa, nd.n_mats)
-                .const_f64(&d_wb, nd.n_mats)
-                .const_f64(&d_mnu, nd.mat_nu.len())
-                .mut_u32(&mut self.d_secondaries, n_hist)
-                .mut_f64(&mut self.d_fission_e, n_hist)
-                .mut_f64(&mut d_fission_f64, n_hist)
-                .mut_f64(&mut d_absorbed_f64, n_hist)
-                .mut_u32(&mut self.d_status, n_hist)
-                .f64(&nu)
-                .f64(&e_min)
-                .f64(&e_max)
-                .u64(&seed)
-                .u32(&phys_u32)
-                .u32(&n_grid_u32)
-                .u32(&n_mats_u32)
-                .u32(&n_mg_u32)
-                .u32(&n_hist_u32)
-                .u32(&n_hist_u32)
-                .u32(&n_active)
-                .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
-                .map_err(mc_err)?;
+                let (coll_q, coll_n, coll_grid) = if n_active >= DEFAULT_BLOCK_DIM {
+                    GpuLaunch::new(
+                        &self.stream,
+                        &self.kernels.build_collision_flags,
+                        desc_of("build_collision_flags").map_err(mc_err)?,
+                    )
+                    .const_u32(q_in, n_act)
+                    .const_u32(&self.d_route, n_hist)
+                    .mut_u8(&mut self.d_keep_flags, n_act)
+                    .u32(&n_hist_u32)
+                    .u32(&n_active)
+                    .launch_1d(grid_dim, DEFAULT_BLOCK_DIM)
+                    .map_err(mc_err)?;
+                    let nc = self
+                        .compact_ws
+                        .compact_device(
+                            &self.rt,
+                            &self.stream,
+                            q_in,
+                            &self.d_keep_flags,
+                            &mut self.d_coll_queue,
+                            n_act,
+                        )
+                        .map_err(mc_err)?;
+                    (&self.d_coll_queue, nc, nc.div_ceil(DEFAULT_BLOCK_DIM))
+                } else {
+                    (q_in, n_active, grid_dim)
+                };
+                if coll_n > 0 {
+                    let coll_act = usize::try_from(coll_n).map_err(|_| {
+                        McTransportError::History("coll active overflow".into())
+                    })?;
+                    GpuLaunch::new(
+                        &self.stream,
+                        &self.kernels.collision_ce,
+                        desc_of("collision_ce").map_err(mc_err)?,
+                    )
+                    .const_u32(coll_q, coll_act)
+                    .mut_f64(&mut self.bank.u, n_hist)
+                    .mut_f64(&mut self.bank.v, n_hist)
+                    .mut_f64(&mut self.bank.w, n_hist)
+                    .mut_f64(&mut self.bank.energy, n_hist)
+                    .const_u32(&self.bank.mat, n_hist)
+                    .const_u64(&self.bank.rng_base, n_hist)
+                    .const_u64(&self.bank.rng_stride, n_hist)
+                    .mut_u64(&mut self.bank.rng_ctr, n_hist)
+                    .const_u32(&self.d_history_id, n_hist)
+                    .mut_u32(&mut self.d_collisions, n_hist)
+                    .mut_u32(&mut self.d_route, n_hist)
+                    .const_f64(&self.d_sigma_t, n_hist)
+                    .const_f64(&self.d_sigma_a, n_hist)
+                    .const_f64(&self.d_sigma_f, n_hist)
+                    .const_u32(&self.d_lo, n_hist)
+                    .const_f64(&self.d_t, n_hist)
+                    .const_f64(&d_awr, nd.n_mats)
+                    .const_f64(&d_wa, nd.n_mats)
+                    .const_f64(&d_wb, nd.n_mats)
+                    .const_f64(&d_mnu, nd.mat_nu.len())
+                    .mut_u32(&mut self.d_secondaries, n_hist)
+                    .mut_f64(&mut self.d_fission_e, n_hist)
+                    .mut_f64(&mut d_fission_f64, n_hist)
+                    .mut_f64(&mut d_absorbed_f64, n_hist)
+                    .mut_u32(&mut self.d_status, n_hist)
+                    .f64(&nu)
+                    .f64(&e_min)
+                    .f64(&e_max)
+                    .u64(&seed)
+                    .u32(&phys_u32)
+                    .u32(&n_grid_u32)
+                    .u32(&n_mats_u32)
+                    .u32(&n_mg_u32)
+                    .u32(&n_hist_u32)
+                    .u32(&n_hist_u32)
+                    .u32(&coll_n)
+                    .launch_1d(coll_grid, DEFAULT_BLOCK_DIM)
+                    .map_err(mc_err)?;
+                }
 
                 GpuLaunch::new(
                     &self.stream,

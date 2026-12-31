@@ -70,9 +70,10 @@ impl BlockRule {
     #[must_use]
     pub fn code(self) -> u8 {
         match self {
-            Self::Any => BLOCK_RULE_ANY,
-            Self::Exact(_) => BLOCK_RULE_EXACT_256,
+            Self::Exact(256) => BLOCK_RULE_EXACT_256,
+            Self::Exact(n) if n <= 256 && n.is_power_of_two() => BLOCK_RULE_POW2_LE_256,
             Self::Pow2AtMost(_) => BLOCK_RULE_POW2_LE_256,
+            Self::Any | Self::Exact(_) => BLOCK_RULE_ANY,
         }
     }
 
@@ -171,6 +172,7 @@ pub const KERNEL_SIGS: &[KernelSig] = &[
     KernelSig { module: "sp3_bsr_kernels", name: "sp3_compact_shared_base_spmv_dot_alpha_lanes_f64", block: BlockRule::Exact(256), grid: GridRule::Any, params: &[I32, I32, I32, ConstI32, ConstI32, ConstI32, ConstI32, ConstI32, ConstF64, ConstU64, ConstU64, ConstU64, ConstU64, ConstI32, MutF64, MutF64, MutI32] },
     KernelSig { module: "sp3_bsr_kernels", name: "sp3_shared_base_pcg_xr_precond_dots_beta_lanes_f32_f64", block: BlockRule::Exact(256), grid: GridRule::Any, params: &[I32, I32, I32, ConstI32, ConstF32, ConstU64, ConstU64, ConstU64, ConstU64, ConstU64, ConstU64, ConstI32, MutF64, MutF64, MutI32] },
     KernelSig { module: "cram16_batched", name: "cram16_batched_ipf_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, ConstI32, ConstI32, ConstF64, ConstF64, I32, I32, ConstF64, MutF64, MutF64, MutF64, MutF64, MutF64] },
+    KernelSig { module: "cram16_batched", name: "cram16_batched_ipf_warp_f64", block: BlockRule::Exact(64), grid: GridRule::Any, params: &[I32, I32, I32, ConstI32, ConstI32, ConstF64, ConstF64, I32, I32, ConstF64, MutF64, MutF64, MutF64, MutF64, MutF64] },
     KernelSig { module: "subchannel_th", name: "subchannel_axial_march_block_f64", block: BlockRule::Pow2AtMost(256), grid: GridRule::Any, params: &[I32, I32, I32, F64, F64, F64, F64, I32, F64, ConstI32, ConstI32, ConstF64, ConstF64, ConstI8, ConstI32, ConstI32, ConstF64, I32, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, I32, I32, I32, F64, MutF64, MutF64, MutF64] },
     KernelSig { module: "subchannel_th", name: "subchannel_axial_march_scaled_block_f64", block: BlockRule::Pow2AtMost(256), grid: GridRule::Any, params: &[I32, I32, I32, F64, F64, F64, F64, I32, F64, ConstI32, ConstI32, ConstF64, ConstF64, ConstI8, ConstI32, ConstI32, ConstF64, I32, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, I32, I32, I32, F64, MutF64, MutF64, MutF64, ConstF64] },
     KernelSig { module: "subchannel_th", name: "subchannel_pin_tdma_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, I32, I32, F64, F64, F64, F64, F64, F64, F64, F64, F64, I32, ConstI32, ConstI32, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64, MutF64, MutF64, MutF64] },
@@ -178,14 +180,17 @@ pub const KERNEL_SIGS: &[KernelSig] = &[
     KernelSig { module: "subchannel_th", name: "subchannel_reduce_sa_feedback_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, F64, F64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64, MutF64, MutF64, MutF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_flat_init_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_fission_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
+    KernelSig { module: "cmfd_resident", name: "cmfd_fission_gm_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_scale_copy_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I64, F64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_scale_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I64, F64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_prolong_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_prolong_var_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, ConstI32, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_collapse_cells_1g_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, F64, F64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
+    KernelSig { module: "cmfd_resident", name: "cmfd_collapse_cells_1g_gm_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, F64, F64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_aggregate_nodes_1g_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, F64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_aggregate_nodes_1g_var_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, F64, ConstI32, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_restrict_faces_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, ConstI32, ConstI32, ConstI32, ConstF64, ConstF64, ConstF64, ConstI32, ConstF64, ConstF64, ConstF64, MutF64] },
+    KernelSig { module: "cmfd_resident", name: "cmfd_restrict_faces_gm_f64", block: BlockRule::Any, grid: GridRule::Any, params: &[I32, I32, I32, I32, ConstI32, ConstI32, ConstI32, ConstF64, ConstF64, ConstF64, ConstI32, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_dot3_partials_f64", block: BlockRule::Exact(256), grid: GridRule::Any, params: &[I64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_delta_partials_f64", block: BlockRule::Exact(256), grid: GridRule::Any, params: &[I64, ConstF64, ConstF64, ConstF64, ConstF64, MutF64] },
     KernelSig { module: "cmfd_resident", name: "cmfd_sub_sq_partials_f64", block: BlockRule::Exact(256), grid: GridRule::Any, params: &[I64, ConstF64, ConstF64, MutF64] },
@@ -453,6 +458,14 @@ fn infer_block_rule(name: &str, expanded: &str) -> Result<BlockRule, CudaError> 
         && compact.contains("sh_b[")
     {
         return Ok(BlockRule::Exact(256));
+    }
+    if compact.contains("if(blockDim.x!=64U)") && compact.contains("s_re[4][16][17]") {
+        return Ok(BlockRule::Exact(64));
+    }
+    if compact.contains("dev_load_pin_geom_smem(")
+        && !compact.contains("atome_subchannel_dyn_shmem")
+    {
+        return Ok(BlockRule::Any);
     }
     if uses_sync_or_shmem {
         return Err(CudaError::InvalidInput(format!(
@@ -954,6 +967,8 @@ mod tests {
         assert!(BlockRule::Exact(256).accepts(256));
         assert!(!BlockRule::Exact(256).accepts(128));
         assert!(!BlockRule::Exact(128).accepts(256));
+        assert!(BlockRule::Exact(64).accepts(64));
+        assert!(!BlockRule::Exact(64).accepts(128));
         assert!(BlockRule::Pow2AtMost(128).accepts(128));
         assert!(!BlockRule::Pow2AtMost(128).accepts(256));
         assert!(!BlockRule::Pow2AtMost(256).accepts(96));

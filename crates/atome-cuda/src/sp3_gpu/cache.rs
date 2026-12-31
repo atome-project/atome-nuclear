@@ -31,7 +31,7 @@ pub(super) const PCG_REDUCE_MAX_BLOCKS: usize = 1024;
 pub(super) const PCG_BATCH_ITERS: usize = 8;
 /// Upper cap on the doubling PCG batch size used for warm-started solves.
 #[cfg(feature = "cuda")]
-pub(super) const WARM_PCG_BATCH_CAP: usize = 16;
+pub(super) const WARM_PCG_BATCH_CAP: usize = 24;
 
 // - enumerations section                                                             - //
 

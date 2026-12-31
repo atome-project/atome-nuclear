@@ -725,37 +725,38 @@ extern "C" __global__ __launch_bounds__(256, 2) void advance_track_and_tally(
             if (geom_kind == 3U) {
                 atome_mc::uint32_t new_mat = cur_mat;
                 if (atome_mc::locate_hex_pin_material(nx, ny, hex_params,
-                                                      new_mat)) {
+                                                      new_mat)
+                    && new_mat != cur_mat) {
                     cur_mat = new_mat;
-                }
-                if (cur_mat < n_mats && lo + 1U < n_grid) {
-                    const atome_mc::uint64_t x0 =
-                        static_cast<atome_mc::uint64_t>(cur_mat)
-                            * static_cast<atome_mc::uint64_t>(n_grid)
-                        + static_cast<atome_mc::uint64_t>(lo);
-                    const atome_mc::f64 t0 = atome_mc::ro_load(mat_sigma_t
-                                                               + x0);
-                    const atome_mc::f64 t1 = atome_mc::ro_load(mat_sigma_t
-                                                               + x0 + 1ULL);
-                    const atome_mc::f64 a0 = atome_mc::ro_load(mat_sigma_a
-                                                               + x0);
-                    const atome_mc::f64 a1 = atome_mc::ro_load(mat_sigma_a
-                                                               + x0 + 1ULL);
-                    const atome_mc::f64 f0 = atome_mc::ro_load(mat_sigma_f
-                                                               + x0);
-                    const atome_mc::f64 f1 = atome_mc::ro_load(mat_sigma_f
-                                                               + x0 + 1ULL);
-                    st_loc = t0 + tv * (t1 - t0);
-                    const atome_mc::f64 sa_loc = a0 + tv * (a1 - a0);
-                    const atome_mc::f64 sf_loc = f0 + tv * (f1 - f0);
-                    if (!atome_mc::mc_isfinite(st_loc) || st_loc > smaj) {
-                        status[lane] = atome_mc::k_err_majorant;
-                        return;
+                    if (cur_mat < n_mats && lo + 1U < n_grid) {
+                        const atome_mc::uint64_t x0 =
+                            static_cast<atome_mc::uint64_t>(cur_mat)
+                                * static_cast<atome_mc::uint64_t>(n_grid)
+                            + static_cast<atome_mc::uint64_t>(lo);
+                        const atome_mc::f64 t0 = atome_mc::ro_load(mat_sigma_t
+                                                                   + x0);
+                        const atome_mc::f64 t1 = atome_mc::ro_load(
+                            mat_sigma_t + x0 + 1ULL);
+                        const atome_mc::f64 a0 = atome_mc::ro_load(mat_sigma_a
+                                                                   + x0);
+                        const atome_mc::f64 a1 = atome_mc::ro_load(
+                            mat_sigma_a + x0 + 1ULL);
+                        const atome_mc::f64 f0 = atome_mc::ro_load(mat_sigma_f
+                                                                   + x0);
+                        const atome_mc::f64 f1 = atome_mc::ro_load(
+                            mat_sigma_f + x0 + 1ULL);
+                        st_loc = t0 + tv * (t1 - t0);
+                        const atome_mc::f64 sa_loc = a0 + tv * (a1 - a0);
+                        const atome_mc::f64 sf_loc = f0 + tv * (f1 - f0);
+                        if (!atome_mc::mc_isfinite(st_loc) || st_loc > smaj) {
+                            status[lane] = atome_mc::k_err_majorant;
+                            return;
+                        }
+                        bank_material[lane] = cur_mat;
+                        lane_sigma_t[lane]  = st_loc;
+                        lane_sigma_a[lane]  = sa_loc;
+                        lane_sigma_f[lane]  = sf_loc;
                     }
-                    bank_material[lane] = cur_mat;
-                    lane_sigma_t[lane]  = st_loc;
-                    lane_sigma_a[lane]  = sa_loc;
-                    lane_sigma_f[lane]  = sf_loc;
                 }
             }
             fdist = d;

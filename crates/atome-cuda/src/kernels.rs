@@ -215,6 +215,8 @@ pub struct GpuKernelLibrary {
     pub sp3_reconstruct_pins_f64: cudarc::driver::CudaFunction,
     /// Chunked batched `CRAM-16` `IPF` depletion kernel.
     pub cram16_batched_ipf_f64: cudarc::driver::CudaFunction,
+    /// Half-warp-per-zone `CRAM-16` `IPF` kernel for `n_rows <= 16`.
+    pub cram16_batched_ipf_warp_f64: cudarc::driver::CudaFunction,
     /// Per-subassembly wire-wrapped subchannel axial enthalpy marcher (1 block / SA).
     pub subchannel_axial_march_block_f64: cudarc::driver::CudaFunction,
     /// Per-subassembly wire-wrapped subchannel marcher with per-SA `h_conv` scaling.
@@ -229,6 +231,8 @@ pub struct GpuKernelLibrary {
     pub cmfd_flat_init_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: fission source `F x` / `F^T x`.
     pub cmfd_fission_f64: cudarc::driver::CudaFunction,
+    /// Resident CMFD: group-major (`[g][cell]`) fission source `F x` / `F^T x`.
+    pub cmfd_fission_gm_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: `dst = alpha src`.
     pub cmfd_scale_copy_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: `x *= alpha` (64-bit length).
@@ -239,12 +243,16 @@ pub struct GpuKernelLibrary {
     pub cmfd_prolong_var_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: per-cell `1G` energy collapse.
     pub cmfd_collapse_cells_1g_f64: cudarc::driver::CudaFunction,
+    /// Resident CMFD: group-major (`[g][cell]`) per-cell `1G` energy collapse.
+    pub cmfd_collapse_cells_1g_gm_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: per-node aggregation of collapsed cells.
     pub cmfd_aggregate_nodes_1g_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: variable-partition (`C33`) per-node aggregation of collapsed cells.
     pub cmfd_aggregate_nodes_1g_var_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: coarse-face currents.
     pub cmfd_restrict_faces_f64: cudarc::driver::CudaFunction,
+    /// Resident CMFD: group-major (`[g][member]`, `[g][bnd]`) coarse-face currents.
+    pub cmfd_restrict_faces_gm_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: `(a.a, a.b, b.b)` block partials.
     pub cmfd_dot3_partials_f64: cudarc::driver::CudaFunction,
     /// Resident CMFD: `(max|dphi|, max|phi|, sum dq^2)` block partials.
@@ -550,6 +558,7 @@ impl GpuKernelLibrary {
             )?,
             sp3_reconstruct_pins_f64: load_fn(&m_sp3, "sp3_reconstruct_pins_f64")?,
             cram16_batched_ipf_f64: load_fn(&m_cram, "cram16_batched_ipf_f64")?,
+            cram16_batched_ipf_warp_f64: load_fn(&m_cram, "cram16_batched_ipf_warp_f64")?,
             subchannel_axial_march_block_f64: load_fn(
                 &m_sub,
                 "subchannel_axial_march_block_f64",
@@ -569,17 +578,23 @@ impl GpuKernelLibrary {
             )?,
             cmfd_flat_init_f64: load_fn(&m_res, "cmfd_flat_init_f64")?,
             cmfd_fission_f64: load_fn(&m_res, "cmfd_fission_f64")?,
+            cmfd_fission_gm_f64: load_fn(&m_res, "cmfd_fission_gm_f64")?,
             cmfd_scale_copy_f64: load_fn(&m_res, "cmfd_scale_copy_f64")?,
             cmfd_scale_f64: load_fn(&m_res, "cmfd_scale_f64")?,
             cmfd_prolong_f64: load_fn(&m_res, "cmfd_prolong_f64")?,
             cmfd_prolong_var_f64: load_fn(&m_res, "cmfd_prolong_var_f64")?,
             cmfd_collapse_cells_1g_f64: load_fn(&m_res, "cmfd_collapse_cells_1g_f64")?,
+            cmfd_collapse_cells_1g_gm_f64: load_fn(
+                &m_res,
+                "cmfd_collapse_cells_1g_gm_f64",
+            )?,
             cmfd_aggregate_nodes_1g_f64: load_fn(&m_res, "cmfd_aggregate_nodes_1g_f64")?,
             cmfd_aggregate_nodes_1g_var_f64: load_fn(
                 &m_res,
                 "cmfd_aggregate_nodes_1g_var_f64",
             )?,
             cmfd_restrict_faces_f64: load_fn(&m_res, "cmfd_restrict_faces_f64")?,
+            cmfd_restrict_faces_gm_f64: load_fn(&m_res, "cmfd_restrict_faces_gm_f64")?,
             cmfd_dot3_partials_f64: load_fn(&m_res, "cmfd_dot3_partials_f64")?,
             cmfd_delta_partials_f64: load_fn(&m_res, "cmfd_delta_partials_f64")?,
             cmfd_sub_sq_partials_f64: load_fn(&m_res, "cmfd_sub_sq_partials_f64")?,

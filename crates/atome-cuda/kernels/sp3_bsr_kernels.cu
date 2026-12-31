@@ -69,6 +69,16 @@ constexpr atome::f64 k_scalar_status_breakdown = -1.0;
 #endif
 }
 
+template <typename T>
+[[nodiscard]] __device__ __forceinline__ T sp3_ro_load(const T* ptr)
+{
+#if defined(__CUDACC__) && !(defined(__clang__) && defined(__CUDACC__))
+    return __ldg(ptr);
+#else
+    return *ptr;
+#endif
+}
+
 // Cache-global load bypassing L1 on real CUDA compilers; plain dereference
 // under host/Faial static analysis.
 [[nodiscard]] __device__ __forceinline__ atome::f64
@@ -209,17 +219,80 @@ compact_sp3_row_spmv(const atome::int64_t i,
                      atome::f64& s0,
                      atome::f64& s1)
 {
-    const atome::int32_t s        = off_ptr[i];
-    const atome::int32_t m        = lower_end[i];
-    const atome::int32_t e        = off_ptr[i + 1];
+    const atome::int32_t s        = sp3_ro_load(off_ptr + i);
+    const atome::int32_t m        = sp3_ro_load(lower_end + i);
+    const atome::int32_t e        = sp3_ro_load(off_ptr + i + 1);
     const atome::f64*    off_base = compact_vals
                                     + static_cast<atome::int64_t>(n_cells) * 4;
     atome::f64           acc0     = 0.0;
     atome::f64           acc1     = 0.0;
+    if ((e - s) == 5) {
+        const atome::int32_t c0   = sp3_ro_load(off_cols + s + 0);
+        const atome::int32_t c1   = sp3_ro_load(off_cols + s + 1);
+        const atome::int32_t c2   = sp3_ro_load(off_cols + s + 2);
+        const atome::int32_t c3   = sp3_ro_load(off_cols + s + 3);
+        const atome::int32_t c4   = sp3_ro_load(off_cols + s + 4);
+        const atome::f64*    v0   = off_base
+                                    + static_cast<atome::int64_t>(s + 0) * 2;
+        const atome::f64*    v1   = v0 + 2;
+        const atome::f64*    v2   = v1 + 2;
+        const atome::f64*    v3   = v2 + 2;
+        const atome::f64*    v4   = v3 + 2;
+        const atome::int32_t n_lo = m - s;
+        if (n_lo > 0) {
+            acc0 += v0[0] * x[static_cast<atome::int64_t>(c0) * 2];
+            acc1 += v0[1] * x[static_cast<atome::int64_t>(c0) * 2 + 1];
+        }
+        if (n_lo > 1) {
+            acc0 += v1[0] * x[static_cast<atome::int64_t>(c1) * 2];
+            acc1 += v1[1] * x[static_cast<atome::int64_t>(c1) * 2 + 1];
+        }
+        if (n_lo > 2) {
+            acc0 += v2[0] * x[static_cast<atome::int64_t>(c2) * 2];
+            acc1 += v2[1] * x[static_cast<atome::int64_t>(c2) * 2 + 1];
+        }
+        if (n_lo > 3) {
+            acc0 += v3[0] * x[static_cast<atome::int64_t>(c3) * 2];
+            acc1 += v3[1] * x[static_cast<atome::int64_t>(c3) * 2 + 1];
+        }
+        if (n_lo > 4) {
+            acc0 += v4[0] * x[static_cast<atome::int64_t>(c4) * 2];
+            acc1 += v4[1] * x[static_cast<atome::int64_t>(c4) * 2 + 1];
+        }
+        const atome::f64*    b  = compact_vals + i * 4;
+        const atome::int64_t i2 = i * 2;
+        const atome::f64     x0 = x[i2];
+        const atome::f64     x1 = x[i2 + 1];
+        acc0 += b[0] * x0 + b[1] * x1;
+        acc1 += b[2] * x0 + b[3] * x1;
+        if (n_lo <= 0) {
+            acc0 += v0[0] * x[static_cast<atome::int64_t>(c0) * 2];
+            acc1 += v0[1] * x[static_cast<atome::int64_t>(c0) * 2 + 1];
+        }
+        if (n_lo <= 1) {
+            acc0 += v1[0] * x[static_cast<atome::int64_t>(c1) * 2];
+            acc1 += v1[1] * x[static_cast<atome::int64_t>(c1) * 2 + 1];
+        }
+        if (n_lo <= 2) {
+            acc0 += v2[0] * x[static_cast<atome::int64_t>(c2) * 2];
+            acc1 += v2[1] * x[static_cast<atome::int64_t>(c2) * 2 + 1];
+        }
+        if (n_lo <= 3) {
+            acc0 += v3[0] * x[static_cast<atome::int64_t>(c3) * 2];
+            acc1 += v3[1] * x[static_cast<atome::int64_t>(c3) * 2 + 1];
+        }
+        if (n_lo <= 4) {
+            acc0 += v4[0] * x[static_cast<atome::int64_t>(c4) * 2];
+            acc1 += v4[1] * x[static_cast<atome::int64_t>(c4) * 2 + 1];
+        }
+        s0 = acc0;
+        s1 = acc1;
+        return;
+    }
     for (atome::int32_t k = s; k < m; ++k) {
-        const atome::int64_t col2 = static_cast<atome::int64_t>(off_cols[k])
-                                    * 2;
-        const atome::f64*    v = off_base + static_cast<atome::int64_t>(k) * 2;
+        const atome::int64_t col2 =
+            static_cast<atome::int64_t>(sp3_ro_load(off_cols + k)) * 2;
+        const atome::f64* v = off_base + static_cast<atome::int64_t>(k) * 2;
         acc0 += v[0] * x[col2];
         acc1 += v[1] * x[col2 + 1];
     }
@@ -230,9 +303,9 @@ compact_sp3_row_spmv(const atome::int64_t i,
     acc0 += b[0] * x0 + b[1] * x1;
     acc1 += b[2] * x0 + b[3] * x1;
     for (atome::int32_t k = m; k < e; ++k) {
-        const atome::int64_t col2 = static_cast<atome::int64_t>(off_cols[k])
-                                    * 2;
-        const atome::f64*    v = off_base + static_cast<atome::int64_t>(k) * 2;
+        const atome::int64_t col2 =
+            static_cast<atome::int64_t>(sp3_ro_load(off_cols + k)) * 2;
+        const atome::f64* v = off_base + static_cast<atome::int64_t>(k) * 2;
         acc0 += v[0] * x[col2];
         acc1 += v[1] * x[col2 + 1];
     }

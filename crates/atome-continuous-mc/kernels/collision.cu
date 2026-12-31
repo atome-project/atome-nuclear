@@ -910,6 +910,35 @@ extern "C" __global__ __launch_bounds__(256, 2) void build_round_flags(
 }
 
 /*@
+  context_everywhere n > 0 && bank_cap > 0;
+  requires \pointer(queue_in, n, read)
+        && \pointer(lane_route, bank_cap, read)
+        && \pointer(out_keep_flags, n, write);
+  ensures each thread tid writes strictly disjoint out_keep_flags[tid];
+@*/
+extern "C" __global__ __launch_bounds__(256, 2) void build_collision_flags(
+    const atome_mc::uint32_t* __restrict__ queue_in,
+    const atome_mc::uint32_t* __restrict__ lane_route,
+    atome_mc::uint8_t* __restrict__ out_keep_flags,
+    const atome_mc::uint32_t bank_cap,
+    const atome_mc::uint32_t n)
+{
+    const atome_mc::uint32_t tid = blockIdx.x * blockDim.x + threadIdx.x;
+    if (tid >= n) {
+        return;
+    }
+    const atome_mc::uint32_t lane = atome_mc::ro_load(queue_in + tid);
+    if (lane >= bank_cap) {
+        out_keep_flags[tid] = 0U;
+        return;
+    }
+    out_keep_flags[tid] =
+        (atome_mc::ro_load(lane_route + lane) == atome_mc::k_route_collision)
+            ? 1U
+            : 0U;
+}
+
+/*@
   context_everywhere n > 0;
   requires \pointer(bank_x, n, write)
         && \pointer(bank_y, n, write)

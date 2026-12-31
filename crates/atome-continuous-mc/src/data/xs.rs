@@ -1454,7 +1454,7 @@ mod tests {
         let hashed = HashedTableLookup::build_default(&tables)?;
         let compact = CompactUnionMaterialTable::build(&tables, 256)?;
         assert!(hashed.memory_bytes() > 0 && compact.memory_bytes() > 0);
-        assert_ne!(compact.union_grid(), []);
+        assert_ne!(compact.union_grid(), [0.0_f64; 0]);
         assert_eq!(
             compact.nuclide_indices().len(),
             tables.len() * compact.union_grid().len()

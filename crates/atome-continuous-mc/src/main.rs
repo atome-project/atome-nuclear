@@ -469,8 +469,8 @@ fn parse_backend(s: &str) -> Result<String, McCliError> {
 
 fn parse_order(s: &str, allow_both: bool) -> Result<String, McCliError> {
     match s {
-        "stable" | "energy" => Ok(s.to_owned()),
-        "both" if allow_both => Ok(s.to_owned()),
+        "stable" | "energy" | "auto" => Ok(s.to_owned()),
+        "both" | "all" if allow_both => Ok(s.to_owned()),
         _ => Err(McCliError::Usage(format!("invalid --order '{s}'"))),
     }
 }
@@ -1481,10 +1481,10 @@ fn execute_deck_gpu(
     let cache = PtxDiskCache::from_env_or_temp("atome_cont_mc_cli");
     let max_h = usize::try_from(loaded.ctx.config.histories_per_batch)
         .map_err(|_| McCliError::Usage("histories overflow usize".to_owned()))?;
-    let dispatch = if order == "energy" {
-        DispatchOrder::ByEnergy
-    } else {
-        DispatchOrder::Stable
+    let dispatch = match order {
+        "energy" => DispatchOrder::ByEnergy,
+        "auto" => DispatchOrder::Auto,
+        _ => DispatchOrder::Stable,
     };
     let opts = EventRunOptions {
         dispatch,
@@ -1650,10 +1650,10 @@ fn run_bench_scaling_cmd(
     order: &str,
     out_csv: Option<&str>,
 ) -> Result<(), McCliError> {
-    let orders: &[&str] = if order == "both" {
-        &["stable", "energy"]
-    } else {
-        &[order]
+    let orders: &[&str] = match order {
+        "both" => &["stable", "energy"],
+        "all" => &["stable", "energy", "auto"],
+        _ => &[order],
     };
     let hdr = "deck,backend,order,histories_per_batch,active_histories,k_mean,\
                se_pcm,wall_s,active_p_per_s,total_rounds,vram_est_mib";

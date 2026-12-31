@@ -37,7 +37,7 @@ pub const NUCLEAR_KERNEL_SOURCES: [(&str, &str); 4] = [
     ("collision", include_str!("../../kernels/collision.cu")),
 ];
 
-/// Complete catalog of all eighteen `extern "C" __global__` entry points across
+/// Complete catalog of all nineteen `extern "C" __global__` entry points across
 /// the four nuclear `.cu` files (verified against embedded `.cu` sources).
 #[rustfmt::skip]
 pub const NUCLEAR_KERNEL_CATALOG: &[KernelDescriptor] = &[
@@ -194,6 +194,14 @@ pub const NUCLEAR_KERNEL_CATALOG: &[KernelDescriptor] = &[
     },
     KernelDescriptor {
         module: "collision",
+        name: "build_collision_flags",
+        block_rule: BlockRule::Any,
+        grid_rule: GridRule::Any,
+        static_shared_bytes: 0,
+        params: &[ConstU32, ConstU32, MutU8, U32, U32],
+    },
+    KernelDescriptor {
+        module: "collision",
         name: "seed_source_bank",
         block_rule: BlockRule::Any,
         grid_rule: GridRule::Any,
@@ -327,10 +335,9 @@ mod tests {
     }
 
     #[test]
-    fn combined_registry_validates_all_twenty_three_entry_points() -> Result<(), McError>
-    {
+    fn combined_registry_validates_all_twenty_four_entry_points() -> Result<(), McError> {
         let reg = build_nuclear_registry(1000, 3)?;
-        assert_eq!(reg.signatures().len(), 23);
+        assert_eq!(reg.signatures().len(), 24);
         let limits = DeviceLimits::cuda_baseline();
         for sig in reg.signatures() {
             let launch = CheckedLaunch::from_registered(&reg, sig.name, 0, &limits)?;
