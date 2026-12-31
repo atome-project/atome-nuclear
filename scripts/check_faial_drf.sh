@@ -63,7 +63,7 @@ check_static_hygiene() {
 
 if command -v faial-drf >/dev/null 2>&1; then
   check_static_hygiene
-  per_kernel_timeout="${FAIAL_KERNEL_TIMEOUT:-120}"
+  per_kernel_timeout="${FAIAL_KERNEL_TIMEOUT:-240}"
   failed=0
   passed_cnt=0
   timeout_cnt=0

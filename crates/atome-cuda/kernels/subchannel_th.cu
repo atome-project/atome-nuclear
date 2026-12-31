@@ -1638,8 +1638,8 @@ dev_subchannel_pin_tdma_f64(const atome::int32_t n_sa,
                             const atome::f64* __restrict__ pin_power_w,
                             const atome::f64* __restrict__ t_na_sub_k,
                             const atome::f64* __restrict__ h_conv_sa_layer,
-                            const atome::f64     k_fuel_scale,
-                            const atome::f64     h_gap_scale,
+                            const atome::f64* __restrict__ k_fuel_scale_sa,
+                            const atome::f64* __restrict__ h_gap_scale_sa,
                             const atome::int32_t hold_above_3100,
                             atome::f64* __restrict__ t_fuel_avg_out,
                             atome::f64* __restrict__ t_fuel_max_out,
@@ -1651,12 +1651,19 @@ dev_subchannel_pin_tdma_f64(const atome::int32_t n_sa,
                                       + threadIdx.x;
     const atome::int64_t total_pins = static_cast<atome::int64_t>(n_sa)
                                       * n_pins;
-    if (gid >= total_pins || nr <= 1 || nr > k_max_nr || nf <= 0 || nf >= nr) {
+    if (gid >= total_pins || n_pins <= 0 || n_sa <= 0 || nr <= 1
+        || nr > k_max_nr || nf <= 0 || nf >= nr) {
         return;
     }
     const atome::int32_t sa  = static_cast<atome::int32_t>(gid / n_pins);
     const atome::int32_t pin = static_cast<atome::int32_t>(
         gid - static_cast<atome::int64_t>(sa) * n_pins);
+    const atome::f64 k_fuel_scale = (k_fuel_scale_sa != nullptr)
+                                        ? k_fuel_scale_sa[sa]
+                                        : 1.0;
+    const atome::f64 h_gap_scale  = (h_gap_scale_sa != nullptr)
+                                        ? h_gap_scale_sa[sa]
+                                        : 1.0;
     if (nr <= k_fast_nr) {
         dev_subchannel_pin_tdma_impl<k_fast_nr>(sa,
                                                 pin,
@@ -2013,8 +2020,8 @@ extern "C" __global__ __launch_bounds__(128, 2) void subchannel_pin_tdma_f64(
                                                    pin_power_w,
                                                    t_na_sub_k,
                                                    h_conv_sa_layer,
-                                                   1.0,
-                                                   1.0,
+                                                   nullptr,
+                                                   nullptr,
                                                    0,
                                                    t_fuel_avg_out,
                                                    t_fuel_max_out,
@@ -2092,20 +2099,6 @@ extern "C" __global__
                                               s_shell_dr,
                                               s_face_r,
                                               s_dz);
-    const atome::int64_t gid        = static_cast<atome::int64_t>(blockIdx.x)
-                                          * blockDim.x
-                                      + threadIdx.x;
-    const atome::int64_t total_pins = static_cast<atome::int64_t>(n_sa)
-                                      * n_pins;
-    if (gid >= total_pins || n_pins <= 0 || n_sa <= 0) {
-        return;
-    }
-    const atome::int32_t sa      = static_cast<atome::int32_t>(gid / n_pins);
-    const atome::f64     k_scale = (k_fuel_scale_sa != nullptr)
-                                       ? k_fuel_scale_sa[sa]
-                                       : 1.0;
-    const atome::f64 g_scale = (h_gap_scale_sa != nullptr) ? h_gap_scale_sa[sa]
-                                                           : 1.0;
     atome::subchannel::dev_subchannel_pin_tdma_f64(n_sa,
                                                    n_pins,
                                                    n_sub,
@@ -2133,8 +2126,8 @@ extern "C" __global__
                                                    pin_power_w,
                                                    t_na_sub_k,
                                                    h_conv_sa_layer,
-                                                   k_scale,
-                                                   g_scale,
+                                                   k_fuel_scale_sa,
+                                                   h_gap_scale_sa,
                                                    hold_above_3100,
                                                    t_fuel_avg_out,
                                                    t_fuel_max_out,
