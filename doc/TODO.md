@@ -28,3 +28,6 @@ For technical specs, see [`M20-MULTI-REACTOR-SPEC.md`](M20-MULTI-REACTOR-SPEC.md
 
 ### CLI & Ergonomics (`v0.3.0`)
 - [ ] **Unified simulation runner (`atome-cli run <deck.json>`):** Extend `atome-cli` (CPU and `--features cuda` GPU) beyond inspection commands so `cargo install atome-cli` can execute standalone paper/study decks directly without cloning `atome-results`.
+
+### GPU Memory Budgeting & Portability (`v0.3.0`)
+- [ ] **VRAM-capped `extreme` execution on 24 GiB L4 (`atome-cuda`):** Support a hard VRAM budget (`--vram-cap-gib` / automatic detection at ~85% of free device memory) across `GpuBatchedResidentCmfd`, `GpuSp3SessionCache`, `GpuSubchannelEngine`, and `GpuCram16Engine` via dynamic lane/batch chunking, Tier 2b subchannel tiling, and optional pinned-host staging so the full `>= 75 GiB` `extreme` flagship workload runs cleanly (slower, zero OOM, same numerical accuracy) on 24 GiB L4 and smaller GPUs.
