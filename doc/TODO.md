@@ -25,3 +25,6 @@ For technical specs, see [`M20-MULTI-REACTOR-SPEC.md`](M20-MULTI-REACTOR-SPEC.md
 ### Security Hardening (`v0.2.1` / `v0.3.0` — deferred during `v0.2.0` code freeze)
 - [ ] **PTX cache ownership & permission checks (`atome-cuda`, Finding 2):** In `crates/atome-cuda/src/nvrtc_cache.rs` (`PtxDiskCache::load_cached` / `store_cached`), enforce on Unix that the cache root and `.ptx` entries are not symlinks, are owned by the current effective UID, and are non-group/world-writable (`0700` dir, `0600` files) before loading cached PTX via CUDA `load_module`.
 - [ ] **CPU-oracle manifest trust boundary (`atome-io`, Finding 3):** In `crates/atome-io/src/oracle.rs`, support an optional caller-supplied expected `manifest.json` SHA-256 and Unix owner/permission checks when loading oracle directories so a shared `/tmp` directory cannot be pre-populated with self-consistent hashes.
+
+### CLI & Ergonomics (`v0.3.0`)
+- [ ] **Unified simulation runner (`atome-cli run <deck.json>`):** Extend `atome-cli` (CPU and `--features cuda` GPU) beyond inspection commands so `cargo install atome-cli` can execute standalone paper/study decks directly without cloning `atome-results`.
