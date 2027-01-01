@@ -67,7 +67,6 @@ make export-mox-k-check  # Verify MoxKCoeffs.v SHA-256 against Carbajo (2001) ge
 make layer2              # Test, clippy, Creusot, and Kani check layer2_rust/ (host_audit)
 make opgraph             # C++20 <-> Rust ExprDag tests on live crates/atome-cuda/kernels/
 make faial-drf           # Faial DRF verification across all 6 .cu kernel files
-make docs-specs          # Compile ATOME-SPEC-01/02 PDFs to export/
 ```
 
 ---
@@ -83,20 +82,19 @@ make docs-specs          # Compile ATOME-SPEC-01/02 PDFs to export/
 | `rocq/` | Layer 1 `AtomeNuclear` Rocq `9.3.1` + Flocq + Interval proofs (`14` files, `73/73` headline / `106` `Qed.`) |
 | `layer2_rust/` | Isolated `host_audit` Layer 2 verification workspace (`24` Creusot proofs, `3` Kani) |
 | `opgraph/` | Layer 3 C++20/Rust symbolic `ExprDag` harness compiling all `6/6` live `crates/atome-cuda/kernels/*.cu` (`4` unit + `16` integration + `3` doc tests; [`opgraph/README.md`](opgraph/README.md)) |
-| `doc/specs/` | Formal specifications (`ATOME-SPEC-01` physics & `ATOME-SPEC-02` numerics) |
 | `doc/` | [Overview](doc/OVERVIEW.md), [problem spec](doc/PROBLEM.md), [proof layers](doc/PROOF-LAYERS.md), [bridge map](doc/BRIDGE-MAP.md), [TCB boundaries](doc/TCB-BOUNDARIES.md), [gates](doc/TESTING-AND-PROMOTION.md), [architecture guide](doc/ARCHITECTURE-GUIDE.md), [`M20-MULTI-REACTOR-SPEC.md`](doc/M20-MULTI-REACTOR-SPEC.md), [`TODO.md`](doc/TODO.md), [roadmap](doc/ROADMAP.md), [thresholds](doc/ROADMAP-VALIDATION-THRESHOLDS.md), and [doc license](doc/LICENSE) |
 | `SECURITY.md` | [Private vulnerability disclosure policy](SECURITY.md) and isolated FFI safety posture |
 | `scripts/` | Style checkers (Rust/CUDA/C++20/Rocq), Rocq axiom/assumption/switch checks, bridge-map & Faial DRF checks, `export_mox_k`, CI, and GPU benchmark runners |
 | `fuzz/` | Targeted `cargo-fuzz` harnesses (manifest JSON, core-map JSON, `.atgtt`, HDF5 statepoint) |
 | `.github/workflows/` | GitHub Actions CI (`ci.yml`) and weekly verification (`weekly.yml`) |
-| `Makefile` | Root build, test, lint, proof, and spec-build commands |
+| `Makefile` | Root build, test, lint, and proof commands |
 | `CHANGELOG.md` | Version history and release map (`0.1.0` = `M10` to `1.0.0` = `M35`) |
 
 ---
 
 ## Companion Repositories
 
-- [`.github`](https://github.com/atome-project/.github) · [`atome-core`](https://github.com/atome-project/atome-core) · [`atome-ndgen`](https://github.com/atome-project/atome-ndgen) · [`atome-results`](https://github.com/atome-project/atome-results) · [`atome-articles`](https://github.com/atome-project/atome-articles) · [`atome-proof-layering`](https://github.com/atome-project/atome-proof-layering) · [`atome-mc`](https://github.com/atome-project/atome-mc)
+- [`.github`](https://github.com/atome-project/.github) · [`atome-core`](https://github.com/atome-project/atome-core) · [`atome-ndgen`](https://github.com/atome-project/atome-ndgen) · [`atome-results`](https://github.com/atome-project/atome-results) · [`atome-specs`](https://github.com/atome-project/atome-specs) · [`atome-articles`](https://github.com/atome-project/atome-articles) · [`atome-proof-layering`](https://github.com/atome-project/atome-proof-layering) · [`atome-mc`](https://github.com/atome-project/atome-mc)
 
 ## Licenses
 

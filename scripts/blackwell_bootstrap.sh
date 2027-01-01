@@ -116,9 +116,9 @@ fi
 
 if ! command -v rustup >/dev/null 2>&1; then
   if [[ "${DRY_RUN}" -eq 1 ]]; then
-    echo "[dry-run] curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain ${PINNED_TOOLCHAIN}"
+    echo "[dry-run] atome_install_rustup --default-toolchain ${PINNED_TOOLCHAIN} (pinned rustup-init ${ATOME_RUSTUP_VERSION}, SHA-256 verified)"
   else
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "${PINNED_TOOLCHAIN}"
+    atome_install_rustup --default-toolchain "${PINNED_TOOLCHAIN}"
     export PATH="${HOME}/.cargo/bin:${PATH}"
   fi
 fi

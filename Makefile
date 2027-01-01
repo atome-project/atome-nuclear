@@ -234,8 +234,3 @@ package-check:
 	cargo package --workspace --exclude atome-continuous-mc --exclude atome-reactor-rt --no-verify --allow-dirty
 
 check-all: fmt-check check-trusted check-status-claims check-creusot-warnings rocq check-rocq-switch check-axioms-strict check-assumptions check-bridge-map export-mox-k-check export-opgraph-flocq-check layer2 clippy doc-check test test-no-sfr cuda-check opgraph faial-drf deny machete package-check
-
-docs-specs:
-	mkdir -p export
-	typst compile --root doc/specs doc/specs/main_physics.typ export/main_physics.pdf
-	typst compile --root doc/specs doc/specs/main_numerics.typ export/main_numerics.pdf

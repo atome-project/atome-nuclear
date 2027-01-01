@@ -66,6 +66,43 @@ atome_verify_sha256() {
   fi
 }
 
+ATOME_RUSTUP_VERSION="1.29.4"
+ATOME_RUSTUP_SHA256_X86_64="dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13"
+ATOME_RUSTUP_SHA256_AARCH64="62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125"
+
+atome_install_rustup() {
+  local arch target sha url tmp_init rc=0
+  arch="$(uname -m)"
+  case "${arch}" in
+    x86_64|amd64)
+      target="x86_64-unknown-linux-gnu"
+      sha="${ATOME_RUSTUP_SHA256_X86_64}"
+      ;;
+    aarch64|arm64)
+      target="aarch64-unknown-linux-gnu"
+      sha="${ATOME_RUSTUP_SHA256_AARCH64}"
+      ;;
+    *)
+      echo "error: unsupported architecture '${arch}' for pinned rustup-init ${ATOME_RUSTUP_VERSION}" >&2
+      return 1
+      ;;
+  esac
+  url="https://static.rust-lang.org/rustup/archive/${ATOME_RUSTUP_VERSION}/${target}/rustup-init"
+  tmp_init="$(mktemp "${TMPDIR:-/tmp}/atome_rustup_init.XXXXXX")"
+  if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "${tmp_init}" "${url}"; then
+    rm -f "${tmp_init}"
+    return 1
+  fi
+  if ! atome_verify_sha256 "${tmp_init}" "${sha}" "rustup-init ${ATOME_RUSTUP_VERSION} (${target})"; then
+    rm -f "${tmp_init}"
+    return 1
+  fi
+  chmod +x "${tmp_init}"
+  "${tmp_init}" -y "$@" || rc=$?
+  rm -f "${tmp_init}"
+  return "${rc}"
+}
+
 atome_resolve_slot_from_cc() {
   case "$1" in
     12.*) echo "g4" ;;

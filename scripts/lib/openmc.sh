@@ -13,9 +13,8 @@ ATOME_MICROMAMBA_SHA256_AARCH64="9f93b974adcb4d166996af969b6cd371287d1a3e5273370
 ATOME_OPENMC_SPEC="openmc=0.15.*=*nompi*"
 ATOME_OPENMC_LIB_URL="https://anl.box.com/shared/static/4jwkvrr9pxlruuihcrgti75zde6g7bum.xz"
 ATOME_OPENMC_LIB_BYTES=2706223740
-# Optional strict SHA-256 override for the 2.7 GB ANL JEFF-3.3 HDF5 archive.
-# Set ATOME_OPENMC_LIB_SHA256=<64-hex> to enforce cryptographic digest verification.
-ATOME_OPENMC_LIB_SHA256="${ATOME_OPENMC_LIB_SHA256:-}"
+# Pinned SHA-256 for the 2.7 GB ANL JEFF-3.3 HDF5 archive (override via ATOME_OPENMC_LIB_SHA256).
+ATOME_OPENMC_LIB_SHA256="${ATOME_OPENMC_LIB_SHA256:-ae661871cd2155eeea3147eea6238385aa1efd4927fe96213a83929bb07ed064}"
 
 atome_micromamba_asset() {
   local arch
@@ -120,14 +119,16 @@ atome_install_openmc_and_jeff33() {
         echo "error: ${archive}.part has ${got} bytes, expected ${ATOME_OPENMC_LIB_BYTES} (rerun to resume)" >&2
         return 1
       fi
-      if [[ -n "${ATOME_OPENMC_LIB_SHA256}" ]]; then
-        atome_verify_sha256 "${archive}.part" "${ATOME_OPENMC_LIB_SHA256}" "jeff33_openmc_hdf5.tar.xz"
-      else
-        local actual_sha
-        actual_sha="$(atome_sha256_file "${archive}.part")"
-        echo "[${tag}] jeff33_openmc_hdf5.tar.xz SHA-256: ${actual_sha} (set ATOME_OPENMC_LIB_SHA256 to enforce)"
-      fi
+      atome_verify_sha256 "${archive}.part" "${ATOME_OPENMC_LIB_SHA256}" "jeff33_openmc_hdf5.tar.xz"
       mv "${archive}.part" "${archive}"
+    else
+      local got
+      got="$(wc -c < "${archive}" | tr -d ' ')"
+      if [[ "${got}" != "${ATOME_OPENMC_LIB_BYTES}" ]]; then
+        echo "error: cached ${archive} has ${got} bytes, expected ${ATOME_OPENMC_LIB_BYTES}" >&2
+        return 1
+      fi
+      atome_verify_sha256 "${archive}" "${ATOME_OPENMC_LIB_SHA256}" "jeff33_openmc_hdf5.tar.xz"
     fi
     echo "[${tag}] extracting ${archive} into ${lib_dir}"
     tar -xJf "${archive}" -C "${lib_dir}"

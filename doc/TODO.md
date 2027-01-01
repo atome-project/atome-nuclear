@@ -21,3 +21,7 @@ For technical specs, see [`M20-MULTI-REACTOR-SPEC.md`](M20-MULTI-REACTOR-SPEC.md
 - [ ] Confirm live `creusot-replay` CI execution on `ghcr.io/atome-project/creusot-why3:0.16` (closes **Gate 6**).
 - [ ] Optional Blackwell `sm_120` / `A100` delta: record live-GPU real-`JEFF-3.3` CE parity (`atome-continuous-mc` vs OpenMC `0.15.3`) and `--fmad=false` timing deltas alongside L4 Gate 3 results.
 - [ ] After `atome-core 0.2.0` publishes to crates.io, drop the temporary sibling `[patch.crates-io]` fallback in `.github/workflows/ci.yml`.
+
+### Security Hardening (`v0.2.1` / `v0.3.0` — deferred during `v0.2.0` code freeze)
+- [ ] **PTX cache ownership & permission checks (`atome-cuda`, Finding 2):** In `crates/atome-cuda/src/nvrtc_cache.rs` (`PtxDiskCache::load_cached` / `store_cached`), enforce on Unix that the cache root and `.ptx` entries are not symlinks, are owned by the current effective UID, and are non-group/world-writable (`0700` dir, `0600` files) before loading cached PTX via CUDA `load_module`.
+- [ ] **CPU-oracle manifest trust boundary (`atome-io`, Finding 3):** In `crates/atome-io/src/oracle.rs`, support an optional caller-supplied expected `manifest.json` SHA-256 and Unix owner/permission checks when loading oracle directories so a shared `/tmp` directory cannot be pre-populated with self-consistent hashes.
